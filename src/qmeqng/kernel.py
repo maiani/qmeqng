@@ -1,0 +1,287 @@
+"""The index layout of the density matrix, and the transfer-resolved kernel.
+
+Two ideas, and the whole package rests on them.
+
+**One basis for populations and coherences.** :class:`PairBasis` enumerates the
+same-charge index pairs ``(a, b)``, populations first. A kernel is then one
+square matrix on that basis, and the population-only kernel is a *slice* of it,
+not a different object. Indexing populations first and bolting coherences on
+later is what forced the migration this layout avoids: order 3 and partial
+elimination both need the coherence-to-coherence block, and with this layout
+they need no new type [explainer:eq:K2].
+
+Charge superselection is built in: pairs with ``N_a != N_b`` are absent, because
+the generator cannot populate them and carrying them costs accuracy in the
+stationary solve without buying any physics.
+
+**Counting is resolved, not differentiated.** A diagram transfers a definite
+number of electrons in each channel, so the exact tilted kernel is a finite sum
+[explainer:eq:tilt]
+
+    W(chi, z) = sum_q exp(i q . chi) K_q(z)
+
+over integer transfer vectors ``q``. :class:`Kernel` stores that sum as a
+dictionary keyed by ``q``. Every counting quantity is then an exact moment of
+those blocks -- currents are first moments, noise involves second moments -- with
+no counting field to differentiate numerically and no separate counting
+assembly to keep in step with the physical one. The physical kernel is
+``sum_q K_q``, which is not a second calculation but the same blocks added up,
+so the two cannot drift apart.
+
+``z`` enters only through ``dK_q/dz`` at ``z = 0``, which is all the pole
+expansion of Sec. [explainer:sec:poleexpansion] needs; the derivatives are
+analytic, never finite differences [explainer:eq:cohdz].
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cached_property
+
+import numpy as np
+
+TransferVector = tuple[int, ...]
+
+
+# ``slots`` is deliberately off on both dataclasses here: they cache derived
+# arrays with ``functools.cached_property``, which needs a ``__dict__``.
+@dataclass(frozen=True)
+class PairBasis:
+    """Same-charge density-matrix elements, populations first.
+
+    Attributes
+    ----------
+    pairs
+        ``(n_pairs, 2)`` state indices. ``pairs[:n_populations]`` are the
+        diagonal entries ``(a, a)`` in state order; the rest are the ordered
+        off-diagonal pairs, so ``(a, b)`` and ``(b, a)`` are both present.
+    n_populations
+        Number of states, hence the size of the ``d`` block.
+
+    Both members of each Hermitian pair are stored. That is a 2x redundancy in
+    memory and none in cost -- the linear algebra here is microseconds against
+    seconds of integrals -- and it buys two things: every block formula is
+    written once with no stored-orientation convention to violate, and
+    ``rho[b, a] == conj(rho[a, b])`` becomes an assertion the solver can make
+    on its own output.
+    """
+
+    pairs: np.ndarray
+    n_populations: int
+
+    @classmethod
+    def from_charges(cls, charges: np.ndarray) -> PairBasis:
+        """Build the layout for states with the given charges."""
+        charges = np.asarray(charges, dtype=int)
+        n_states = charges.size
+        diagonal = [(state, state) for state in range(n_states)]
+        off_diagonal = [
+            (first, second)
+            for first in range(n_states)
+            for second in range(n_states)
+            if first != second and charges[first] == charges[second]
+        ]
+        return cls(
+            pairs=np.array(diagonal + off_diagonal, dtype=int).reshape(-1, 2),
+            n_populations=n_states,
+        )
+
+    @property
+    def size(self) -> int:
+        return int(self.pairs.shape[0])
+
+    @property
+    def n_coherences(self) -> int:
+        return self.size - self.n_populations
+
+    @property
+    def populations(self) -> slice:
+        """The ``d`` block: a slice, because populations come first."""
+        return slice(0, self.n_populations)
+
+    @property
+    def coherences(self) -> slice:
+        """The ``n`` block."""
+        return slice(self.n_populations, self.size)
+
+    @cached_property
+    def index(self) -> dict[tuple[int, int], int]:
+        """``(a, b) -> position``."""
+        return {
+            (int(first), int(second)): position
+            for position, (first, second) in enumerate(self.pairs)
+        }
+
+    @cached_property
+    def conjugate_permutation(self) -> np.ndarray:
+        """Position of ``(b, a)`` for the pair at each position.
+
+        ``rho[perm] == conj(rho)`` for any Hermitian density matrix in this
+        layout, which is how Hermiticity is asserted without unpacking.
+        """
+        lookup = self.index
+        return np.array(
+            [lookup[(int(second), int(first))] for first, second in self.pairs],
+            dtype=int,
+        )
+
+    def free_liouvillian(self, energies: np.ndarray) -> np.ndarray:
+        """``L_0`` on this basis: the diagonal ``-i (E_a - E_b)``.
+
+        The kernels in this package assemble the **self-energy** ``Sigma(z)``,
+        not the generator. The generator is ``L_0 + Sigma``, and on the pair
+        basis ``L_0 rho = -i [H, rho]`` is diagonal with entries
+        ``-i (E_a - E_b)`` [explainer:eq:L0]. It vanishes identically on the
+        population block, which is why a population-only solver can forget it
+        and why forgetting it in the presence of coherences is a mistake that
+        shows up as a stationary state independent of the coupling: ``Sigma``
+        alone is homogeneous of degree one in ``Gamma``, so its null space does
+        not move, whereas the physical coherences are suppressed as
+        ``Gamma / dE`` by exactly this term.
+
+        Its inverse on the coherence block is the bare resolvent that the exact
+        elimination uses, ``[z - L_0]^-1 -> -i / (E_a - E_b)`` as ``z -> 0``
+        [explainer:eq:bareres].
+        """
+        energies = np.asarray(energies, dtype=float)
+        gaps = energies[self.pairs[:, 0]] - energies[self.pairs[:, 1]]
+        return np.diag(-1j * gaps)
+
+    def superoperator(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        """Matrix of ``rho -> left @ rho @ right`` on this basis.
+
+        ``(L rho R)_{b1 b2} = sum L_{b1 a1} rho_{a1 a2} R_{a2 b2}``, so the
+        matrix element from pair ``(a1, a2)`` to pair ``(b1, b2)`` is
+        ``L[b1, a1] * R[a2, b2]``. Written as one outer product rather than a
+        loop, which is both shorter and the only form that vectorises.
+        """
+        rows_left = self.pairs[:, 0][:, None]
+        rows_right = self.pairs[:, 1][:, None]
+        columns_left = self.pairs[:, 0][None, :]
+        columns_right = self.pairs[:, 1][None, :]
+        return left[rows_left, columns_left] * right[columns_right, rows_right]
+
+    def left_multiply(self, matrix: np.ndarray) -> np.ndarray:
+        """Matrix of ``rho -> matrix @ rho``."""
+        return self.superoperator(matrix, np.eye(matrix.shape[0], dtype=complex))
+
+    def right_multiply(self, matrix: np.ndarray) -> np.ndarray:
+        """Matrix of ``rho -> rho @ matrix``."""
+        return self.superoperator(np.eye(matrix.shape[0], dtype=complex), matrix)
+
+    def pack(self, density: np.ndarray) -> np.ndarray:
+        """Read a density matrix into this layout."""
+        return density[self.pairs[:, 0], self.pairs[:, 1]]
+
+    def unpack(self, vector: np.ndarray, n_states: int) -> np.ndarray:
+        """Write a vector in this layout back into a density matrix."""
+        density = np.zeros((n_states, n_states), dtype=complex)
+        density[self.pairs[:, 0], self.pairs[:, 1]] = vector
+        return density
+
+
+@dataclass(frozen=True)
+class Kernel:
+    """A memory kernel resolved by how many electrons each channel transferred.
+
+    Attributes
+    ----------
+    basis
+        The pair layout the matrices are written on.
+    blocks
+        ``{q: K_q}`` at ``z = 0``, with ``q`` an integer transfer per channel.
+        Absent keys are zero blocks. ``q = (0, 0, ...)`` holds everything that
+        transfers nothing, which is where the anticommutator halves live.
+    derivatives
+        ``{q: dK_q/dz}`` at ``z = 0``, same keys.
+    n_channels
+        Length of every transfer vector.
+    """
+
+    basis: PairBasis
+    blocks: Mapping[TransferVector, np.ndarray]
+    derivatives: Mapping[TransferVector, np.ndarray]
+    n_channels: int
+
+    @classmethod
+    def zeros(cls, basis: PairBasis, n_channels: int) -> Kernel:
+        return cls(basis=basis, blocks={}, derivatives={}, n_channels=n_channels)
+
+    def __add__(self, other: Kernel) -> Kernel:
+        if other.basis is not self.basis and other.basis.size != self.basis.size:
+            raise ValueError("kernels are written on different bases")
+        blocks = dict(self.blocks)
+        derivatives = dict(self.derivatives)
+        for transfer, block in other.blocks.items():
+            blocks[transfer] = blocks.get(transfer, 0.0) + block
+        for transfer, block in other.derivatives.items():
+            derivatives[transfer] = derivatives.get(transfer, 0.0) + block
+        return Kernel(
+            basis=self.basis,
+            blocks=blocks,
+            derivatives=derivatives,
+            n_channels=self.n_channels,
+        )
+
+    @cached_property
+    def total(self) -> np.ndarray:
+        """``sum_q K_q``: the physical kernel, at zero counting field."""
+        return self._sum(self.blocks)
+
+    @cached_property
+    def total_derivative(self) -> np.ndarray:
+        """``sum_q dK_q/dz``."""
+        return self._sum(self.derivatives)
+
+    def _sum(self, source: Mapping[TransferVector, np.ndarray]) -> np.ndarray:
+        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
+        for block in source.values():
+            total += block
+        return total
+
+    def moment(
+        self, weights: np.ndarray, *, derivative: bool = False
+    ) -> np.ndarray:
+        """``sum_q (weights . q) K_q``: the first counting moment.
+
+        With ``weights`` an indicator on one channel this is that channel's
+        current kernel; with ``+-1/2`` on a spin pair it is the spin-current
+        kernel. There is no privileged set of counted quantities
+        [explainer:eq:kweight].
+        """
+        source = self.derivatives if derivative else self.blocks
+        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
+        for transfer, block in source.items():
+            factor = float(np.dot(weights, transfer))
+            if factor != 0.0:
+                total += factor * block
+        return total
+
+    def second_moment(
+        self, left_weights: np.ndarray, right_weights: np.ndarray
+    ) -> np.ndarray:
+        """``sum_q (u . q)(v . q) K_q``: the second counting moment."""
+        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
+        for transfer, block in self.blocks.items():
+            factor = float(np.dot(left_weights, transfer)) * float(
+                np.dot(right_weights, transfer)
+            )
+            if factor != 0.0:
+                total += factor * block
+        return total
+
+    def tilted(self, chi: np.ndarray) -> np.ndarray:
+        """``sum_q exp(i q . chi) K_q``: the tilted kernel at a counting field.
+
+        Not used by the cumulant formulas, which take exact moments instead.
+        It exists so a test can differentiate it numerically and confirm that
+        the moments are the derivatives they claim to be.
+        """
+        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
+        for transfer, block in self.blocks.items():
+            total += np.exp(1j * float(np.dot(chi, transfer))) * block
+        return total
+
+    def transfers(self) -> tuple[TransferVector, ...]:
+        """Every transfer vector that carries a nonzero block."""
+        return tuple(sorted(self.blocks))

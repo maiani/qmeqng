@@ -1,0 +1,273 @@
+"""Small systems the physics tests share.
+
+Deliberately built through the public API, so that a test which fails tells you
+something about the library and not about the test's own scaffolding. The
+non-interacting ones are the ones the exact reference in ``validation/negf`` can
+grade; the interacting ones exercise blockade and pair tunnelling, where no
+exact reference exists.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from qmeqng.fockspace import FockSpace
+from qmeqng.system import Channel, System
+
+
+@dataclass(frozen=True)
+class Noninteracting:
+    """A dot with no interaction, so the exact reference applies to it.
+
+    Holds both the many-body and single-particle descriptions of the *same*
+    Hamiltonian, because the exact reference takes the single-particle one.
+    """
+
+    space: FockSpace
+    hamiltonian: object
+    single_particle: np.ndarray
+    coupling: np.ndarray          # (n_channels, n_modes)
+    mu: np.ndarray
+    temperature: np.ndarray
+
+    def at(self, scale: float) -> System:
+        """The system with every tunnel amplitude scaled by ``sqrt(scale)``."""
+        amplitudes = np.sqrt(scale) * self.coupling
+        channels = [
+            Channel(
+                f"c{index}",
+                mu=float(self.mu[index]),
+                temperature=float(self.temperature[index]),
+                coupling={
+                    mode: amplitudes[index, position]
+                    for position, mode in enumerate(self.space.modes)
+                    if amplitudes[index, position] != 0.0
+                },
+            )
+            for index in range(amplitudes.shape[0])
+        ]
+        return System.from_hamiltonian(self.space, self.hamiltonian, channels)
+
+    def couplings_at(self, scale: float) -> np.ndarray:
+        return np.sqrt(scale) * self.coupling
+
+
+def single_level(*, bias: float = 1.2, temperature: float = 0.5) -> Noninteracting:
+    """One spinless level: no coherences at all, so it isolates ``W^(2)_dd``."""
+    space = FockSpace(["a"])
+    energy = 0.25
+    return Noninteracting(
+        space=space,
+        hamiltonian=energy * space.n("a"),
+        single_particle=np.array([[energy + 0j]]),
+        coupling=np.array([[0.8], [0.6]], dtype=complex),
+        mu=np.array([0.5 * bias, -0.5 * bias]),
+        temperature=np.array([temperature, temperature]),
+    )
+
+
+def two_levels(
+    *, phases: bool = False, bias: float = 1.2, temperature: float = 0.5
+) -> Noninteracting:
+    """Two hybridised spinless levels: one coherence pair, and with ``phases``
+    a flux, which is what makes ``Im A`` nonzero and the pole expansion matter."""
+    space = FockSpace(["a", "b"])
+    energies = np.array([0.35, -0.22])
+    hop = 0.18 + (0.11j if phases else 0.0)
+    coupling = np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex)
+    if phases:
+        coupling[0, 1] *= np.exp(0.7j)
+        coupling[1, 0] *= np.exp(-0.4j)
+    hamiltonian = (
+        energies[0] * space.n("a")
+        + energies[1] * space.n("b")
+        + hop * space.transfer("a", "b")
+        + np.conj(hop) * space.transfer("b", "a")
+    )
+    return Noninteracting(
+        space=space,
+        hamiltonian=hamiltonian,
+        single_particle=np.array(
+            [[energies[0], hop], [np.conj(hop), energies[1]]], dtype=complex
+        ),
+        coupling=coupling,
+        mu=np.array([0.5 * bias, -0.5 * bias]),
+        temperature=np.array([temperature, temperature]),
+    )
+
+
+def interacting_dot(
+    *, bias: float = 0.6, temperature: float = 0.05, scale: float = 1.0
+) -> System:
+    """A spinful interacting orbital: Coulomb blockade with real cotunnelling."""
+    space = FockSpace(["up", "dn"])
+    hamiltonian = (
+        -0.4 * (space.n("up") + space.n("dn"))
+        + 0.03 * (space.n("up") - space.n("dn"))
+        + 1.6 * space.n("up") * space.n("dn")
+    )
+    amplitude = np.sqrt(scale)
+    channels = [
+        Channel(
+            f"{lead}.{spin}",
+            mu=+0.5 * bias if lead == "L" else -0.5 * bias,
+            temperature=temperature,
+            coupling={spin: amplitude * (0.11 if lead == "L" else 0.09)},
+        )
+        for lead in ("L", "R")
+        for spin in ("up", "dn")
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+def quasi_degenerate(*, splitting: float, scale: float = 1.0) -> System:
+    """Two nearly degenerate one-electron states, coupled to both leads.
+
+    The regime where eliminating a coherence with a bare resolvent diverges and
+    retaining it does not, so it is what the partial reduction is for.
+    """
+    space = FockSpace(["a", "b"])
+    hamiltonian = (
+        (0.5 * splitting) * space.n("a")
+        - (0.5 * splitting) * space.n("b")
+        + 4.0 * space.n("a") * space.n("b")
+    )
+    amplitude = np.sqrt(scale)
+    channels = [
+        Channel("L", mu=+0.4, temperature=0.02,
+                coupling={"a": amplitude * 0.04, "b": amplitude * 0.04}),
+        Channel("R", mu=-0.4, temperature=0.02,
+                coupling={"a": amplitude * 0.04, "b": -amplitude * 0.04}),
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+def double_dot(
+    *,
+    gate: float = 0.2625,
+    bias: float = 0.08,
+    thermal_bias: float = 0.0,
+    scale: float = 0.5,
+) -> tuple[System, list]:
+    """The two-orbital spinful dot with a flux, as the high-level API says it.
+
+    Returns the system and its leads, because the counters are derived from the
+    leads. Parameters are the ``noncollinear`` device of the inherited fixture,
+    which is the one with a genuine tunnel phase in both leads -- the case where
+    ``Im A`` is nonzero and the pole expansion earns its cost.
+    """
+    import qmeqng as ng
+
+    magnitude = 0.15
+    dot = ng.Hubbard(
+        sites=("1", "2"),
+        energy={"1": 0.1, "2": -0.1},
+        hopping={("1", "2"): magnitude},
+        charging=1.0,
+        interaction=0.6,
+        zeeman={"1": 0.09, "2": (0.06, 0.0, 0.07)},
+    ).gated(gate)
+    amplitude = np.sqrt(scale)
+    leads = ng.biased(
+        [
+            ng.Lead(
+                "L", mu=0.0, temperature=0.05,
+                coupling={
+                    "1": amplitude * 0.09 * np.exp(0.29j),
+                    "2": amplitude * 0.0325,
+                },
+            ),
+            ng.Lead(
+                "R", mu=0.0, temperature=0.05,
+                coupling={
+                    "1": amplitude * 0.0325 * np.exp(-0.41j),
+                    "2": amplitude * 0.09,
+                },
+            ),
+        ],
+        bias=bias,
+        thermal_bias=thermal_bias,
+    )
+    return dot.wire(leads), leads
+
+
+def from_reference_row(row, devices) -> tuple[System, dict, float]:
+    """Rebuild the system of one vendored reference row.
+
+    Returns the system, the drain coupling vector (for the dark-mode operator),
+    and the amplitude scale. The device parameters are magnitudes plus a flux,
+    which is the form the benchmark stated them in; the flux enters as the phase
+    of the second orbital's amplitude, so a closed loop of the four couplings
+    carries it and no gauge choice can remove it.
+    """
+    import math
+
+    import qmeqng as ng
+
+    device = devices[row["device"]]
+
+    def coupling(magnitudes, flux):
+        return [
+            complex(magnitudes[0]),
+            magnitudes[1] * complex(math.cos(flux), math.sin(flux)),
+        ]
+
+    left = coupling(device["gL_magnitudes"], device["flux_L"])
+    right = coupling(device["gR_magnitudes"], device["flux_R"])
+    dot = ng.Hubbard(
+        sites=("1", "2"),
+        energy={"1": device["epsilon1"], "2": device["epsilon2"]},
+        hopping={("1", "2"): device["tc_magnitude"]},
+        charging={"1": device["U"][0], "2": device["U"][1]},
+        interaction=device["U12"],
+        zeeman={"1": tuple(device["B1"]), "2": tuple(device["B2"])},
+    ).gated(row["gate"])
+    scale = math.sqrt(row["coupling_scale"])
+    leads = ng.biased(
+        [
+            ng.Lead(
+                "L", mu=0.0, temperature=device["temperature"],
+                coupling={"1": scale * left[0], "2": scale * left[1]},
+            ),
+            ng.Lead(
+                "R", mu=0.0, temperature=device["temperature"],
+                coupling={"1": scale * right[0], "2": scale * right[1]},
+            ),
+        ],
+        bias=row["bias"],
+        thermal_bias=row["thermal_bias"],
+    )
+    return dot.wire(leads), dot, {
+        "1": scale * right[0], "2": scale * right[1]
+    }
+
+
+REFERENCE_COUNTERS = {
+    "I_L": {"L.up": 1.0, "L.dn": 1.0},
+    "I_R": {"R.up": 1.0, "R.dn": 1.0},
+    "I_L_spin": {"L.up": 0.5, "L.dn": -0.5},
+    "I_R_spin": {"R.up": 0.5, "R.dn": -0.5},
+}
+
+
+def observables_of(result, system, dot, drain_coupling) -> dict[str, float]:
+    """The twelve reference columns, from a solved result."""
+    import qmeqng as ng
+
+    dark = ng.dark_mode_number(dot.space(), drain_coupling)
+    noise = result.noise
+    return {
+        "I_L": result.current["I_L"],
+        "I_R": result.current["I_R"],
+        "I_L_spin": result.current["I_L_spin"],
+        "I_R_spin": result.current["I_R_spin"],
+        "N": float(np.real(np.sum(system.charges * result.populations))),
+        "N_D": result.expectation(dark),
+        "S_L": noise[("I_L", "I_L")],
+        "S_R": noise[("I_R", "I_R")],
+        "S_LR": noise[("I_L", "I_R")],
+        "S_L_spin": noise[("I_L_spin", "I_L_spin")],
+        "S_R_spin": noise[("I_R_spin", "I_R_spin")],
+        "S_LR_spin": noise[("I_L_spin", "I_R_spin")],
+    }

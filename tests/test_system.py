@@ -1,0 +1,156 @@
+"""The eigensystem contract: one ordering, one phase, one amplitude convention.
+
+Every one of these is a documented failure mode of the subject rather than a
+matter of taste, so each gets an assertion rather than a comment.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from qmeqng.fockspace import FockSpace
+from qmeqng.system import (
+    SQRT_TWO_PI,
+    Channel,
+    DegenerateSubspaceWarning,
+    System,
+    SystemError,
+)
+
+
+@pytest.fixture
+def space() -> FockSpace:
+    return FockSpace(["a", "b"])
+
+
+@pytest.fixture
+def hamiltonian(space):
+    return (
+        0.4 * space.n("a")
+        - 0.15 * space.n("b")
+        + (0.2 + 0.1j) * space.transfer("a", "b")
+        + (0.2 - 0.1j) * space.transfer("b", "a")
+        + 1.3 * space.n("a") * space.n("b")
+    )
+
+
+@pytest.fixture
+def channels():
+    return [
+        Channel("L", mu=0.3, temperature=0.07, coupling={"a": 0.2, "b": 0.1j}),
+        Channel("R", mu=-0.3, temperature=0.05, coupling={"a": 0.05, "b": 0.17}),
+    ]
+
+
+def test_states_are_ordered_by_charge_then_energy(space, hamiltonian, channels):
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    assert np.all(np.diff(system.charges) >= 0)
+    for indices in system.charge_sectors.values():
+        assert np.all(np.diff(system.energies[indices]) >= 0)
+
+
+def test_eigenvector_phase_is_fixed(space, hamiltonian, channels):
+    """Without this the amplitudes carry an arbitrary per-state phase, and a
+    regression test on a kernel block becomes impossible."""
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    for column in range(system.n_states):
+        vector = system.eigenvectors[:, column]
+        pivot = int(np.flatnonzero(np.abs(vector) > 1e-12)[0])
+        assert vector[pivot].imag == pytest.approx(0.0, abs=1e-15)
+        assert vector[pivot].real > 0.0
+
+
+def test_two_diagonalisations_of_the_same_hamiltonian_agree_exactly(
+    space, hamiltonian, channels
+):
+    first = System.from_hamiltonian(space, hamiltonian, channels)
+    second = System.from_hamiltonian(space, hamiltonian, channels)
+    assert np.array_equal(first.energies, second.energies)
+    assert np.array_equal(first.amplitudes, second.amplitudes)
+
+
+def test_amplitudes_are_hermitian_and_charge_adjacent(space, hamiltonian, channels):
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    for block in system.amplitudes:
+        assert np.allclose(block, block.conj().T, atol=1e-15)
+    difference = system.charges[:, None] - system.charges[None, :]
+    forbidden = np.abs(difference) != 1
+    assert np.abs(system.amplitudes[:, forbidden]).max() == 0.0
+
+
+def test_scaled_amplitudes_carry_the_diagram_normalisation(
+    space, hamiltonian, channels
+):
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    assert np.allclose(
+        system.scaled_amplitudes * SQRT_TWO_PI, system.amplitudes
+    )
+
+
+def test_arrays_alone_make_a_valid_system():
+    """The core must be testable with no model at all."""
+    amplitude = np.zeros((1, 2, 2), dtype=complex)
+    amplitude[0, 1, 0] = 0.3
+    amplitude[0, 0, 1] = 0.3
+    system = System(
+        energies=np.array([0.0, 0.5]),
+        charges=np.array([0, 1]),
+        amplitudes=amplitude,
+        mu=np.array([0.1]),
+        temperature=np.array([0.05]),
+        channel_names=("only",),
+    )
+    assert system.n_states == 2 and system.n_channels == 1
+    assert system.channel("only") == 0
+    assert system.equal_temperatures
+
+
+def test_channel_lookup_and_temperature_checks(space, hamiltonian, channels):
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    assert system.channel("R") == 1
+    with pytest.raises(SystemError, match="unknown channel"):
+        system.channel("Z")
+    assert not system.equal_temperatures
+
+
+def test_non_hermitian_or_charge_breaking_hamiltonians_are_refused(space, channels):
+    with pytest.raises(SystemError, match="not Hermitian"):
+        System.from_hamiltonian(
+            space, 0.3 * space.transfer("a", "b"), channels
+        )
+    with pytest.raises(SystemError, match="conserve particle number"):
+        System.from_hamiltonian(
+            space, space.cdag("a") + space.c("a"), channels
+        )
+
+
+def test_bad_channels_are_refused(space):
+    with pytest.raises(SystemError, match="positive temperature"):
+        Channel("L", mu=0.0, temperature=0.0, coupling={"a": 1.0})
+    with pytest.raises(SystemError, match="couples to no mode"):
+        Channel("L", mu=0.0, temperature=0.1, coupling={})
+    with pytest.raises(SystemError, match="needs a name"):
+        Channel("", mu=0.0, temperature=0.1, coupling={"a": 1.0})
+
+
+def test_amplitudes_connecting_the_same_sector_are_refused():
+    amplitude = np.zeros((1, 2, 2), dtype=complex)
+    amplitude[0, 0, 0] = 0.3
+    with pytest.raises(SystemError, match="changes the charge by exactly one"):
+        System(
+            energies=np.array([0.0, 0.5]),
+            charges=np.array([0, 0]),
+            amplitudes=amplitude,
+            mu=np.array([0.1]),
+            temperature=np.array([0.05]),
+            channel_names=("only",),
+        )
+
+
+def test_a_degenerate_sector_warns_rather_than_failing(space, channels):
+    """Eigenvectors inside a degenerate subspace are an arbitrary basis of it,
+    so results are basis dependent unless its coherences are retained -- which
+    is a warning about interpretation, not an error."""
+    degenerate = 0.25 * (space.n("a") + space.n("b"))
+    with pytest.warns(DegenerateSubspaceWarning, match="basis"):
+        System.from_hamiltonian(space, degenerate, channels)

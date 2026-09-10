@@ -1,0 +1,378 @@
+"""The contract every kernel consumes: an eigensystem plus named channels.
+
+One type, :class:`System`, and two ways to get one. Constructing it from arrays
+keeps the kernels testable without any model at all -- a two-state system with
+one channel is a valid ``System`` and is how the first-order block is checked
+against the golden rule. Constructing it from a Hamiltonian is the ergonomic
+path and is what ``models/`` uses.
+
+Conventions fixed here, and asserted in ``tests/test_system.py``:
+
+* **State order.** By charge, ascending; within a charge sector, by energy,
+  ascending. There is exactly one ordering in this package. Nothing selects a
+  different one, and no approach gets its own.
+* **Eigenvector phase.** The first component whose modulus exceeds
+  ``PHASE_TOLERANCE`` is made real and positive. Without this the amplitudes
+  carry an arbitrary phase per state, which cancels from every observable but
+  makes two runs of the same calculation differ in the kernel blocks -- and
+  therefore makes a regression test on a block impossible.
+* **Amplitude normalisation.** ``System.amplitudes`` holds the *physical*
+  amplitude ``M``, defined by
+
+      M^c_{ba} = sum_p conj(g_{c,p}) <b| d^dag_p |a>,    N_b = N_a + 1
+
+  and its Hermitian partner ``M^c_{ab} = conj(M^c_{ba})`` for the reverse
+  transition, so ``amplitudes[c]`` is a Hermitian matrix. The kernels work
+  internally with ``t = M / sqrt(2 pi)``, which is the normalisation the
+  published diagram rules are written in [explainer:eq:trescale]; the
+  conversion happens once, where the diagrams are evaluated, and never here.
+"""
+from __future__ import annotations
+
+import warnings
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .fockspace import FockSpace, Operator
+
+# A component below this is not used to fix an eigenvector's phase: dividing by
+# it would amplify roundoff into the phase itself.
+PHASE_TOLERANCE = 256.0 * float(np.finfo(np.float64).eps)
+
+# Hermiticity and charge-conservation slack, relative to the operator norm.
+STRUCTURE_TOLERANCE = 256.0 * float(np.finfo(np.float64).eps)
+
+SQRT_TWO_PI = float(np.sqrt(2.0 * np.pi))
+
+
+class SystemError(ValueError):
+    """Raised when a system cannot satisfy the contract above."""
+
+
+class DegenerateSubspaceWarning(UserWarning):
+    """Raised when a charge sector has states closer than the phase tolerance.
+
+    Not an error. Eigenvectors inside a numerically degenerate subspace are an
+    arbitrary basis of it, so individual kernel blocks are then arbitrary too --
+    but any observable computed with those coherences *retained* is not. The
+    warning marks the results as basis-dependent unless the coherences of that
+    subspace are kept; see ``reduce.py``.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class Channel:
+    """One independent reservoir species, and how it couples to the dot.
+
+    A channel is a set of lead modes whose occupations are statistically
+    independent of every other channel's: ``<c^dag_{c k} c_{c' k'}>`` is
+    diagonal in ``(c, k)``. For a spinful two-terminal device that is four
+    channels, not two, because spin-up and spin-down electrons in the same lead
+    neither interfere nor share a Fermi function. Nothing in this package knows
+    the word "spin"; a channel is just a name with a temperature.
+
+    Parameters
+    ----------
+    name
+        Used to key every result. Must be unique within a system.
+    mu, temperature
+        Chemical potential and temperature of this reservoir. Temperatures may
+        differ between channels; see ``rtd/integrals.py`` for what that costs.
+    coupling
+        ``{mode name: g_p}``, the single-particle tunnelling amplitude between
+        this channel and each dot mode. Complex, and the phases matter: a
+        closed loop of them is a flux and is gauge-invariant.
+    """
+
+    name: str
+    mu: float
+    temperature: float
+    coupling: Mapping[str, complex]
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise SystemError("a channel needs a name")
+        if not (self.temperature > 0.0):
+            raise SystemError(
+                f"channel {self.name!r} needs a positive temperature, "
+                f"got {self.temperature!r}"
+            )
+        if not np.isfinite(self.mu):
+            raise SystemError(f"channel {self.name!r} has a non-finite mu")
+        if not self.coupling:
+            raise SystemError(f"channel {self.name!r} couples to no mode")
+
+    def amplitude_vector(self, space: FockSpace) -> np.ndarray:
+        """``g_p`` as a dense vector over the space's modes."""
+        vector = np.zeros(space.n_modes, dtype=complex)
+        for mode, value in self.coupling.items():
+            vector[space.position(mode)] = complex(value)
+        return vector
+
+
+@dataclass(frozen=True, slots=True)
+class System:
+    """An eigensystem plus its channels: the input to every kernel.
+
+    Attributes
+    ----------
+    energies
+        ``(n_states,)`` many-body eigenenergies, ordered by charge then energy.
+    charges
+        ``(n_states,)`` integer particle number of each state.
+    amplitudes
+        ``(n_channels, n_states, n_states)`` Hermitian tunnelling amplitudes
+        ``M^c`` in the eigenbasis; see the module docstring.
+    mu, temperature
+        ``(n_channels,)`` each.
+    channel_names
+        One name per channel, in the order of the arrays.
+    eigenvectors
+        ``(dim, n_states)`` columns in the Fock basis, when the system came from
+        a Hamiltonian; ``None`` when it was built from arrays. Needed only to
+        evaluate an operator given in the Fock basis.
+    """
+
+    energies: np.ndarray
+    charges: np.ndarray
+    amplitudes: np.ndarray
+    mu: np.ndarray
+    temperature: np.ndarray
+    channel_names: tuple[str, ...]
+    eigenvectors: np.ndarray | None = field(default=None)
+
+    def __post_init__(self) -> None:
+        n_states = self.energies.shape[0]
+        n_channels = len(self.channel_names)
+        expected = {
+            "charges": (n_states,),
+            "amplitudes": (n_channels, n_states, n_states),
+            "mu": (n_channels,),
+            "temperature": (n_channels,),
+        }
+        for name, shape in expected.items():
+            actual = np.asarray(getattr(self, name)).shape
+            if actual != shape:
+                raise SystemError(f"{name} must have shape {shape}, got {actual}")
+        if len(set(self.channel_names)) != n_channels:
+            raise SystemError("channel names must be unique")
+        if np.any(self.temperature <= 0.0):
+            raise SystemError("every channel temperature must be positive")
+        if not np.all(np.isfinite(self.energies)):
+            raise SystemError("energies must be finite")
+
+        # The charge-raising structure is what every diagram rule is written
+        # against: a nonzero amplitude between states of equal charge, or of
+        # charge differing by more than one, is not a tunnelling amplitude and
+        # would be silently misread as one.
+        difference = self.charges[:, None] - self.charges[None, :]
+        forbidden = np.abs(difference) != 1
+        offenders = np.abs(self.amplitudes[:, forbidden])
+        if offenders.size and offenders.max() > 0.0:
+            raise SystemError(
+                "amplitudes connect states whose charges differ by "
+                f"{sorted(set(np.abs(difference[forbidden]).ravel().tolist()))}, "
+                "but a tunnelling amplitude changes the charge by exactly one"
+            )
+        scale = max(float(np.abs(self.amplitudes).max(initial=0.0)), 1.0)
+        asymmetry = np.abs(
+            self.amplitudes - np.conj(np.transpose(self.amplitudes, (0, 2, 1)))
+        ).max(initial=0.0)
+        if asymmetry > STRUCTURE_TOLERANCE * scale:
+            raise SystemError(
+                f"amplitudes are not Hermitian per channel (error {asymmetry:.3e}); "
+                "store M^c_{ba} together with its conjugate partner M^c_{ab}"
+            )
+
+    # -- shape and lookup --------------------------------------------------
+    @property
+    def n_states(self) -> int:
+        return int(self.energies.shape[0])
+
+    @property
+    def n_channels(self) -> int:
+        return len(self.channel_names)
+
+    @property
+    def charge_sectors(self) -> dict[int, np.ndarray]:
+        """``{N: state indices}`` for the charges that occur."""
+        return {
+            int(charge): np.flatnonzero(self.charges == charge)
+            for charge in range(int(self.charges.min()), int(self.charges.max()) + 1)
+        }
+
+    def channel(self, name: str) -> int:
+        """Index of a named channel."""
+        try:
+            return self.channel_names.index(name)
+        except ValueError:
+            raise SystemError(
+                f"unknown channel {name!r}; this system has "
+                f"{list(self.channel_names)}"
+            ) from None
+
+    @property
+    def equal_temperatures(self) -> bool:
+        """Whether every channel shares one temperature."""
+        return bool(np.all(self.temperature == self.temperature[0]))
+
+    @property
+    def scaled_amplitudes(self) -> np.ndarray:
+        """``t = M / sqrt(2 pi)``, the diagram-rule normalisation.
+
+        Every kernel reads this rather than rescaling ``M`` itself, so the
+        factor appears exactly once in the package [explainer:eq:trescale].
+        """
+        return self.amplitudes / SQRT_TWO_PI
+
+    # -- construction from a model ----------------------------------------
+    @classmethod
+    def from_hamiltonian(
+        cls,
+        space: FockSpace,
+        hamiltonian: Operator | np.ndarray,
+        channels: Sequence[Channel],
+    ) -> System:
+        """Diagonalise ``hamiltonian`` by charge sector and rotate the channels.
+
+        ``hamiltonian`` must be Hermitian and commute with the total number
+        operator; both are checked, because the whole block structure below
+        depends on them and a violation shows up as an inexplicable kernel
+        rather than as an error.
+        """
+        matrix = (
+            hamiltonian.matrix if isinstance(hamiltonian, Operator)
+            else np.asarray(hamiltonian, dtype=complex)
+        )
+        if matrix.shape != (space.dim, space.dim):
+            raise SystemError(
+                f"hamiltonian must be {(space.dim, space.dim)}, got {matrix.shape}"
+            )
+        if not np.all(np.isfinite(matrix)):
+            raise SystemError("hamiltonian must be finite")
+
+        scale = max(float(np.linalg.norm(matrix, ord=2)), float(np.finfo(float).tiny))
+        asymmetry = float(np.linalg.norm(matrix - matrix.conj().T, ord=2))
+        if asymmetry > STRUCTURE_TOLERANCE * scale:
+            raise SystemError(f"hamiltonian is not Hermitian: error {asymmetry:.3e}")
+        matrix = 0.5 * (matrix + matrix.conj().T)
+
+        number = space.number.matrix
+        leakage = float(np.linalg.norm(matrix @ number - number @ matrix, ord=2))
+        if leakage > STRUCTURE_TOLERANCE * scale * space.n_modes:
+            raise SystemError(
+                f"hamiltonian does not conserve particle number: error {leakage:.3e}"
+            )
+
+        energies, vectors, charges = _diagonalise_by_sector(space, matrix)
+        creation = [
+            vectors.conj().T @ space.cdag(mode).matrix @ vectors
+            for mode in space.modes
+        ]
+        raising = charges[:, None] == charges[None, :] + 1
+
+        amplitudes = np.empty(
+            (len(channels), energies.size, energies.size), dtype=complex
+        )
+        for index, channel in enumerate(channels):
+            weights = channel.amplitude_vector(space)
+            block = sum(
+                np.conj(weight) * creation[mode]
+                for mode, weight in enumerate(weights)
+                if weight != 0.0
+            )
+            block = np.asarray(block, dtype=complex) * raising
+            amplitudes[index] = block + block.conj().T
+
+        return cls(
+            energies=energies,
+            charges=charges,
+            amplitudes=amplitudes,
+            mu=np.array([channel.mu for channel in channels], dtype=float),
+            temperature=np.array(
+                [channel.temperature for channel in channels], dtype=float
+            ),
+            channel_names=tuple(channel.name for channel in channels),
+            eigenvectors=vectors,
+        )
+
+    # -- observables -------------------------------------------------------
+    def in_eigenbasis(self, operator: Operator | np.ndarray) -> np.ndarray:
+        """Rotate a Fock-basis operator into the eigenbasis."""
+        if self.eigenvectors is None:
+            raise SystemError(
+                "this system was built from arrays, so it has no Fock basis to "
+                "rotate from; supply the operator in the eigenbasis instead"
+            )
+        matrix = (
+            operator.matrix if isinstance(operator, Operator)
+            else np.asarray(operator, dtype=complex)
+        )
+        return self.eigenvectors.conj().T @ matrix @ self.eigenvectors
+
+
+def _fix_phase(vector: np.ndarray) -> np.ndarray:
+    """Make the first significant component real and positive."""
+    significant = np.flatnonzero(np.abs(vector) > PHASE_TOLERANCE)
+    if significant.size == 0:
+        raise SystemError("a normalised eigenvector has no significant component")
+    pivot = int(significant[0])
+    rotated = vector * np.exp(-1j * np.angle(vector[pivot]))
+    if rotated[pivot].real < 0.0:
+        rotated = -rotated
+    rotated[pivot] = complex(abs(rotated[pivot]), 0.0)
+    return rotated
+
+
+def _diagonalise_by_sector(
+    space: FockSpace, matrix: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Eigen-decompose within each charge sector, in the canonical order."""
+    energies: list[float] = []
+    columns: list[np.ndarray] = []
+    charges: list[int] = []
+
+    # The resolution below which two eigenvalues are indistinguishable is set by
+    # the scale of the *whole* Hamiltonian, not of the sector: a sector that
+    # happens to be proportional to the identity has norm zero and would
+    # otherwise report an absurd resolution.
+    global_scale = max(
+        float(np.linalg.norm(matrix, ord=2)), float(np.finfo(float).tiny)
+    )
+    for charge, indices in space.sectors().items():
+        if indices.size == 0:
+            continue
+        block = matrix[np.ix_(indices, indices)]
+        sector_energies, sector_vectors = np.linalg.eigh(block)
+        resolution = PHASE_TOLERANCE * global_scale
+        if sector_energies.size > 1:
+            closest = float(np.min(np.diff(sector_energies)))
+            if closest < resolution:
+                warnings.warn(
+                    f"charge sector {charge} has eigenvalues {closest:.3e} apart, "
+                    f"below the {resolution:.3e} at which eigenvectors are "
+                    "resolved; blocks involving that subspace are basis "
+                    "dependent unless its coherences are retained",
+                    DegenerateSubspaceWarning,
+                    stacklevel=4,
+                )
+        for column, energy in enumerate(sector_energies):
+            vector = np.zeros(space.dim, dtype=complex)
+            vector[indices] = _fix_phase(sector_vectors[:, column])
+            columns.append(vector)
+            energies.append(float(energy))
+            charges.append(int(charge))
+
+    vectors = np.column_stack(columns)
+    unitarity = float(
+        np.linalg.norm(vectors.conj().T @ vectors - np.eye(space.dim), ord=2)
+    )
+    if unitarity > 16.0 * PHASE_TOLERANCE:
+        raise SystemError(f"the eigenbasis is not unitary: error {unitarity:.3e}")
+    return (
+        np.asarray(energies, dtype=float),
+        vectors,
+        np.asarray(charges, dtype=int),
+    )

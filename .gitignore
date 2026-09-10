@@ -1,0 +1,47 @@
+### Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+### Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+### Editor / OS
+*.code-workspace
+.vscode/
+.idea/
+.DS_Store
+
+### Outputs
+# Figures and data dumps produced by running examples or scratch scripts.
+*.png
+*.pdf
+*.npz
+*.csv
+# ...but reference fixtures are inputs, not outputs, and are tracked.
+!tests/fixtures/**
+
+### Benchmark data
+# The benchmark's *hidden* answer key and hidden packet stay in the benchmark
+# repository: they are what makes that task gradeable, and a copy here would
+# leak it. See benchmark-attic/NOTE.md.
+**/hidden_input.json
+**/hidden_reference.json
+# Its *published* reference values are a different matter and are vendored on
+# purpose, as tests/data/dqd_reference/. They were already visible to anyone
+# attempting the task, and they are the only multi-kernel fixture with an
+# independent provenance trail. The consequence is recorded in AGENTS.md under
+# "The benchmark relationship": publishing this repository makes that task
+# solvable by lookup, which is a decision to take deliberately.
+**/reference.json
+!tests/data/**/reference.json
+
+benchmark-attic/

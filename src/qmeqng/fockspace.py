@@ -1,0 +1,301 @@
+"""Fermionic Fock space over named single-particle modes.
+
+This is the only place in the package that knows how a many-body basis state is
+laid out in memory, and the only place a Jordan--Wigner string is written. Every
+layer above it sees an eigensystem, not a Fock space.
+
+Modes are **named**, not numbered. Every silent error in this lineage has been a
+convention error (see AGENTS.md), and an index whose meaning lives in the
+caller's head is the cheapest way to make one. ``space.n("1up")`` cannot be
+confused with ``space.n("2up")``; ``NUM[1]`` and ``NUM[2]`` can.
+
+Conventions, fixed here once and asserted in ``tests/test_fockspace.py``:
+
+* **Basis order.** A basis state is a bit pattern over ``dim = 2**n_modes``
+  indices in which mode ``p`` occupies bit ``n_modes - 1 - p``, so mode 0 is the
+  *most* significant bit. State 0 is empty, state ``dim - 1`` is full.
+* **Jordan--Wigner.** ``c_p = Z (x) ... (x) Z (x) a (x) I (x) ... (x) I`` with
+  ``p`` factors of ``Z = diag(1, -1)`` and ``a = [[0, 1], [0, 0]]``. This gives
+  ``{c_p, c_q^dag} = delta_pq`` and ``{c_p, c_q} = 0`` exactly, in floating
+  point, not to a tolerance.
+* **Charge.** ``N = sum_p n_p``, eigenvalues ``0 .. n_modes``, and the charge of
+  a basis state is its bit population count. Everything above this module
+  assumes ``[H, N] = 0``; ``sectors()`` is the block structure that follows.
+
+The Fock space is dense: memory grows as ``4**n_modes``, which is comfortable to
+about ten modes and impossible past about fourteen. That is a real limit of the
+whole design, not of this module -- the kernels below diagonalise the dot
+exactly.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from functools import cached_property
+
+import numpy as np
+
+_ANNIHILATE = np.array([[0.0, 1.0], [0.0, 0.0]], dtype=complex)
+_PARITY = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=complex)
+_IDENTITY2 = np.eye(2, dtype=complex)
+
+
+class FockSpaceError(ValueError):
+    """Raised for a mode name or operator that does not fit the space."""
+
+
+class Operator:
+    """A linear operator on one :class:`FockSpace`, held as a dense matrix.
+
+    Supports ``+``, ``-``, unary ``-``, scalar ``*``, and operator ``*``, where
+    operator ``*`` is the **matrix product** -- ``space.n("a") * space.n("b")``
+    is ``n_a n_b``, not an elementwise product. ``@`` is accepted as a synonym
+    for readers who prefer to see the composition spelled out.
+    """
+
+    __slots__ = ("space", "matrix")
+
+    def __init__(self, space: FockSpace, matrix: np.ndarray) -> None:
+        matrix = np.asarray(matrix, dtype=complex)
+        if matrix.shape != (space.dim, space.dim):
+            raise FockSpaceError(
+                f"operator must be {(space.dim, space.dim)}, got {matrix.shape}"
+            )
+        self.space = space
+        self.matrix = matrix
+
+    def _same_space(self, other: Operator) -> None:
+        if other.space is not self.space:
+            raise FockSpaceError("operators belong to different Fock spaces")
+
+    def __add__(self, other: Operator | complex) -> Operator:
+        if isinstance(other, Operator):
+            self._same_space(other)
+            return Operator(self.space, self.matrix + other.matrix)
+        return Operator(self.space, self.matrix + other * np.eye(self.space.dim))
+
+    __radd__ = __add__
+
+    def __neg__(self) -> Operator:
+        return Operator(self.space, -self.matrix)
+
+    def __sub__(self, other: Operator | complex) -> Operator:
+        return self + (-other if isinstance(other, Operator) else -other)
+
+    def __rsub__(self, other: Operator | complex) -> Operator:
+        return (-self) + other
+
+    def __mul__(self, other: Operator | complex) -> Operator:
+        if isinstance(other, Operator):
+            self._same_space(other)
+            return Operator(self.space, self.matrix @ other.matrix)
+        return Operator(self.space, self.matrix * other)
+
+    def __rmul__(self, other: complex) -> Operator:
+        return Operator(self.space, other * self.matrix)
+
+    __matmul__ = __mul__
+
+    def dag(self) -> Operator:
+        """Hermitian conjugate."""
+        return Operator(self.space, self.matrix.conj().T)
+
+    @property
+    def is_hermitian(self) -> bool:
+        scale = max(float(np.abs(self.matrix).max()), np.finfo(float).tiny)
+        return bool(
+            np.abs(self.matrix - self.matrix.conj().T).max()
+            <= 256.0 * np.finfo(float).eps * scale
+        )
+
+    def __repr__(self) -> str:
+        kind = "hermitian" if self.is_hermitian else "general"
+        return f"Operator({self.space.dim}x{self.space.dim}, {kind})"
+
+
+class FockSpace:
+    """Fermionic Fock space over the given mode names.
+
+    Parameters
+    ----------
+    modes
+        Mode names, in the order that fixes the Jordan--Wigner string. Names
+        must be unique; they are the only way to address a mode.
+
+    Examples
+    --------
+    >>> space = FockSpace(["up", "dn"])
+    >>> space.dim
+    4
+    >>> bool(np.allclose((space.n("up") * space.n("dn")).matrix.trace(), 1.0))
+    True
+    """
+
+    def __init__(self, modes: Iterable[str]) -> None:
+        names = tuple(str(name) for name in modes)
+        if not names:
+            raise FockSpaceError("a Fock space needs at least one mode")
+        if len(set(names)) != len(names):
+            duplicates = sorted({n for n in names if names.count(n) > 1})
+            raise FockSpaceError(f"mode names must be unique; repeated: {duplicates}")
+        self.modes = names
+        self.dim = 1 << len(names)
+        self._position = {name: index for index, name in enumerate(names)}
+
+    @property
+    def n_modes(self) -> int:
+        return len(self.modes)
+
+    def __repr__(self) -> str:
+        return f"FockSpace({list(self.modes)!r})"
+
+    def position(self, mode: str) -> int:
+        """The Jordan--Wigner position of a named mode."""
+        try:
+            return self._position[mode]
+        except KeyError:
+            raise FockSpaceError(
+                f"unknown mode {mode!r}; this space has {list(self.modes)}"
+            ) from None
+
+    # -- operators ---------------------------------------------------------
+    @cached_property
+    def _annihilators(self) -> tuple[np.ndarray, ...]:
+        """``c_p`` for every mode, built once per space."""
+        operators = []
+        for position in range(self.n_modes):
+            factors = [
+                _PARITY if q < position else
+                _ANNIHILATE if q == position else
+                _IDENTITY2
+                for q in range(self.n_modes)
+            ]
+            matrix = factors[0]
+            for factor in factors[1:]:
+                matrix = np.kron(matrix, factor)
+            operators.append(matrix)
+        return tuple(operators)
+
+    def c(self, mode: str) -> Operator:
+        """Annihilation operator of one mode."""
+        return Operator(self, self._annihilators[self.position(mode)])
+
+    def cdag(self, mode: str) -> Operator:
+        """Creation operator of one mode."""
+        return Operator(self, self._annihilators[self.position(mode)].conj().T)
+
+    def n(self, mode: str) -> Operator:
+        """Number operator of one mode, ``c^dag c``."""
+        annihilator = self._annihilators[self.position(mode)]
+        return Operator(self, annihilator.conj().T @ annihilator)
+
+    def transfer(self, to_mode: str, from_mode: str) -> Operator:
+        """``c^dag_to c_from``: the one-way hop, not Hermitian."""
+        return self.cdag(to_mode) * self.c(from_mode)
+
+    def hop(self, first: str, second: str) -> Operator:
+        """``c^dag_first c_second + c^dag_second c_first``: the Hermitian hop.
+
+        A complex hopping amplitude multiplies :meth:`transfer` instead, and the
+        conjugate must then be added by hand -- ``t * transfer(a, b) +
+        conj(t) * transfer(b, a)`` -- because ``t * hop(a, b)`` would not be
+        Hermitian and the mistake is otherwise invisible.
+        """
+        return self.transfer(first, second) + self.transfer(second, first)
+
+    @property
+    def identity(self) -> Operator:
+        return Operator(self, np.eye(self.dim))
+
+    @property
+    def zero(self) -> Operator:
+        return Operator(self, np.zeros((self.dim, self.dim)))
+
+    @cached_property
+    def number(self) -> Operator:
+        """Total particle number ``N = sum_p n_p``."""
+        total = np.zeros((self.dim, self.dim), dtype=complex)
+        for annihilator in self._annihilators:
+            total += annihilator.conj().T @ annihilator
+        return Operator(self, total)
+
+    def operator(self, matrix: np.ndarray) -> Operator:
+        """Wrap a dense matrix already written in this space's basis."""
+        return Operator(self, matrix)
+
+    # -- basis and charge structure ----------------------------------------
+    @cached_property
+    def basis_charges(self) -> np.ndarray:
+        """Particle number of every Fock basis state, ``(dim,)`` int."""
+        return np.array(
+            [bin(state).count("1") for state in range(self.dim)], dtype=int
+        )
+
+    def basis_index(self, occupied: Iterable[str]) -> int:
+        """Fock basis index of the state with exactly ``occupied`` filled.
+
+        The inverse of the bit layout documented in the module docstring; use it
+        rather than rebuilding ``1 << p`` at a call site.
+        """
+        index = 0
+        for mode in occupied:
+            index |= 1 << (self.n_modes - 1 - self.position(mode))
+        return index
+
+    def sectors(self) -> dict[int, np.ndarray]:
+        """``{N: basis indices with that particle number}``, ascending in N."""
+        charges = self.basis_charges
+        return {
+            int(charge): np.flatnonzero(charges == charge)
+            for charge in range(self.n_modes + 1)
+        }
+
+    # -- convenience for the common single-particle + Coulomb form ---------
+    def quadratic(self, terms: Mapping[tuple[str, str], complex]) -> Operator:
+        """``sum_{pq} h_pq c^dag_p c_q`` from a mapping of mode-name pairs.
+
+        Only the entries given are used and no Hermitian partner is added: a
+        term is exactly what was asked for. Diagonal entries are on-site
+        energies; write both ``(a, b)`` and ``(b, a)`` for a hop, or use
+        :meth:`hop` for the real symmetric case.
+        """
+        total = np.zeros((self.dim, self.dim), dtype=complex)
+        for (to_mode, from_mode), value in terms.items():
+            if value == 0.0:
+                continue
+            total += complex(value) * (
+                self._annihilators[self.position(to_mode)].conj().T
+                @ self._annihilators[self.position(from_mode)]
+            )
+        return Operator(self, total)
+
+    def density_density(
+        self, terms: Mapping[tuple[str, str], float]
+    ) -> Operator:
+        """``sum U_pq n_p n_q`` from a mapping of mode-name pairs.
+
+        Each pair is counted once, in the order given, so ``{("1up", "1dn"): U}``
+        is the usual intra-orbital charging term and there is no factor of two
+        to remember.
+        """
+        total = np.zeros((self.dim, self.dim), dtype=complex)
+        for (first, second), value in terms.items():
+            if value == 0.0:
+                continue
+            total += float(value) * (
+                self.n(first).matrix @ self.n(second).matrix
+            )
+        return Operator(self, total)
+
+
+def spin_orbital_names(
+    orbitals: Sequence[str], spins: Sequence[str] = ("up", "dn")
+) -> tuple[str, ...]:
+    """``("1.up", "1.dn", "2.up", ...)``: spin-orbital names, orbital-major.
+
+    A naming helper, not a physics choice -- but a shared one, so that a model
+    and the channels that couple to it cannot disagree about how a spin-orbital
+    is spelled.
+    """
+    return tuple(
+        f"{orbital}.{spin}" for orbital in orbitals for spin in spins
+    )

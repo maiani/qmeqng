@@ -1,0 +1,183 @@
+"""Scalar functions the kernels are built from, evaluated over arrays.
+
+Everything here takes and returns NumPy arrays. That is not a micro-optimisation:
+the measured cost of a second-order point is ~80% pole sums and, inside one
+such call, 83% Python-side per-call overhead rather than the special functions
+themselves (AGENTS.md, "Performance matters in exactly one place"). Whole-column
+evaluation is what removes that overhead, and it is only possible if the scalar
+layer accepts columns.
+
+The two named functions of the subject [explainer:eq:phifuncs]:
+
+    f(x)   = 1 / (exp(x) + 1)                      Fermi function
+    phi(x) = -Re psi(1/2 + i x / 2 pi)             wide-band principal value
+
+with ``x`` an energy already divided by its channel's temperature. ``phi`` is the
+cutoff-free part of the principal-value integral of Appendix A
+[explainer:eq:PVresult]; the additive bandwidth logarithm is dropped because it
+is proportional to the identity in each charge sector and cancels from the
+complete kernel [explainer:eq:identitycollapse].
+
+Two parities are used constantly and are asserted in ``tests/test_specfunc.py``:
+``f(-x) = 1 - f(x)`` (the hole replacement, [explainer:eq:PVhole]) and ``phi`` is
+**even**, so ``diff_phi`` is odd. The second one is easy to get wrong by
+inspection and it is what makes the electron and hole vertex weights collapse
+into one formula in ``rtd/first_order.py``.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from scipy.special import psi
+
+TWO_PI = 2.0 * math.pi
+
+# Arguments this far into a tail are saturated: exp() would overflow and the
+# value is already 0 or 1 to well below double precision.
+_EXP_LIMIT = 709.0
+
+# |z| above which the polygamma asymptotic series is used directly. Below it the
+# recurrence psi^(n)(z) = psi^(n)(z+1) - (-1)^n n! / z^(n+1) shifts the argument
+# up until the series converges.
+_SHIFT_THRESHOLD = 16.0
+
+# Bernoulli numbers B_2, B_4, ... for the asymptotic series.
+_BERNOULLI = (
+    1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0,
+    5.0 / 66.0, -691.0 / 2730.0, 7.0 / 6.0,
+)
+
+
+def fermi(x: np.ndarray | float) -> np.ndarray:
+    """``1 / (exp(x) + 1)``, stable in both tails.
+
+    ``exp(-logaddexp(0, x))`` never forms a large exponential, so no branch on
+    the sign of ``x`` is needed and the result is exact at both ends.
+    """
+    return np.exp(-np.logaddexp(0.0, x))
+
+
+def diff_fermi(x: np.ndarray | float) -> np.ndarray:
+    """``d f / d x = -f (1 - f)``, written so it cannot overflow."""
+    occupation = fermi(x)
+    return -occupation * (1.0 - occupation)
+
+
+def bose(x: np.ndarray | float) -> np.ndarray:
+    """``1 / (exp(x) - 1)``.
+
+    Diverges at ``x = 0``; every caller pairs it with a degenerate-limit branch
+    that never evaluates it there (see ``rtd/integrals.py``).
+    """
+    argument = np.asarray(x, dtype=float)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        return np.where(argument > _EXP_LIMIT, 0.0, 1.0 / np.expm1(argument))
+
+
+def phi(x: np.ndarray | float) -> np.ndarray:
+    """Cutoff-free principal-value function, ``-Re psi(1/2 + i x / 2 pi)``.
+
+    Even in ``x``, because ``psi(1/2 - i y) = conj(psi(1/2 + i y))`` for real
+    ``y`` makes the real part even.
+    """
+    return -np.real(psi(0.5 + 1j * np.asarray(x) / TWO_PI))
+
+
+def diff_phi(x: np.ndarray | float) -> np.ndarray:
+    """``d phi / d x``; odd, since ``phi`` is even."""
+    return np.imag(polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 1)) / TWO_PI
+
+
+def diff2_phi(x: np.ndarray | float) -> np.ndarray:
+    """``d^2 phi / d x^2``; even."""
+    return np.real(
+        polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 2)
+    ) / (TWO_PI * TWO_PI)
+
+
+def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
+    """``psi^(order)(z)`` for complex ``z`` and ``order >= 1``, over arrays.
+
+    ``scipy.special`` exposes no higher complex derivatives of the digamma
+    function, so this is the standard construction: shift the argument up with
+
+        psi^(n)(z) = psi^(n)(z + 1) - (-1)^n n! / z^(n+1)
+
+    until ``|z|`` is large, then use the asymptotic expansion
+
+        psi^(n)(z) ~ (-1)^(n-1) [ (n-1)!/z^n + n!/(2 z^(n+1))
+                                  + sum_k B_2k (2k+n-1)! / ((2k)! z^(2k+n)) ].
+
+    The shift loop runs over the whole array at once, masking the elements that
+    still need shifting, so a single large-argument element does not force the
+    rest through extra iterations.
+    """
+    if order < 1:
+        raise ValueError(
+            "order must be at least 1; use scipy.special.psi for order 0"
+        )
+    argument = np.array(z, dtype=complex, copy=True, ndmin=0)
+    scalar_input = argument.ndim == 0
+    argument = np.atleast_1d(argument)
+    accumulated = np.zeros_like(argument)
+    factorial = float(math.factorial(order))
+
+    # Elements whose modulus is small are shifted up together. The loop count is
+    # bounded by _SHIFT_THRESHOLD plus the largest starting modulus.
+    for _ in range(int(_SHIFT_THRESHOLD) + 2):
+        small = np.abs(argument) < _SHIFT_THRESHOLD
+        if not small.any():
+            break
+        accumulated[small] -= (
+            (-1.0) ** order * factorial / argument[small] ** (order + 1)
+        )
+        argument = np.where(small, argument + 1.0, argument)
+
+    series = (
+        math.factorial(order - 1) / argument**order
+        + factorial / (2.0 * argument ** (order + 1))
+    )
+    for index, bernoulli in enumerate(_BERNOULLI):
+        power = 2 * (index + 1)
+        series += (
+            bernoulli
+            * math.factorial(power + order - 1)
+            / math.factorial(power)
+            / argument ** (power + order)
+        )
+    result = accumulated + (-1.0) ** (order - 1) * series
+    return result[0] if scalar_input else result
+
+
+def ozaki_poles_and_residues(contour_scale: float) -> np.ndarray:
+    """Poles and residues of the finite Ozaki representation of ``tanh``.
+
+    Returns an ``(n_poles, 2)`` array of ``(pole, residue)``. The pole count is
+    chosen so the representation reaches ``contour_scale`` in units of
+    temperature. This is **numerical quadrature**, not a physical bandwidth:
+    nothing in the equal-temperature kernel depends on a lead bandwidth, and the
+    convergence of the answer in ``contour_scale`` is a test, not an assumption.
+
+    Ozaki, PRB 75, 035123 (2007); the continued-fraction coefficients below are
+    his, and the quadratic solves for the number of poles that reaches the
+    requested scale.
+    """
+    coefficients = (2.54647909, 1.27324094, 0.52325856 - contour_scale)
+    pole_count = int(max(np.roots(coefficients)))
+    size = 2 * pole_count + 2
+    off_diagonal = np.array(
+        [
+            1.0 / (2.0 * math.sqrt((2 * n - 1) * (2 * n + 1)))
+            for n in range(1, size)
+        ],
+        dtype=float,
+    )
+    matrix = np.diag(off_diagonal, 1) + np.diag(off_diagonal, -1)
+    eigenvalues, eigenvectors = np.linalg.eigh(matrix)
+    positive = eigenvalues > 0.0
+    poles = eigenvalues[positive]
+    residues = eigenvectors[0, positive] ** 2 / (4.0 * poles**2)
+    result = np.column_stack((poles, residues))
+    result.setflags(write=False)
+    return result

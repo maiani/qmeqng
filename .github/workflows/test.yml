@@ -1,0 +1,54 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+
+jobs:
+  physics:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every version advertised in pyproject.toml's classifiers, so the
+        # declared support range is actually exercised.
+        python-version: ["3.12", "3.13", "3.14"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: python -m pip install -e ".[test]"
+
+      - name: Physics tests
+        run: pytest tests -q
+
+  negf:
+    # The independent non-interacting reference is exact at U = 0 to all orders
+    # in Gamma, including at unequal lead temperatures, and imports neither
+    # this package nor QmeQ. It is the only certification anchor that does not
+    # come from the code being certified, so it gates every push.
+    name: Independent NEGF reference
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: python -m pip install -e ".[test]"
+
+      - name: Pin the NEGF reference's own conventions
+        run: pytest validation/negf/test_negf_solver.py -q

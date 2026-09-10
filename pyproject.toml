@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qmeq-ng"
+version = "0.0.1.dev0"
+description = "Quantum master equation kernels (Lindblad, real-time diagrammatic) with full counting statistics"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-2-Clause"
+license-files = ["LICENSE.md", "licenses/*"]
+authors = [
+    {name = "Andrea Maiani", email = "andrea.maiani@su.se"},
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=9",
+]
+# The QmeQ cross-check is author-side: it validates this package against an
+# independent implementation and must never become a runtime dependency.
+validation = [
+    "qmeq-ng[test]",
+    "qmeq",
+]
+dev = [
+    "qmeq-ng[test]",
+    "ruff",
+    "build",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# pytest >= 9 reads this native table; [tool.pytest.ini_options] is the old
+# INI-in-TOML shim and is not used here.
+[tool.pytest]
+minversion = "9.0"
+strict = true
+testpaths = ["tests"]
+markers = [
+    "slow: second-order points and sweeps; seconds to minutes each",
+    "qmeq: requires QmeQ, author-side validation only",
+    "negf: compares against the independent non-interacting NEGF reference",
+]
+
+[tool.ruff]
+target-version = "py312"
+# benchmark-attic/ is preserved as-copied reference material, not maintained
+# code: it still refers to the benchmark tree's layout by design.
+extend-exclude = ["benchmark-attic"]
+
+[tool.ruff.lint]
+# Same incremental subset QmeQ moved to, so the two repositories agree on what
+# counts as a lint failure while the rule set is still being widened.
+select = ["E402", "E9", "E701", "E703", "E712", "E713", "F401", "F403", "F405", "F63", "F7", "F82", "F811", "F841"]

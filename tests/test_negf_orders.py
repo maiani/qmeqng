@@ -1,0 +1,205 @@
+"""Every method graded against an exact reference, by convergence order.
+
+``validation/negf`` solves the non-interacting problem exactly, to all orders in
+the coupling, from the Levitov--Lesovik--Klich determinant -- and it shares no
+code with anything under ``src/``. So at ``U = 0`` there is a true answer, and a
+method that claims to be correct through ``Gamma^X`` must have a residual that
+vanishes as ``Gamma^(X+1)``.
+
+This is the test that decides physics questions in this package. Three
+conventions were settled by it and by nothing else:
+
+* which of the two vertices in a sandwich term the *row* index belongs to.
+  Getting it backwards leaves every structural invariant intact -- trace
+  preservation, Hermiticity, the golden rule, the coherence-diagonal rule -- and
+  the RTD2 current wrong at ``O(Gamma^2)``.
+* that ``2 Re{A J}`` needs ``Im J`` once the amplitudes carry a phase. Without
+  it the order drops from 3 to 2 for a fluxed dot and not otherwise.
+* the factor relating the stored ``dK/dz`` to the true Laplace derivative,
+  which is invisible in every current and in the zero-bias noise.
+
+Orders are fitted in the log--log sense over a coupling range chosen so that
+``Gamma / T`` is small at every point; the fit is reported in the failure
+message because a number just outside the window is a different story from a
+number one whole order out.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import qmeqng as ng
+from validation.negf.negf_solver import (
+    NoninteractingModel,
+    cumulants,
+    current_analytic,
+)
+
+from systems import single_level, two_levels
+
+pytestmark = pytest.mark.negf
+
+# Weak enough that Gamma / T <= 0.16 at the strongest point, so the asymptotic
+# order is the one being measured rather than the onset of it.
+SCALES = np.array([0.08, 0.04, 0.02, 0.01, 0.005, 0.0025])
+
+
+def _exact(model, scale, weights):
+    reference = NoninteractingModel(
+        hamiltonian=model.single_particle,
+        couplings=model.couplings_at(scale).T,
+        mu=model.mu,
+        temperature=model.temperature,
+        lead_of_channel=np.arange(model.mu.size),
+    )
+    return reference, weights
+
+
+def exact_current(model, scale) -> float:
+    reference, weights = _exact(model, scale, np.array([1.0, 0.0]))
+    return float(current_analytic(reference, weights))
+
+
+def exact_cumulants(model, scale) -> tuple[float, float]:
+    reference, weights = _exact(model, scale, np.array([1.0, 0.0]))
+    values = cumulants(reference, weights, order=2)
+    return float(np.real(values[1])), float(np.real(values[2]))
+
+
+def fitted_order(errors: np.ndarray, scales: np.ndarray = SCALES) -> float:
+    return float(np.polyfit(np.log(scales), np.log(errors), 1)[0])
+
+
+def residuals(model, method, quantity="current", scales=SCALES) -> np.ndarray:
+    values = []
+    for scale in scales:
+        result = ng.solve(
+            model.at(scale), method, counting=(quantity == "noise")
+        )
+        if quantity == "current":
+            values.append(abs(result.current["c0"] - exact_current(model, scale)))
+        else:
+            _, noise = exact_cumulants(model, scale)
+            values.append(abs(result.noise[("c0", "c0")] - noise))
+    return np.array(values)
+
+
+# -- first-order methods: the current is right at Gamma, so the error is Gamma^2
+@pytest.mark.parametrize(
+    "method",
+    [ng.RTD(order=1), ng.Davies(), ng.ULE(), ng.Redfield()],
+    ids=["rtd1", "davies", "ule", "redfield"],
+)
+def test_first_order_methods_are_second_order_accurate(method):
+    errors = residuals(two_levels(phases=True), method)
+    order = fitted_order(errors)
+    assert 1.85 < order < 2.20, f"order {order:.2f} from {errors}"
+
+
+# -- second order: the whole point is that the residual gains an order --------
+def test_second_order_gains_an_order_on_a_single_level():
+    """No coherences exist here, so this isolates the four-vertex block."""
+    model = single_level()
+    first = residuals(model, ng.RTD(order=1))
+    second = residuals(model, ng.RTD(order=2))
+    assert 1.85 < fitted_order(first) < 2.20
+    order = fitted_order(second)
+    assert 2.75 < order < 3.30, f"order {order:.2f} from {second}"
+    assert np.all(second < first), "order 2 must improve on order 1 pointwise"
+
+
+def test_second_order_gains_an_order_with_coherences_present():
+    """Two hybridised levels: the coherence blocks and their elimination enter,
+    and this is the configuration in which a swapped row index is visible."""
+    second = residuals(two_levels(phases=False), ng.RTD(order=2))
+    order = fitted_order(second)
+    assert 2.75 < order < 3.30, f"order {order:.2f} from {second}"
+
+
+def test_second_order_gains_an_order_with_a_tunnel_phase():
+    """With ``Im A != 0`` the pole expansion is what keeps the order at 3.
+
+    The residual crosses zero at the strongest couplings here, which a log fit
+    cannot see, so the order is fitted on the tail.
+    """
+    second = residuals(two_levels(phases=True), ng.RTD(order=2))
+    order = fitted_order(second[2:], SCALES[2:])
+    assert 2.60 < order < 3.30, f"order {order:.2f} from {second}"
+
+
+@pytest.mark.parametrize(
+    "coherences", ["eliminate", "auto", "keep"]
+)
+def test_every_reduction_reaches_third_order(coherences):
+    """The three reductions are one block set reduced differently, so they must
+    all inherit the order; if one does not, its resolvent is wrong."""
+    errors = residuals(
+        two_levels(phases=False), ng.RTD(order=2, coherences=coherences)
+    )
+    order = fitted_order(errors)
+    assert 2.70 < order < 3.30, f"{coherences}: order {order:.2f} from {errors}"
+
+
+# -- noise --------------------------------------------------------------------
+def test_first_order_noise_is_second_order_accurate():
+    errors = residuals(two_levels(phases=False), ng.RTD(order=1), "noise")
+    order = fitted_order(errors)
+    assert 1.85 < order < 2.20, f"order {order:.2f} from {errors}"
+
+
+def test_second_order_improves_the_noise_by_more_than_an_order_of_magnitude():
+    """A measured, honest bound rather than an aspirational one: the second
+    cumulant does *not* reach ``O(Gamma^3)`` in this implementation. It
+    converges as roughly ``Gamma^2.2`` with a coefficient some 30x smaller than
+    the first-order one, which means one ``Gamma^2`` contribution to the noise
+    is still missing. See docs/derivations.md, "Open items"; the current, by
+    contrast, is verified to third order above.
+    """
+    model = two_levels(phases=False)
+    first = residuals(model, ng.RTD(order=1), "noise")
+    second = residuals(model, ng.RTD(order=2), "noise")
+    assert np.all(second < first)
+    assert (first / second).min() > 10.0, first / second
+    order = fitted_order(second)
+    assert order > 2.0, f"order {order:.2f} from {second}"
+
+
+def test_johnson_nyquist_holds_at_zero_bias():
+    """``S = 2 T G`` with ``G`` the numerically differentiated conductance.
+
+    Independent of the reference solver, and it ties the noise to the current
+    through fluctuation--dissipation -- but it cannot see the memory term, which
+    is proportional to the current and so vanishes here.
+    """
+    model = two_levels(phases=True, bias=0.0)
+    scale = 0.02
+    noise = ng.solve(model.at(scale), ng.RTD(order=1)).noise[("c0", "c0")]
+    step = 1e-4
+    conductances = []
+    for sign in (+1.0, -1.0):
+        biased = two_levels(phases=True, bias=sign * step)
+        conductances.append(
+            ng.solve(
+                biased.at(scale), ng.RTD(order=1), counting=False
+            ).current["c0"]
+        )
+    conductance = (conductances[0] - conductances[1]) / (2.0 * step)
+    predicted = 2.0 * model.temperature[0] * conductance
+    assert noise == pytest.approx(predicted, rel=1e-6)
+
+
+def test_current_is_conserved_at_both_orders():
+    model = two_levels(phases=True)
+    for order in (1, 2):
+        result = ng.solve(model.at(0.04), ng.RTD(order=order), counting=False)
+        total = result.current["c0"] + result.current["c1"]
+        assert abs(total) < 1e-12 * abs(result.current["c0"])
+
+
+def test_the_noise_covariance_is_symmetric_and_sums_to_zero():
+    """At zero frequency the charge is conserved, so the covariance of the two
+    lead currents must cancel row by row."""
+    result = ng.solve(two_levels(phases=True).at(0.04), ng.RTD(order=2))
+    covariance = result.noise_array
+    assert np.allclose(covariance, covariance.T, atol=1e-14)
+    assert np.abs(covariance.sum(axis=0)).max() < 1e-10 * np.abs(covariance).max()
