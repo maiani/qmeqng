@@ -232,3 +232,82 @@ def test_unsupported_qmeq_arguments_are_refused_with_a_reason():
         system_from_qmeq(**SPINLESS_DOUBLE_DOT, dband=60.0)
     with pytest.raises(Exception, match="no counterpart"):
         system_from_qmeq(**SPINLESS_DOUBLE_DOT, kerntype="Pauli")
+
+
+# -- the second-order comparison -------------------------------------------
+#
+# The first-order pairings above say that two implementations of the *same*
+# approximation agree. This says something stronger and much harder to arrange
+# by accident: two independently written second-order diagrammatic kernels,
+# with different index conventions, different integral representations and no
+# shared line of code, produce the same number.
+
+def _two_level(scale: float, *, phases: bool) -> dict:
+    """A non-interacting two-level model at tunnel amplitude ``sqrt(scale)``.
+
+    Non-interacting so the exact reference applies; two levels so coherences
+    exist; and ``phases`` switches on a flux, which is the only case where the
+    imaginary part of a four-vertex diagram contributes at all.
+    """
+    hop = 0.18 + (0.11j if phases else 0.0)
+    amplitude = np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex)
+    if phases:
+        amplitude[0, 1] *= np.exp(0.7j)
+        amplitude[1, 0] *= np.exp(-0.4j)
+    amplitude = np.sqrt(scale) * amplitude / np.sqrt(2.0 * np.pi)
+    return dict(
+        nsingle=2,
+        hsingle={(0, 0): 0.35, (1, 1): -0.22, (0, 1): hop},
+        coulomb={},
+        nleads=2,
+        tleads={(lead, mode): amplitude[lead, mode]
+                for lead in range(2) for mode in range(2)},
+        mulst={0: 0.6, 1: -0.6},
+        tlst={0: 0.5, 1: 0.5},
+    )
+
+
+SECOND_ORDER_SCALES = (0.08, 0.04, 0.02, 0.01)
+
+
+def test_the_second_order_kernels_agree_to_machine_precision_when_real():
+    """``RTD2`` and QmeQ's ``pyRTD``, on a model with real amplitudes.
+
+    There is no tolerance to tune here and none is wanted: with real
+    amplitudes the two kernels are the same object written twice, and they
+    agree to roundoff. This is the check that would have caught the sandwich
+    row-index convention immediately, had QmeQ's RTD been available to compare
+    against when that code was first written.
+    """
+    for scale in SECOND_ORDER_SCALES:
+        model = _two_level(scale, phases=False)
+        theirs = qmeq_current(model, "pyRTD")[0]
+        mine = ours(model, ng.RTD(order=2))[0]
+        assert abs(mine - theirs) < 1e-12 * abs(theirs), (
+            f"scale {scale}: {mine!r} vs {theirs!r}"
+        )
+
+
+def test_the_second_order_kernels_differ_only_at_third_order_with_a_phase():
+    """With a flux the two disagree, and the disagreement must vanish as
+    ``Gamma^3``.
+
+    Both kernels are complete through ``Gamma^2``, so they are entitled to
+    differ at ``Gamma^3`` and nowhere sooner -- which is a far sharper
+    statement than any tolerance, because a genuine defect in either would show
+    as a difference that does not shrink fast enough. Measured as a relative
+    difference, the exponent must be 2.
+    """
+    differences = []
+    for scale in SECOND_ORDER_SCALES:
+        model = _two_level(scale, phases=True)
+        theirs = qmeq_current(model, "pyRTD")[0]
+        mine = ours(model, ng.RTD(order=2))[0]
+        differences.append(abs(mine - theirs) / abs(theirs))
+    differences = np.array(differences)
+    scales = np.array(SECOND_ORDER_SCALES)
+    exponent = float(np.polyfit(np.log(scales), np.log(differences), 1)[0])
+    assert 1.7 < exponent < 2.3, f"exponent {exponent:.2f} from {differences}"
+    # ... and they must actually differ, or the test is vacuous and the phase
+    # is doing nothing.
+    assert differences[0] > 1e-6, differences
