@@ -178,72 +178,42 @@ everything downstream assumes.
 
 ## 4. Open items
 
-### 4.1 The RTD2 noise is one order short, and the current is not
+### 4.1 The RTD2 noise — closed, and it was never the noise
 
-Measured against the exact reference, as a *relative* error so the two
-quantities are comparable. Relative order 2 means the absolute error is
-`Gamma^3`, which is what a second-order kernel should deliver.
+For most of this package's life the current converged as `Gamma^3` against the
+exact reference and the second cumulant only as `Gamma^2`, and this section
+recorded that as a missing `Gamma^2` contribution to the noise. Considerable
+effort went into the cumulant formulas, the reduction, the memory term's
+prefactor and the transfer resolution, and all of it was wasted: **the defect
+was `Sigma_dn` (§1.2), and it was not in the second cumulant at all.**
+
+That is [explainer:sec:orderleak] working exactly as stated. A trace-preserving
+kernel error contributes *exactly zero* to the current and `O(Gamma^2)` to the
+noise, so it presents as a broken second cumulant beside a perfect first one.
+The symptom pointed at the wrong half of the calculation, and the note's own
+`eq:matchedorders` — that a complete kernel gives both cumulants the same order
+— is what should have redirected it: an order mismatch is a diagnosis that the
+*kernel* is incomplete, not that the cumulant formula is.
+
+Measured after the fix, as relative errors so the two are comparable; relative
+order 2 means an absolute error of `Gamma^3`:
 
 | model | current | noise |
 |---|---|---|
-| single level | **2.00** | **1.99** |
-| two levels, real amplitudes | **2.00** | 1.05 |
-| two levels, with a tunnel phase | **2.00** | ~1 |
+| single level | 2.00 | 1.99 |
+| two levels, real amplitudes | 2.00 | 2.01 |
+| two levels, with a tunnel phase | 2.00 | 2.00 |
 
-Identical under all three `coherences` settings. So the **current is correct to
-third order** on every model tried, and the noise is correct to second order
-whenever coherences exist — thirty times better than `RTD1`, and one power short
-of the current.
+identical under all three `coherences` settings. Against QmeQ's `pyRTDnoise` the
+relative difference carries exponent 2.02 at both `U = 0` and `U = 2`, which is
+the `Gamma^3` ambiguity two valid second-order noise implementations are
+entitled to, and against the benchmark fixture the noise columns agree to 2e-6
+at `Gamma/T = 0.4`, consistent with the same.
 
-**Why those two numbers can differ at all** is the first thing to understand,
-and it is now written up as [explainer:sec:orderleak]. A truncation error that
-preserves the trace has `<1| dK_chi = 0`, so its contribution to the current
-`<1| K_chi |rho>` is *exactly* zero at every order — the same identity that
-removes the `z`-derivative [explainer:eq:leftnull]. The noise contains
-`<1| K_chi R dK_chi |rho>`, which that identity does not touch, and with
-`R = O(1/Gamma)` a `Gamma^2` defect invisible to the current costs the noise
-`Gamma^2` [explainer:eq:errorleakorders]. That is exactly the measured
-signature, and it has a sharp consequence: **every structural identity in the
-suite is blind to this class of error by construction** — column sums, trace,
-Hermiticity, current conservation, the coherence-diagonal rule are all
-statements about `<1| K` or about symmetry.
-
-What has been ruled out, each by measurement:
-
-* **the cumulant formulas** — checked line by line against
-  [explainer:eq:noise], [explainer:eq:rho1] and [explainer:eq:crossnoise],
-  including the factor relating the stored `dK/dz` to the true Laplace
-  derivative (§1.4), and previously against a numerically solved pole condition
-  to 1e-10;
-* **the reduction** — `auto`, `keep` and `eliminate` agree to two decimals;
-* **the Laplace derivative's sign or scale** — scanning its prefactor over
-  `{0, ±1, ±2, ±1/2, ±i}` recovers nothing, and the tail error barely moves;
-* **the level splitting** — sweeping `dE/Gamma` from 43 down to 1 leaves the
-  noise at order 3 when the hopping is zero.
-
-The discriminator is the **hopping**: zero hopping gives order 3, hopping on
-gives order 2. A single level — no coherences, and also no two-electron
-transfer — is clean.
-
-**The one structural gap that is certain**, independent of the measurement:
-`rtd/second_order.py` assembles only `Sigma^(2)_dd`. Under *full* elimination
-that is correct, because `Sigma^(2)_dn`, `Sigma^(2)_nd` and `Sigma^(2)_nn` then
-enter through a coherence resolvent of scale `1/|E_a - E_b| = O(1)` and cost an
-extra power. Under the **partial** elimination that is this package's default
-they do not: the retention criterion *defines* the retained coherences by
-`|E_a - E_b| <~ Gamma`, so the resolvent is `O(1/Gamma)` there too and
-`Sigma^(2)_ds`, `Sigma^(2)_sd`, `Sigma^(2)_ss` are needed at `Gamma^2`. The note
-has said so all along [explainer:sec:partial]; the module's docstring stated the
-population-only counting as though it were general, and is corrected.
-
-That gap is real and must be closed. It is **not** established that it is the
-cause of the measured deficit: the deficit is visible at `dE/Gamma ~ 400`, where
-the coherences are fast and eliminated, and the predicted consequence of the
-slow-block argument — that the *current* should degrade when coherences are
-retained — is not observed. There may be two defects.
-
-Recorded in `tests/test_negf_orders.py` as a bound that is measured rather than
-aspirational, and in the note as [explainer:sec:status].
+`tests/test_negf_orders.py` now asserts the two cumulants converge at the *same*
+order, over all three reduction modes and with and without a tunnel phase. That
+is the cheapest guard against this class of bug returning, because a
+trace-preserving kernel error is the only thing that separates them.
 
 ### 4.2 A closed form for `Im J`
 

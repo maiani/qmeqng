@@ -18,7 +18,7 @@ depends on what you are doing with the answer.
 |---|---|---|---|---|---|
 | `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2`, noise `Gamma^2` |
 | `Redfield` | 1 | all retained | not guaranteed | **yes**, exactly | same order as `RTD1` |
-| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^3`, noise `Gamma^2` |
+| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^3`, noise `Gamma^3` |
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
 | `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
 
@@ -100,21 +100,17 @@ needs the two occupations to share an exponential scale. The replacement is
 derived in the note and not implemented ([ROADMAP.md](../ROADMAP.md), WP6), so
 this raises rather than quietly using one lead's temperature for both.
 
-**The noise is one order short, and that means the kernel is incomplete.** The
-current converges as `Gamma^3` on every model tested; the second cumulant only
-as `Gamma^2` whenever coherences exist — thirty times better than first order,
-and one power short. Since a complete second-order kernel would give *both*
-`Gamma^3` [explainer:eq:matchedorders], the mismatch is a diagnosis rather than
-a limitation of what a kernel expansion can promise: something is missing at
-`Gamma^2`, in a block the current cannot see. The certain candidate is that this
-module assembles only `Sigma^(2)_dd`, which is the right choice under full
-elimination and the wrong one under the partial elimination used by default
-[explainer:sec:partial].
-
-For a user the consequence is blunt: **use `RTD2` noise as a large improvement
-on `RTD1` noise, not as a third-order result.** The current is unaffected.
-Open work ([derivations.md](derivations.md) §4.1, [ROADMAP.md](../ROADMAP.md)
-WP5).
+**Counting statistics are third order too.** The current and the second
+cumulant both converge as `Gamma^3` against an exact non-interacting solution,
+and the noise differs from QmeQ's independent implementation only at that
+order. For most of this package's life the noise was a power short, and the
+cause turned out to be a sign in the first-order coherence-source block rather
+than anything in the cumulant formulas — a trace-preserving kernel error
+contributes exactly zero to the current and `O(Gamma^2)` to the noise
+[explainer:sec:orderleak], so it presented as a broken second cumulant beside a
+perfect first one. Recorded in [derivations.md](derivations.md) §4.1 because the
+diagnostic reasoning is reusable: if two cumulants of one kernel converge at
+different orders, the kernel is incomplete [explainer:eq:matchedorders].
 
 ## `Davies` — the secular GKLS generator
 

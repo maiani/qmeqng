@@ -147,21 +147,40 @@ def test_first_order_noise_is_second_order_accurate():
     assert 1.85 < order < 2.20, f"order {order:.2f} from {errors}"
 
 
-def test_second_order_improves_the_noise_by_more_than_an_order_of_magnitude():
-    """A measured, honest bound rather than an aspirational one: the second
-    cumulant does *not* reach ``O(Gamma^3)`` in this implementation. It
-    converges as roughly ``Gamma^2.2`` with a coefficient some 30x smaller than
-    the first-order one, which means one ``Gamma^2`` contribution to the noise
-    is still missing. See docs/derivations.md, "Open items"; the current, by
-    contrast, is verified to third order above.
+@pytest.mark.parametrize("phases", [False, True], ids=["real", "phases"])
+def test_the_second_cumulant_gains_an_order_too(phases):
+    """The noise reaches ``O(Gamma^3)``, like the current.
+
+    For most of this package's life it did not -- it converged as roughly
+    ``Gamma^2`` while the current reached ``Gamma^3`` -- and the gap was
+    recorded here as a measured bound with a missing term behind it. There was
+    a missing term, and it was not in the second cumulant at all: ``Sigma_dn``
+    carried the wrong relative sign between its two principal values
+    (``docs/derivations.md`` §1.2). That error contributes *exactly zero* to
+    the current and ``O(Gamma^2)`` to the noise [explainer:sec:orderleak], so
+    it presented as a defect in the noise formula and was none.
+
+    Which is why this test is parametrised over the tunnel phase and asserted
+    on both reduction modes below: the cheapest way to catch a return of that
+    class of bug is to require the two cumulants to converge at the *same*
+    order, since a trace-preserving kernel error separates them.
     """
-    model = two_levels(phases=False)
+    model = two_levels(phases=phases)
     first = residuals(model, ng.RTD(order=1), "noise")
     second = residuals(model, ng.RTD(order=2), "noise")
     assert np.all(second < first)
-    assert (first / second).min() > 10.0, first / second
     order = fitted_order(second)
-    assert order > 2.0, f"order {order:.2f} from {second}"
+    assert 2.70 < order < 3.30, f"order {order:.2f} from {second}"
+
+
+@pytest.mark.parametrize("mode", ["auto", "keep", "eliminate"])
+def test_the_two_cumulants_converge_at_the_same_order(mode):
+    """A trace-preserving kernel error separates them; nothing else does."""
+    model = two_levels(phases=False)
+    method = ng.RTD(order=2, coherences=mode)
+    current = fitted_order(residuals(model, method, "current"))
+    noise = fitted_order(residuals(model, method, "noise"))
+    assert abs(current - noise) < 0.35, f"{current:.2f} vs {noise:.2f}"
 
 
 def test_johnson_nyquist_holds_at_zero_bias():
