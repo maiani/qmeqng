@@ -400,12 +400,124 @@ def population_block(
     return blocks, derivative_blocks
 
 
+def coherence_blocks(
+    system: System,
+    basis: PairBasis,
+    *,
+    counting: bool = True,
+    amplitude_floor: float,
+    temperature: float,
+) -> tuple[dict, dict]:
+    """``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and ``Sigma^(2)_ss``, together.
+
+    The three blocks a diagram reaches by *not* closing on a population at one
+    end or the other [explainer:sec:partial]. They are built in one pass
+    because they are the same diagrams with the same integrals -- only the two
+    outer labels differ, and :func:`qmeqng.rtd.diagrams.coherence_families`
+    enumerates all three at once.
+
+    ## Why this does not double count the population block
+
+    A diagram that ends on a *fresh* label sums that label over its whole
+    charge sector, and that sector contains the state the other side is
+    standing on. When the two coincide, the diagram is literally the one
+    :func:`population_block` already built -- same amplitudes, same cut
+    energies. So the coinciding case is dropped here, at both ends: a row is
+    kept only when its two states differ, and likewise a column. The four
+    blocks then partition the kernel by whether each outer pair is diagonal,
+    and no entry is written twice. ``tests/test_rtd_second_order.py`` asserts
+    that these blocks leave the population sub-block untouched.
+
+    ## Cost
+
+    Four times the families of the population block, because the outer branches
+    are free rather than fixed (see ``coherence_families``), and one or two
+    extra labels to sum over. This is why it is built only when the reduction
+    is going to keep the coherences.
+    """
+    sectors = system.charge_sectors
+    rows: list[DiagramRows] = []
+    for family in diagrams.coherence_families(2):
+        for channels in product(range(system.n_channels), repeat=2):
+            built = _rows_for(
+                family, system, channels, sectors, amplitude_floor
+            )
+            if built is not None:
+                rows.append(built)
+
+    values, derivatives = _evaluate(rows, temperature, counting)
+
+    blocks: dict[tuple[int, ...], np.ndarray] = {}
+    derivative_blocks: dict[tuple[int, ...], np.ndarray] = {}
+    size = basis.size
+    lookup = basis.index
+
+    def target(store: dict, transfer: tuple[int, ...]) -> np.ndarray:
+        if transfer not in store:
+            store[transfer] = np.zeros((size, size), dtype=complex)
+        return store[transfer]
+
+    slot = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 1}
+    offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
+    for topology in (diagrams.DIRECT, diagrams.EXCHANGE):
+        value_block = values[slot[topology]]
+        derivative_block = derivatives[slot[topology]]
+        for row in (r for r in rows if r.family.topology == topology):
+            start = offsets[topology]
+            stop = start + row.size
+            offsets[topology] = stop
+            family = row.family
+
+            row_ket = row.states[family.row_ket]
+            row_bra = row.states[family.row_bra]
+            column_ket = row.states[family.column_ket]
+            column_bra = row.states[family.column_bra]
+
+            # Drop the entries the population block already owns: a relaxed end
+            # whose two labels landed on the same state is a closed diagram.
+            keep = np.ones(row.size, dtype=bool)
+            if family.coherent_row:
+                keep &= row_ket != row_bra
+            if family.coherent_column:
+                keep &= column_ket != column_bra
+            if not keep.any():
+                continue
+
+            positions = np.array(
+                [lookup[(int(a), int(b))] for a, b in
+                 zip(row_ket[keep], row_bra[keep])]
+            )
+            columns = np.array(
+                [lookup[(int(a), int(b))] for a, b in
+                 zip(column_ket[keep], column_bra[keep])]
+            )
+
+            transfer = [0] * system.n_channels
+            for line in range(len(family.matching)):
+                transfer[row.channels[line]] += family.line_transfer(
+                    line, (family.branch[0], family.branch[-1])
+                )
+            key = tuple(transfer)
+            sign = float(family.branch[-1])
+            np.add.at(
+                target(blocks, key), (positions, columns),
+                sign * value_block[start:stop][keep],
+            )
+            if counting:
+                np.add.at(
+                    target(derivative_blocks, key), (positions, columns),
+                    sign * derivative_block[start:stop][keep],
+                )
+    return blocks, derivative_blocks
+
+
 def second_order_kernel(
     system: System,
     basis: PairBasis | None = None,
     *,
     counting: bool = True,
     amplitude_floor: float | None = None,
+    include_coherences: bool = False,
 ) -> Kernel:
     """The second-order self-energy, transfer resolved, with its derivative.
 
@@ -430,8 +542,10 @@ def second_order_kernel(
     a variable, and the three coherence-indexed blocks come back at
     ``Gamma^2`` [explainer:sec:partial].
 
-    Only ``dd`` is assembled here. See :func:`population_block`, and
-    ``ROADMAP.md`` WP-degeneracy for the other three.
+    ``dd`` is always assembled, by :func:`population_block`. The other three
+    come from :func:`coherence_blocks` and are built only when
+    ``include_coherences`` is set, because they cost four times the families
+    and are needed only if the reduction is going to keep the coherences.
 
     Requires equal channel temperatures: the closed forms rest on the Bose
     identity, which needs the two occupations to share an exponential scale
@@ -452,14 +566,27 @@ def second_order_kernel(
         amplitude_floor = AMPLITUDE_FLOOR_SCALE * temperature**2
 
     # One named call per block, so that the assembly says what it is building.
-    # Three of the four are missing; see this function's docstring for when
-    # they matter, and ROADMAP.md for the work package that adds them.
     blocks, derivative_blocks = population_block(
         system, basis,
         counting=counting,
         amplitude_floor=amplitude_floor,
         temperature=temperature,
     )
+    if include_coherences and basis.n_coherences:
+        extra, extra_derivatives = coherence_blocks(
+            system, basis,
+            counting=counting,
+            amplitude_floor=amplitude_floor,
+            temperature=temperature,
+        )
+        for store, source in (
+            (blocks, extra), (derivative_blocks, extra_derivatives),
+        ):
+            for key, block in source.items():
+                if key in store:
+                    store[key] = store[key] + block
+                else:
+                    store[key] = block
 
     return Kernel(
         basis=basis,

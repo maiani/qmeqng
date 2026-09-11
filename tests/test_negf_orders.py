@@ -222,3 +222,68 @@ def test_the_noise_covariance_is_symmetric_and_sums_to_zero():
     covariance = result.noise_array
     assert np.allclose(covariance, covariance.T, atol=1e-14)
     assert np.abs(covariance.sum(axis=0)).max() < 1e-10 * np.abs(covariance).max()
+
+
+# -- degeneracy: the case the coherence-indexed blocks exist for -------------
+
+def degenerate_pair(splitting: float) -> object:
+    """Two levels split by ``splitting``, both reached by both leads.
+
+    At zero splitting the coherence between them is exactly as slow as a
+    population, so the reduction has to keep it as a variable and the
+    second-order blocks that feed it are needed at ``Gamma^2``
+    [explainer:sec:partial].
+    """
+    from qmeqng.fockspace import FockSpace
+
+    from systems import Noninteracting
+
+    space = FockSpace(["a", "b"])
+    energies = np.array([+0.5 * splitting, -0.5 * splitting])
+    hamiltonian = energies[0] * space.n("a") + energies[1] * space.n("b")
+    return Noninteracting(
+        space=space,
+        hamiltonian=hamiltonian,
+        single_particle=np.diag(energies).astype(complex),
+        coupling=np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex),
+        mu=np.array([0.6, -0.6]),
+        temperature=np.array([0.5, 0.5]),
+    )
+
+
+@pytest.mark.parametrize("mode", ["auto", "keep"])
+@pytest.mark.parametrize(
+    "quantity", ["current", "noise"], ids=["current", "noise"]
+)
+def test_second_order_gains_an_order_on_exactly_degenerate_levels(mode, quantity):
+    """The case a population-only second-order kernel cannot reach.
+
+    With the coherence retained, ``Sigma^(2)_dd`` alone leaves the residual at
+    ``Gamma^2.4`` -- measurably short of the ``Gamma^3`` the same kernel
+    delivers when the levels are split, because the blocks that feed the
+    retained coherence are missing. With ``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and
+    ``Sigma^(2)_ss`` it reaches ``Gamma^3``.
+
+    Exact degeneracy rather than near degeneracy on purpose: a fixed small
+    splitting stops counting as slow once ``Gamma`` drops below it, so the
+    coherence would be eliminated at the weak end of the sweep and the test
+    would grade a different approximation at each point.
+    """
+    model = degenerate_pair(0.0)
+    method = ng.RTD(order=2, coherences=mode)
+    errors = residuals(model, method, quantity)
+    order = fitted_order(errors)
+    assert 2.70 < order < 3.30, f"order {order:.2f} from {errors}"
+
+
+def test_eliminating_an_exactly_degenerate_coherence_raises():
+    """The alternative to keeping it is not an approximation, it is a divide
+    by zero -- and it says so rather than returning a number."""
+    from qmeqng.reduce import ReductionError
+
+    with pytest.raises(ReductionError, match="too degenerate"):
+        ng.solve(
+            degenerate_pair(0.0).at(0.02),
+            ng.RTD(order=2, coherences="eliminate"),
+            counting=False,
+        )

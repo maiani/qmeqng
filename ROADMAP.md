@@ -162,6 +162,54 @@ Acceptance, unchanged: the `dT -> 0` limit reproduces the equal-temperature
 kernel, and a thermal-bias point matches the exact reference — which
 `validation/negf` can supply, since it is exact at unequal lead temperatures.
 
+## WP-degeneracy — second order without the non-degeneracy assumption · **done**
+
+`RTD2` used to require that no two same-charge levels be degenerate. The
+reduction could retain a slow coherence, but the second-order kernel had
+nothing to feed it: only `Sigma^(2)_dd` was assembled, so a retained coherence
+evolved under a first-order generator inside a second-order calculation.
+
+Measured on two exactly degenerate levels against the exact non-interacting
+reference, as relative-error order over six couplings, where 2.00 is
+third-order accurate:
+
+| | before | after |
+|---|---|---|
+| current | 1.44 | **2.01** |
+| noise | 1.56 | **2.00** |
+
+The enumeration was the thing to change, not the integrals — as
+[explainer:sec:partial] says. A diagram is four tunnelling events, each moving
+one index of the density matrix; the bookkeeping started both indices on one
+label and required the last event to bring them back together, and those two
+assumptions are exactly what made it the `dd` block. `_build_family` now takes
+`coherent_column` and `coherent_row`, each relaxing one end at the cost of one
+extra state to sum over.
+
+Three things worth recording about how it was done.
+
+*The bookkeeping is checked by an invariant nothing imposes.* Both members of a
+row pair always land in the same charge sector, and likewise a column pair —
+which must hold, since a coherence exists only between same-charge states, and
+which falls out of the charge rule rather than being enforced.
+
+*The four-partner insertion was bypassed, not re-derived.*
+[explainer:eq:fourpartners] is stated only for population outer labels, and
+[explainer:sec:partial] says so. Rather than guess its extension — the failure
+mode that produced this lineage's three silent errors — the coherence families
+enumerate all four outer-branch words explicitly, and a test assembles the
+population block both ways to prove the shortcut and the long way agree.
+
+*No entry is written twice.* A relaxed end sums a fresh label over its whole
+sector, which includes the state the other side stands on; when they coincide
+the diagram is one the population block already built. The coinciding case is
+dropped at both ends, so the four blocks partition the kernel, and a test
+asserts the population sub-block is left at exactly zero.
+
+The blocks are built only when the reduction actually keeps a coherence: they
+cost four times the diagram families, so the kernel is built to match the
+reduction rather than the other way round.
+
 ## WP7 — Performance, re-measured · **partial**
 
 The table in `AGENTS.md` predates the rewrite and is now wrong in both

@@ -272,3 +272,43 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
     for key, block in shipped.items():
         worst = np.abs(block - explicit[key]).max() / scale
         assert worst < 1e-12, f"transfer {key}: {worst:.2e}"
+
+
+def test_the_coherence_blocks_leave_the_population_block_alone():
+    """No entry is written twice.
+
+    A diagram that ends on a fresh label sums it over the whole charge sector,
+    which contains the state the other side is standing on -- and when the two
+    coincide the diagram *is* one the population block already built. So the
+    coinciding case is dropped at both ends, and the four blocks partition the
+    kernel by whether each outer pair is diagonal.
+    """
+    system = interacting_dot(scale=0.05)
+    basis = PairBasis.from_charges(system.charges)
+    temperature = float(system.temperature[0])
+    blocks, _ = second_order.coherence_blocks(
+        system, basis, counting=False,
+        amplitude_floor=second_order.AMPLITUDE_FLOOR_SCALE * temperature**2,
+        temperature=temperature,
+    )
+    total = sum(blocks.values())
+    populations = basis.populations
+    assert np.abs(total[populations, populations]).max() == 0.0
+    assert np.abs(total).max() > 0.0
+
+
+def test_the_coherence_blocks_are_built_only_when_they_are_needed():
+    """They cost four times the families, so a split spectrum must not pay."""
+    system = interacting_dot(scale=0.05)
+    basis = PairBasis.from_charges(system.charges)
+    without = second_order_kernel(system, basis, counting=False)
+    with_them = second_order_kernel(
+        system, basis, counting=False, include_coherences=True
+    )
+    assert np.abs(with_them.total - without.total).max() > 0.0
+    populations = basis.populations
+    np.testing.assert_allclose(
+        with_them.total[populations, populations],
+        without.total[populations, populations],
+        atol=0.0, rtol=0.0,
+    )

@@ -87,8 +87,14 @@ is not large against the broadening:
 
     |E_a - E_b| < degeneracy_threshold * (Gamma_a + Gamma_b) / 2
 
-`"eliminate"` and `"keep"` force either extreme. All three are the *same* block
-set reduced differently — Schur complements compose — so the exact reduction does
+`"eliminate"` and `"keep"` force either extreme. Retaining a coherence also
+switches on three second-order kernel blocks that feed it — without them a
+retained coherence would evolve under a first-order generator inside a
+second-order calculation, which costs half a power of `Gamma` on a degenerate
+spectrum [explainer:sec:partial]. They cost four times the diagram families, so
+they are built only when the reduction keeps something.
+
+`"eliminate"` and `"keep"` are the *same* block set reduced differently — Schur complements compose — so the exact reduction does
 not depend on the partition, and `degeneracy_threshold` is a **convergence
 parameter, not a convention**: results must stop moving as it is raised, and a
 test asserts they do. At `0` it reduces to `"eliminate"` exactly. `"eliminate"`

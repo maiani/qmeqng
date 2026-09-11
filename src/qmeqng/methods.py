@@ -194,16 +194,25 @@ def _counter_arrays(
 
 def _rtd_kernel(
     system: System, method: RTD, basis: PairBasis, counting: bool,
-    first: Kernel,
+    first: Kernel, retains_coherences: bool,
 ) -> Kernel:
     """``Sigma`` plus ``L_0``, transfer resolved, at the requested order.
 
     ``first`` is passed in rather than built here because the caller needs it
     anyway, for the escape rates that set the retention threshold.
+
+    ``retains_coherences`` decides whether the three coherence-indexed
+    second-order blocks are built. They are needed exactly when a coherence
+    survives the reduction as a dynamical variable, and they cost four times
+    the diagram families, so the reduction is decided first and the kernel
+    built to match [explainer:sec:partial].
     """
     kernel = first
     if method.order >= 2:
-        kernel = kernel + second_order_kernel(system, basis, counting=counting)
+        kernel = kernel + second_order_kernel(
+            system, basis, counting=counting,
+            include_coherences=retains_coherences,
+        )
     # L_0 transfers nothing, so it belongs in the q = 0 block; putting it there
     # rather than adding it later keeps `kernel.total` the generator itself and
     # leaves every counting moment untouched, since a zero transfer contributes
@@ -264,7 +273,6 @@ def _solve_rtd(
 ) -> Result:
     basis = PairBasis.from_charges(system.charges)
     first = first_order_kernel(system, basis)
-    kernel = _rtd_kernel(system, method, basis, counting, first)
     rates = reduction_module.escape_rates(
         first.total[basis.populations, basis.populations]
     )
@@ -281,6 +289,11 @@ def _solve_rtd(
         basis, system.energies, rates,
         mode=mode, threshold=method.degeneracy_threshold,
     )
+    # The kernel is built to match the reduction, not the other way round: the
+    # coherence-indexed second-order blocks are only needed when a coherence
+    # survives as a variable, and they are expensive.
+    retains = bool(keep[basis.n_populations:].any())
+    kernel = _rtd_kernel(system, method, basis, counting, first, retains)
     # The coupling term is Gamma^2. At order 1 it is beyond the truncation, so
     # eliminating a coherence there means dropping it, not Schur-complementing
     # it [explainer:eq:K2].

@@ -174,6 +174,11 @@ class DiagramFamily:
     row_bra: int = 0
     coherent_column: bool = False
     coherent_row: bool = False
+    # The label each vertex's moved index lands on. Not ``vertex + 1``: a
+    # coherence column starts with two labels, so the fresh ones begin at 2,
+    # and the last vertex either closes onto a standing label or opens a new
+    # one.
+    created: tuple[int, ...] = ()
 
     @property
     def n_vertices(self) -> int:
@@ -198,18 +203,15 @@ class DiagramFamily:
     def transition(self, vertex: int) -> tuple[int, int]:
         """``(upper, lower)`` labels of a vertex's transition, by charge.
 
-        The vertex moves one side from the label it held to the label it takes.
-        For the final vertex the label taken is the population the diagram lands
-        on, which is :attr:`row_plus`.
+        The vertex moves one side from the label it held to the label it takes,
+        which is :attr:`created`. For a closed diagram the last vertex's label
+        is the one the other side is already standing on; for an open one it is
+        a fresh label and the diagram ends on a coherence.
         """
         before_ket = self.ket_label[vertex]
         before_bra = self.bra_label[vertex]
-        if vertex == self.n_vertices - 1:
-            after = self.row_plus
-            before = before_ket if self.branch[vertex] > 0 else before_bra
-        else:
-            after = vertex + 1
-            before = before_ket if self.branch[vertex] > 0 else before_bra
+        after = self.created[vertex]
+        before = before_ket if self.branch[vertex] > 0 else before_bra
         rises = self.branch[vertex] * self.electron_hole[vertex] > 0
         return (after, before) if rises else (before, after)
 
@@ -292,8 +294,10 @@ def _build_family(
     # initial pair sit in the same charge sector, whether or not they are the
     # same state.
     label_charge = [0, 0] if coherent_column else [0]
+    created: list[int] = []
     for vertex in range(n_vertices - 1):
         fresh = len(label_charge)
+        created.append(fresh)
         step = branch[vertex] * electron_hole[vertex]
         if branch[vertex] > 0:
             source = label_charge[ket_label[-1]]
@@ -316,6 +320,7 @@ def _build_family(
         label_charge.append(source + branch[-1] * electron_hole[-1])
     else:
         final = standing
+    created.append(final)
     row_ket, row_bra = (final, standing) if moved_is_ket else (standing, final)
 
     # The four-partner insertion's two choices [explainer:eq:fourpartners],
@@ -343,6 +348,7 @@ def _build_family(
         row_bra=row_bra,
         coherent_column=coherent_column,
         coherent_row=coherent_row,
+        created=tuple(created),
         lines_at_cut=crossed_cuts(matching, n_vertices),
     )
 
