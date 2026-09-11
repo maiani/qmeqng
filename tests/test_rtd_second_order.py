@@ -312,3 +312,91 @@ def test_the_coherence_blocks_are_built_only_when_they_are_needed():
         without.total[populations, populations],
         atol=0.0, rtol=0.0,
     )
+
+
+def _paths_taken(system) -> set[str]:
+    """Which limit branches and block builders a system actually exercises."""
+    from itertools import product
+
+    from qmeqng.rtd import diagrams, integrals
+
+    temperature = float(system.temperature[0])
+    floor = second_order.AMPLITUDE_FLOOR_SCALE * temperature**2
+    taken: set[str] = set()
+    for label, families in (
+        ("dd", diagrams.families(2)),
+        ("coherence", diagrams.coherence_families(2)),
+    ):
+        for family in families:
+            for channels in product(range(system.n_channels), repeat=2):
+                rows = second_order._rows_for(
+                    family, system, channels, system.charge_sectors, floor
+                )
+                if rows is None:
+                    continue
+                taken.add(f"{label}:rows")
+                x, g, y = rows.x, rows.g, rows.y
+                floor_ = integrals.DEGENERACY_FLOOR
+                if family.topology == diagrams.DIRECT:
+                    if np.any(np.abs(x - y) < floor_):
+                        taken.add("direct:coincident")
+                    if np.any(np.abs(g) < floor_):
+                        taken.add("direct:resonant")
+                    if np.any((np.abs(x - y) >= floor_) & (np.abs(g) >= floor_)):
+                        taken.add("direct:generic")
+                else:
+                    if np.any(np.abs(g - x - y) < floor_):
+                        taken.add("exchange:pinched")
+                    if np.any(np.abs(g) < floor_):
+                        taken.add("exchange:resonant")
+                    if np.any(np.abs(x + y) < floor_):
+                        taken.add("exchange:vanishing")
+                    if np.any(
+                        (np.abs(g - x - y) >= floor_) & (np.abs(g) >= floor_)
+                    ):
+                        taken.add("exchange:generic")
+    return taken
+
+
+def _probe(interaction: float, splitting: float):
+    from qmeqng.fockspace import FockSpace
+
+    space = FockSpace(["a", "b"])
+    hamiltonian = (
+        (0.5 * splitting) * space.n("a") - (0.5 * splitting) * space.n("b")
+    )
+    if interaction:
+        hamiltonian = hamiltonian + interaction * space.n("a") * space.n("b")
+    amplitude = np.sqrt(0.04) * np.array([[0.9, 0.35], [0.4, 1.0]])
+    channels = [
+        Channel(
+            f"c{index}", mu=(+0.6 if index == 0 else -0.6), temperature=0.5,
+            coupling={"a": amplitude[index, 0], "b": amplitude[index, 1]},
+        )
+        for index in range(2)
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+def test_the_ungradeable_corner_runs_nothing_new():
+    """Interacting *and* degenerate is the one case no oracle can grade.
+
+    The exact non-interacting reference is exact at any degeneracy but only at
+    ``U = 0``; QmeQ agrees to machine precision at any ``U`` but cannot handle a
+    degenerate spectrum at second order. Their union covers three corners of the
+    ``(U, splitting)`` square and not the fourth.
+
+    Trusting the fourth is then a question with an empirical answer: does it
+    execute any code the other three do not? If not, it is interpolation between
+    graded corners rather than extrapolation beyond them, and this test is what
+    keeps that true -- a new branch reachable only there would fail it, and would
+    be exactly the place to look for a silent error.
+    """
+    gradeable = (
+        _paths_taken(_probe(0.0, 0.6))      # exact NEGF, and QmeQ
+        | _paths_taken(_probe(0.0, 0.0))    # exact NEGF at degeneracy
+        | _paths_taken(_probe(2.0, 0.6))    # QmeQ, interacting
+    )
+    ungradeable = _paths_taken(_probe(2.0, 0.0))
+    assert ungradeable, "the probe exercised nothing at all"
+    assert not (ungradeable - gradeable), sorted(ungradeable - gradeable)
