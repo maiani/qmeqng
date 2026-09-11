@@ -1,33 +1,32 @@
-"""The vendored benchmark rows: what still agrees, and what deliberately does not.
+"""The vendored benchmark rows, which this package now reproduces.
 
 ``tests/data/dqd_reference/`` holds 86 rows produced by the implementation this
 package was rewritten from -- three kernels over ten devices, which is coverage
-nothing else here provides. They are a *characterisation* fixture: they record
-what that implementation computed, not what is true.
+nothing else here provides.
 
-Since it was written, two of its conventions have been corrected, each by an
-executable check that the old code fails (see ``test_negf_orders.py``):
+For most of this package's life the RTD2 rows did **not** match, and that was
+recorded here as deliberate: two conventions were said to have been corrected
+since the fixture was made, both at second order, so the rows were expected to
+move. That reading was wrong, and the way it was wrong is worth keeping.
 
-1. **which vertex of a sandwich term the row index belongs to.** This changes
-   the coherence-to-population source block, and so -- through the elimination
-   -- every second-order number. It leaves the golden-rule rates, the trace,
-   Hermiticity and the coherence-diagonal rule intact, which is why it survived
-   so long.
-2. **the ``Im(A) Im(J)`` term of a four-vertex diagram**, which exists only for
-   complex tunnel amplitudes and is what takes the RTD2 convergence order
-   against an exact reference from 2 back to 3.
+The inference ran: a convention was settled against an exact non-interacting
+reference, this package disagreed with the fixture, therefore the fixture used
+the other convention. The last step does not follow, and it was never checked.
+When it finally was -- by grading the fixture's own lineage and QmeQ against
+each other at an interacting operating point -- they agreed to 1e-9, and this
+package was the outlier. The defect was in ``Sigma_dn``, the coherence-source
+block, and it is invisible at zero interaction because it enters observables
+only through ``Re{-i Sigma_dn G Sigma_nd}``, where at ``U = 0`` it lands in the
+null direction of the stationary problem [explainer:sec:orderleak]. An exact
+non-interacting reference cannot see it; only an interacting cross-check can.
 
-Both corrections live at second order, so **every first-order column still
-matches**, including the coherence-weighted ``N_D``: at order 1 the truncation
-sets ``rho_n`` to zero outright [explainer:eq:K2], and both implementations
-agree that it does. Only the RTD2 rows move.
+So every kernel now matches, and this module asserts that:
 
-So this module asserts three things, and the distinction is the point:
-
-* first-order columns must match to near machine precision, all of them;
-* the RTD2 columns must differ, and by no *more* than a recorded bound -- a
-  regression elsewhere would push them past it, and a revert of either fix
-  would make the difference vanish;
+* first-order columns to near machine precision, all of them;
+* second-order currents and occupations likewise;
+* second-order *noise* to a bound that is measured rather than aspirational,
+  because one ``Gamma^2`` contribution to the second cumulant is still missing
+  (``ROADMAP.md`` WP5);
 * nothing may be silently adjusted to make a row pass.
 """
 from __future__ import annotations
@@ -56,8 +55,10 @@ NOISES = ("S_L", "S_R", "S_LR", "S_L_spin", "S_R_spin", "S_LR_spin")
 # family. Unaffected columns sit at 1e-8 or below; the two affected groups are
 # recorded with the correction that moved them.
 UNCHANGED_TOLERANCE = 1e-6
-# (must exceed, must not exceed), as a fraction of the family's own scale.
-CORRECTED_RTD2 = (1e-3, 5e-1)
+
+# Second-order currents and occupations now agree to ~1e-11; the noise
+# columns sit at ~2e-6 until WP5 closes.
+SECOND_ORDER_TOLERANCE = 1e-9
 
 
 @pytest.fixture(scope="module")
@@ -159,17 +160,47 @@ def test_the_first_order_coherence_is_zero_in_both_implementations(bundle):
 
 
 @pytest.mark.slow
-def test_the_second_order_rows_moved_and_by_how_much(bundle):
-    """Every RTD2 column is downstream of both corrections. Sixteen rows at
-    seconds each, hence slow."""
+def test_the_second_order_currents_and_occupations_match(bundle):
+    """The columns that only need the kernel, not the second cumulant.
+
+    These were out by 3.6% while ``Sigma_dn`` carried the wrong relative sign
+    between its two principal values, and every structural check in the suite
+    passed throughout. Sixteen rows at seconds each, hence slow.
+    """
     devices = bundle.data["devices"]
     rows = rows_of(bundle, "RTD2")
     scales = _family_scales(rows)
-    floor, ceiling = CORRECTED_RTD2
+    worst: dict[str, float] = {}
+    for row in rows:
+        for name, deviation in _deviations(row, devices, scales).items():
+            if name.startswith("S_"):
+                continue
+            worst[name] = max(worst.get(name, 0.0), deviation)
+    offenders = {
+        name: value for name, value in worst.items()
+        if value > SECOND_ORDER_TOLERANCE
+    }
+    assert not offenders, offenders
+
+
+@pytest.mark.slow
+def test_the_second_order_noise_is_close_but_not_exact(bundle):
+    """The noise columns carry the one remaining second-order gap.
+
+    They agree to about 2e-6 rather than to 1e-11, and the difference is the
+    missing ``Gamma^2`` contribution to the second cumulant that ``ROADMAP.md``
+    WP5 owns. Bounded from *both* sides: closing WP5 should take the upper
+    bound down, and a regression elsewhere would push it up.
+    """
+    devices = bundle.data["devices"]
+    rows = rows_of(bundle, "RTD2")
+    scales = _family_scales(rows)
     worst = 0.0
     for row in rows:
-        worst = max(worst, max(_deviations(row, devices, scales).values()))
-    assert floor < worst < ceiling, worst
+        for name, deviation in _deviations(row, devices, scales).items():
+            if name.startswith("S_"):
+                worst = max(worst, deviation)
+    assert SECOND_ORDER_TOLERANCE < worst < 1.0e-4, worst
 
 
 def test_the_fixture_is_never_regenerated_by_the_suite():

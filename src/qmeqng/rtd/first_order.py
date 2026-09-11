@@ -118,6 +118,112 @@ def _dressed_dagger(amplitude: np.ndarray, weight: np.ndarray) -> np.ndarray:
     return (np.conj(amplitude) * weight).T
 
 
+def coherence_source(
+    system: System, basis: PairBasis
+) -> dict[tuple[int, ...], np.ndarray]:
+    """``Sigma_dn``: the population-row, coherence-column block, per transfer.
+
+    Built from the component formulas [explainer:eq:Wdn_e], [eq:Wdn_h] and
+    [eq:Wdn_sameside] rather than as a slice of the operator expression
+    [explainer:eq:firstoperator], **because that expression cannot produce
+    it**. The operator form assigns the bra-side weight to whichever factor
+    acts from the right, which fixes the relative sign of the two principal
+    values once and for all; ``Sigma_nd`` needs one relative sign and
+    ``Sigma_dn`` needs the other. One superoperator cannot have both, and the
+    note asserts that it can.
+
+    The difference is invisible everywhere a structural check can look. Both
+    conventions are trace preserving, both are Hermiticity preserving, and the
+    two agree on every real part -- so every golden-rule rate, the whole
+    population block, and ``Sigma_nd`` itself are untouched. It shows up only
+    through the coherence elimination, as ``Re{-i Sigma_dn G Sigma_nd}``: with
+    ``Sigma_dn = A + iB`` and ``Sigma_nd = C + iD`` the correct combination is
+    ``(AD + BC)/dE`` and the wrong one gives ``(AD - BC)/dE``. At zero
+    interaction that error lies in the null direction of the stationary
+    problem, so even an exact non-interacting reference cannot see it in a
+    current [explainer:sec:orderleak]. It was found by comparing against QmeQ
+    and against the implementation this package was rewritten from, which agree
+    with each other to 1e-9 and disagree with the operator-slice version by
+    percent once the dot is interacting.
+
+    Returns one matrix per transfer vector, shaped ``(n_states, n_coherences)``.
+    """
+    energies, charges = system.energies, system.charges
+    pairs = basis.pairs[basis.n_populations:]
+    n_states, n_coherences = system.n_states, len(pairs)
+    blocks: dict[tuple[int, ...], np.ndarray] = {}
+
+    def target(channel: int, transfer: int) -> np.ndarray:
+        key = [0] * system.n_channels
+        key[channel] = transfer
+        key = tuple(key)
+        if key not in blocks:
+            blocks[key] = np.zeros((n_states, n_coherences), dtype=complex)
+        return blocks[key]
+
+    for channel in range(system.n_channels):
+        amplitude = system.scaled_amplitudes[channel]
+        temperature = float(system.temperature[channel])
+        mu = float(system.mu[channel])
+
+        def weight(raising_energy: float, hole: bool, phase: int) -> complex:
+            """``pi f + phase i phi`` at a charge-raising transition energy."""
+            x = (raising_energy - mu) / temperature
+            occupation = specfunc.fermi(-x) if hole else specfunc.fermi(x)
+            return PI * float(occupation) + phase * 1j * float(specfunc.phi(x))
+
+        for column, (ket, bra) in enumerate(pairs):
+            charge = int(charges[ket])
+            for row in range(n_states):
+                # Sandwich terms: both vertices on opposite sides of rho, so
+                # the pair lands on a population one sector away and the line
+                # completes a transfer [explainer:eq:Wdn_e], [eq:Wdn_h].
+                if charges[row] == charge + 1:
+                    pair = amplitude[row, ket] * np.conj(amplitude[row, bra])
+                    target(channel, +1)[row, column] += pair * (
+                        weight(energies[row] - energies[ket], False, +1)
+                        + weight(energies[row] - energies[bra], False, -1)
+                    )
+                elif charges[row] == charge - 1:
+                    pair = amplitude[bra, row] * np.conj(amplitude[ket, row])
+                    target(channel, -1)[row, column] += pair * (
+                        weight(energies[bra] - energies[row], True, -1)
+                        + weight(energies[ket] - energies[row], True, +1)
+                    )
+                # Same-side terms: both vertices on one side, through a virtual
+                # state, so the charge returns and nothing is transferred. They
+                # only survive when the row shares an index with the coherence
+                # [explainer:eq:Wdn_sameside].
+                elif charges[row] == charge:
+                    block = target(channel, 0)
+                    for virtual in range(n_states):
+                        if charges[virtual] == charge + 1:
+                            gap = energies[virtual] - energies[row]
+                            if bra == row:
+                                block[row, column] -= (
+                                    amplitude[virtual, ket]
+                                    * np.conj(amplitude[virtual, row])
+                                ) * weight(gap, False, -1)
+                            if ket == row:
+                                block[row, column] -= (
+                                    amplitude[virtual, row]
+                                    * np.conj(amplitude[virtual, bra])
+                                ) * weight(gap, False, +1)
+                        elif charges[virtual] == charge - 1:
+                            gap = energies[row] - energies[virtual]
+                            if bra == row:
+                                block[row, column] -= (
+                                    amplitude[row, virtual]
+                                    * np.conj(amplitude[ket, virtual])
+                                ) * weight(gap, True, -1)
+                            if ket == row:
+                                block[row, column] -= (
+                                    amplitude[bra, virtual]
+                                    * np.conj(amplitude[row, virtual])
+                                ) * weight(gap, True, +1)
+    return blocks
+
+
 def first_order_kernel(
     system: System, basis: PairBasis | None = None
 ) -> Kernel:
@@ -191,6 +297,19 @@ def first_order_kernel(
                     )
                 accumulate(transfer, channel, moving, dz=dz)
                 accumulate(0, channel, decaying, dz=dz)
+
+    # The coherence-source block is not a slice of the operator expression
+    # above; see `coherence_source` for why one superoperator cannot carry both
+    # relative signs. Replace it rather than add to it.
+    if basis.n_coherences:
+        populations, coherences = basis.populations, basis.coherences
+        for key, block in coherence_source(system, basis).items():
+            if key not in blocks:
+                blocks[key] = np.zeros((basis.size, basis.size), dtype=complex)
+        for key in blocks:
+            blocks[key][populations, coherences] = 0.0
+        for key, block in coherence_source(system, basis).items():
+            blocks[key][populations, coherences] = block
 
     return Kernel(
         basis=basis,

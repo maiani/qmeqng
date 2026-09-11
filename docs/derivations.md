@@ -40,7 +40,58 @@ Settled by `tests/test_negf_orders.py`; written up as
 [explainer:sec:firstoperator], which replaces the four block formulas with one
 operator expression so the ambiguity cannot recur.
 
-### 1.2 A four-vertex diagram needs `Im J`
+### 1.2 `Sigma_dn` is not a slice of the operator form
+
+The first-order kernel is built as one superoperator expression
+[explainer:eq:firstoperator], which assigns the bra-side weight to whichever
+factor multiplies `rho` from the right. That fixes the relative sign of the two
+principal values in every block at once, and **the two mixed blocks need
+opposite relative signs**. Reading the sandwich pair for `Sigma_nd` gives the
+right answer; reading it for `Sigma_dn` gives that block's complex conjugate.
+Swapping which weight rides on which factor repairs `Sigma_dn` and breaks
+`Sigma_nd` by the same amount. One superoperator cannot carry both, and
+`rtd/first_order.py` now builds `Sigma_dn` from the component formulas
+[explainer:eq:Wdn_e], [explainer:eq:Wdn_h], [explainer:eq:Wdn_sameside]
+instead.
+
+**This one was wrong in this package for its entire life, and every check
+passed.** The conjugated block is trace preserving and Hermiticity preserving
+and its real part is untouched, so every golden-rule rate, the whole population
+block, the coherence-diagonal rule and `Sigma_nd` itself were exactly right. It
+reaches an observable only through the coherence elimination, as
+`Re{-i Sigma_dn G Sigma_nd}`: with `Sigma_dn = A + iB` and `Sigma_nd = C + iD`
+the correct combination is `(AD + BC)/dE` and the conjugated one gives
+`(AD - BC)/dE`.
+
+At `U = 0` that error lies in the null direction of the stationary problem, so
+**the exact non-interacting reference could not see it in any current**. Which
+means §1.1 above settled the row-index convention on evidence that could only
+ever constrain `W_dd` — the conclusion there is still right, and the argument
+was never sufficient for the mixed blocks. The measured cost:
+
+| | before | after |
+|---|---|---|
+| benchmark RTD2 currents | 3.6e-2 | **1.1e-11** |
+| benchmark RTD2 `N`, `N_D` | 1.0e-4 | **2.4e-13** |
+| benchmark RTD2 noise | 1.1e-1 | **1.8e-6** |
+| QmeQ `pyRTD`, real amplitudes, any `U` | `Gamma^2` error | **machine precision** |
+
+It was found by comparing against QmeQ and against the implementation this
+package was rewritten from at an **interacting** operating point, where those
+two agree with each other to 1e-9. Four suspects were eliminated first, each by
+measurement: the four-partner insertion (brute-force enumeration reproduces it
+to 1.6e-19), the degenerate-limit branches (continuous to 1e-9), the closed-form
+integrals (match the oracle to 1e-14), and the bandwidth logarithm (flat across
+`dband` from 1e2 to 1e8).
+
+The methodological lesson is the one [explainer:sec:orderleak] states: an
+operator identity that reproduces three blocks out of four passes every
+structural check, and the fourth is the one that needs an external reference.
+`test_negf_orders.py` grades against an exact solution that exists **only at
+`U = 0`**, so the interacting case had no external check above first order.
+`tests/test_qmeq_crosscheck.py` is now that check.
+
+### 1.3 A four-vertex diagram needs `Im J`
 
 The note presents the closed forms `D` and `X` as the diagram value. They are
 its **real part**. Since a diagram enters the kernel as `2 Re{s A J}`,
@@ -62,7 +113,7 @@ integral.
 Verified against the inherited implementation's scalar version to 3e-16.
 Written up as [explainer:eq:diagramimag].
 
-### 1.3 The orientation of `dK/dz`
+### 1.4 The orientation of `dK/dz`
 
 The kernels store the Laplace derivative in the convention where each vertex
 carries its shift as `u -> u + p z / T`. That composes to **`-i` times** the true
@@ -162,7 +213,7 @@ What has been ruled out, each by measurement:
 * **the cumulant formulas** — checked line by line against
   [explainer:eq:noise], [explainer:eq:rho1] and [explainer:eq:crossnoise],
   including the factor relating the stored `dK/dz` to the true Laplace
-  derivative (§1.3), and previously against a numerically solved pole condition
+  derivative (§1.4), and previously against a numerically solved pole condition
   to 1e-10;
 * **the reduction** — `auto`, `keep` and `eliminate` agree to two decimals;
 * **the Laplace derivative's sign or scale** — scanning its prefactor over

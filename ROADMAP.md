@@ -85,13 +85,29 @@ the basis size wall, and an operating point at four times the coupling the
 methods are valid at. `docs/from-qmeq/` is gone: the two bibliography entries
 worth keeping moved into `docs/references.md`, which also records why each of
 the fourteen inherited pages went -- including the RTD-kernel conventions, whose
-derivation reaches the resolvent orientation `docs/derivations.md` §1.3 had to
+derivation reaches the resolvent orientation `docs/derivations.md` §1.4 had to
 correct.
 
 One known gap: counting statistics has no page. The mechanism -- a
 transfer-resolved decomposition rather than a numerical derivative -- is
 documented in `qmeqng.observables` and `qmeqng.kernel` and in the note, but not
 for a reader.
+
+## WP4c — RTD2 validated against two independent implementations · **done**
+
+`Sigma_dn` carried the wrong relative sign between its two principal values for
+this package's entire life, and every structural check passed throughout. The
+benchmark's second-order currents were out by 3.6%, its occupations by 1e-4 and
+its noise by 11%; they are now reproduced to 1e-11, 2e-13 and 2e-6. Against
+QmeQ's own `pyRTD` the agreement is machine precision at every interaction
+strength with real amplitudes. See `docs/derivations.md` §1.2.
+
+What made it findable was an *interacting* cross-check.
+`tests/test_negf_orders.py` grades against an exact solution that exists only at
+`U = 0`, and the defect is invisible there — it enters observables through
+`Re{-i Sigma_dn G Sigma_nd}` and at zero interaction lands in the null direction
+of the stationary problem [explainer:sec:orderleak]. Every convergence order in
+this repository had been measured on non-interacting models.
 
 ## WP5 — The RTD2 noise is one order short · **open**
 

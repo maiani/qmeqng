@@ -119,15 +119,55 @@ def test_the_golden_rule_kernels_are_the_same_kernel(name):
 
 
 @pytest.mark.parametrize("name", REAL_MODELS)
-def test_the_redfield_generators_agree_where_they_must(name):
-    """With real amplitudes there is no nonsecular freedom to disagree over."""
-    model = MODELS[name]
+def test_the_redfield_generators_agree_on_a_noninteracting_dot(name):
+    """Without an interaction the two first-order generators coincide exactly.
+
+    Once the dot is interacting they part company at ``Gamma^2``, which is the
+    error bar of *any* first-order generator and is where the off-diagonal Lamb
+    shift stops being determined [explainer:sec:threelamb]; that case is
+    ``test_the_redfield_generators_differ_only_at_their_own_order`` below. This
+    one keeps the exact statement where it is exact, so that a convention slip
+    in the coherence sector still has somewhere to fail loudly.
+    """
+    model = dict(MODELS[name], coulomb={})
     reference = qmeq_current(model, "pyRedfield")
     mine = ours(model, ng.Redfield())
     scale = max(np.abs(reference).max(), 1e-30)
     assert np.abs(mine - reference).max() < 1e-11 * scale, (
         f"{name}: {mine} vs {reference}"
     )
+
+
+def test_the_redfield_generators_differ_only_at_their_own_order():
+    """On an interacting dot they differ, and the difference must be second
+    order in the coupling -- an offset would mean one of them is wrong.
+
+    The two are not the same construction: ``Redfield`` here is the two-vertex
+    diagrammatic kernel with its coherences retained, QmeQ's is Born--Markov,
+    and they may choose the off-diagonal principal value differently. What they
+    may not do is disagree at first order.
+    """
+    scales = (1.0, 0.5, 0.25, 0.125)
+    base = MODELS["spinless_double_dot"]
+    deviations = []
+    for scale in scales:
+        model = dict(
+            base,
+            tleads={key: scale * value for key, value in base["tleads"].items()},
+        )
+        reference = qmeq_current(model, "pyRedfield")
+        mine = ours(model, ng.Redfield())
+        deviations.append(
+            np.abs(mine - reference).max() / np.abs(reference).max()
+        )
+    deviations = np.array(deviations)
+    # The relative deviation carries one power of Gamma, so the absolute error
+    # carries two: the coupling enters as the square of the amplitude scale.
+    exponent = float(
+        np.polyfit(np.log(np.array(scales) ** 2), np.log(deviations), 1)[0]
+    )
+    assert 0.8 < exponent < 1.3, f"exponent {exponent:.2f} from {deviations}"
+    assert deviations[0] > 1e-6, deviations
 
 
 def test_the_redfield_generators_differ_only_within_their_error_bar():

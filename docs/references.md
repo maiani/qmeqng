@@ -156,7 +156,7 @@ are what survived of its bibliography. The rest:
   way here, and [api.md](api.md) says so under "What QmeQ does that we do not".
 * **the RTD kernel conventions.** Dropped deliberately rather than for tidiness:
   that page derives the bare-resolvent orientation from the free molecular line,
-  and reaches the sign that [derivations.md](derivations.md) §1.3 found to be
+  and reaches the sign that [derivations.md](derivations.md) §1.4 found to be
   wrong -- invisible in every current, because trace preservation protects it,
   and a factor of ten in the noise. A persuasive derivation of the wrong
   convention, filed beside the corrected one, is how it comes back.
