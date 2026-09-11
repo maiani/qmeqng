@@ -12,8 +12,6 @@ result accessors that had been replaced, and every word of it read plausibly.
 Prose cannot be kept in sync by intention. The blocks of one page share a
 namespace and run in order, so a page reads as one script.
 
-``docs/from-qmeq/`` is excluded throughout: it is another project's
-documentation, kept for reference, and it documents another project's API.
 """
 from __future__ import annotations
 
@@ -28,7 +26,6 @@ import qmeqng
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-EXCLUDED = DOCS / "from-qmeq"
 
 # A fenced block whose language tag is exactly "python". Blocks tagged
 # otherwise, or untagged, are prose samples (a citation comment, a shell line)
@@ -67,10 +64,7 @@ def _is_submodule(name: str) -> bool:
 
 
 def pages() -> list[Path]:
-    return sorted(
-        path for path in DOCS.rglob("*.md")
-        if EXCLUDED not in path.parents and path.parent != EXCLUDED
-    )
+    return sorted(DOCS.rglob("*.md"))
 
 
 def blocks(page: Path) -> list[str]:

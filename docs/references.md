@@ -3,12 +3,13 @@
 This is a **stable-key list**: each heading below is a key that source
 comments and docstrings cite and that must not be renumbered or reused for a
 different work once it appears in the tree. It has two parts. [External
-literature](#external-literature) carries entries inherited from QmeQ's own
-`REFERENCES.md`, pruned to the ones this project's code or docs actually cite
--- see [docs/from-qmeq/REFERENCES.md](from-qmeq/REFERENCES.md) for the full
-inherited list, including entries not (yet) used here.
-[The `qmeq-explainer` note](#the-qmeq-explainer-note) maps the LaTeX labels
-the code cites to where they live in that note.
+literature](#external-literature) carries the works the kernels are built from,
+including two that no code cites yet and that are kept because they are the
+literature for work that is open rather than absent.
+[The `qmeq-explainer` note](#the-qmeq-explainer-note) maps the LaTeX labels the
+code cites to where they live in that note, and
+[Inherited from QmeQ](#inherited-from-qmeq) records what came across from the
+predecessor and what became of it.
 
 ## External literature
 
@@ -35,6 +36,29 @@ C. Emary, "Counting Statistics of Cotunneling Electrons," *Physical Review B*
 Used for zero-frequency current cumulants from the counting-field kernel; see
 especially Eqs. (40)-(41). Cited in `src/qmeqng/rtd_legacy.py`.
 
+### `GergsEtAl2018`
+
+N. M. Gergs, S. A. Bender, R. A. Duine, and D. Schuricht, "Spin Switching via
+Quantum Dot Spin Valves," *Physical Review Letters* **120**, 017701 (2018).
+[DOI](https://doi.org/10.1103/PhysRevLett.120.017701)
+
+Not used by any kernel here, and kept because it is the literature for
+[ROADMAP.md](../ROADMAP.md) WP6. Its Supplemental Material, Sec. I.B, gives a
+contour-integration treatment of the fourth-order RTD energy integrals that does
+*not* require equal temperatures: a flat band with a hard cutoff, one integral
+closed by residues, and the remaining tanh-pole sum done numerically rather than
+by an Ozaki approximation. It builds on the second-order expressions in the
+Supplemental Material of N. M. Gergs, C. B. M. Horig, M. R. Wegewijs and
+D. Schuricht, *Physical Review B* **91**, 201107(R) (2015), whose Sec. I B 3
+states that its energy integrations are done analytically *for* `T_L = T_R`
+while noting that this "presents no principal limitation of our method".
+
+Neither paper is itself a closed-form unequal-temperature derivation -- the 2015
+main text fixes `T_L = T_R`, and the 2018 setting is a spin valve with polarized
+reservoirs. What they supply is the finite-cutoff contour route that survives
+`T_L != T_R`, which is the route the note takes in
+[explainer:sec:unequalT].
+
 ## Special functions
 
 ### `Ozaki2007`
@@ -44,7 +68,21 @@ Large-Scale Electronic Structure Calculations," *Physical Review B* **75**,
 035123 (2007).
 [DOI](https://doi.org/10.1103/PhysRevB.75.035123)
 
-Used for the continued-fraction pole expansion of the Fermi function. Cited in
+Used for the continued-fraction pole expansion of the Fermi function, which
+`rtd/pole_integrals.py` uses as **quadrature** rather than as a bandwidth: the
+contour reach is a convergence parameter, and a test asserts that doubling it
+does not move an observable.
+
+### `KarraschMedenSchoenhammer2010`
+
+C. Karrasch, V. Meden, and K. Schonhammer, "Finite-Temperature Linear
+Conductance from the Matsubara Green's Function without Analytic Continuation to
+the Real Axis," *Physical Review B* **82**, 125114 (2010).
+[DOI](https://doi.org/10.1103/PhysRevB.82.125114) ·
+[arXiv](https://arxiv.org/abs/1007.3403)
+
+A simplified derivation of the Ozaki expansion and, more usefully here, its
+convergence behaviour. Cited in
 `src/qmeqng/specfunc.py` and `src/qmeqng/rtd_legacy.py`.
 
 ## The `qmeq-explainer` note
@@ -73,24 +111,66 @@ than given a row each, since some files define dozens of them.
 |---|---|---|---|
 | `01_model.tex` | Foundations | The model, and the notation that makes the rest mechanical (`sec:model`) | `sec:model`, `sec:named`, `sec:audit`; eq: `eq:H`, `eq:Hleads`, `eq:continuum`, `eq:HT`, `eq:Dc`, `eq:M`, `eq:Gamma`, `eq:L0`, `eq:phifuncs`, `eq:fbfuncs`, `eq:Lambda`, `eq:goldencheck`, `eq:trescale` |
 | `02_exact.tex` | Foundations | The exact starting point: Nakajima--Zwanzig (`sec:exact`) | `sec:exact`, `sec:exactelim`, `sec:partial`; eq: `eq:init`, `eq:proj`, `eq:propi`, `eq:propii`, `eq:propiii`, `eq:NZ`, `eq:Sigmaz`, `eq:stat`, `eq:tracepres`, `eq:rhon`, `eq:Kexact`, `eq:slowfast`, `eq:rhof`, `eq:Kpartial`, `eq:K2` |
-| `03_observables.tex` | Foundations | Observables and counting statistics (`sec:obs`) | `sec:obs`, `sec:counted`, `sec:tilt`, `sec:genfunc`, `sec:poleexpansion`, `sec:largedev`; eq: `eq:XA`, `eq:Ndef`, `eq:noninvasive`, `eq:resolved`, `eq:resolvedprops`, `eq:blockchain`, `eq:tiltdef`, `eq:kweight`, `eq:tilt`, `eq:Zdef`, `eq:cumulants`, `eq:longtime`, `eq:cgfrate`, `eq:lamexp`, `eq:polecond`, `eq:leftnull`, `eq:current`, `eq:rho1`, `eq:noise`, `eq:crossnoise`, `eq:Ialpha`, `eq:currentunfold`, `eq:currentrate`, `eq:Ispin`, `eq:Sdefs`, `eq:fdt`, `eq:ldp`, `eq:legendre`, `eq:gc`, `eq:decoupled`, `eq:darkorbital` |
-| `04_redfield.tex` | Second-order generators | The Born--Markov (Bloch--Redfield) generator (`sec:redfield`) | `sec:redfield`, `sec:rates`, `sec:HLScheck`, `sec:bandwidth`, `sec:redfieldsummary`; eq: `eq:born`, `eq:arith`, `eq:HLS`, `eq:tildeid`, `eq:pt2`, `eq:pt2result`, `eq:identitycollapse`, `eq:redfieldgen`, `eq:weights` |
-| `05_closures.tex` | Second-order generators | Closing the generator: GKLS form, Davies, and the ULE (`sec:closures`) | `sec:closures`, `sec:gkls`, `sec:davies`, `sec:redfieldclosure`, `sec:geo`, `sec:ule`, `sec:threelamb`, `sec:sidebyside`; eq: `eq:gklsform`, `eq:davies`, `eq:geom`, `eq:Jin`, `eq:Jout`, `eq:ule`, `eq:uleparams`, `eq:lambdavies`, `eq:lambredfield`, `eq:lambule` |
-| `06_lindblad.tex` | Second-order generators | The kernel implemented here (`sec:lindblad`) | `sec:lindblad`, `sec:hybrid`, `sec:lindbladcount`, `sec:whatthiskernelis`; eq: `eq:gksl`, `eq:lindbladstat`, `eq:tiltedgksl` |
-| `07_rtd_rules.tex` | The real-time diagrammatic kernel | Real-time diagrammatics: the expansion and its rules (`sec:rtdrules`) | `sec:rtdrules`, `sec:rules`, `sec:outerflip`, `fig:contour`; eq: `eq:geoseries`, `eq:Sigseries`, `eq:resolvent`, `eq:cutsdirect`, `eq:cutsexchange`, `eq:fourpartners` |
-| `08_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`; eq: `eq:blockone`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside` |
-| `09_rtd_second.tex` | The real-time diagrammatic kernel | Second order: four vertices (`sec:rtdsecond`) | `sec:rtdsecond`, `sec:reduction`, `sec:W2def`, `fig:topologies`; eq: `eq:doubleint`, `eq:labelset`, `eq:cutenergies`, `eq:Adir`, `eq:Aexc`, `eq:diagramvalue`, `eq:W2insert`, `eq:processID`, `eq:Wfinal` |
-| `10_coherences.tex` | The real-time diagrammatic kernel | The coherence block (`sec:coherences`) | `sec:coherences`, `sec:cohdz`; eq: `eq:bareres`, `eq:rhonimpl`, `eq:cohterm`, `eq:gapcondition`, `eq:obs_rtd`, `eq:cohdz`, `eq:blockdz` |
-| `11_rtdcount.tex` | The real-time diagrammatic kernel | Counting fields in the diagrammatic kernel (`sec:rtdcount`) | `sec:rtdcount`; eq: `eq:linetransfer`, `eq:zorientation`, `eq:noiseimpl`, `eq:Icheck` |
-| `12_unequalT.tex` | The real-time diagrammatic kernel | Unequal lead temperatures (`sec:unequalT`) | `sec:unequalT`, `sec:masterint`, `sec:dTsafe`, `sec:dTbreaks`, `sec:Icomplex`, `sec:periods`, `sec:Pclosed`, `sec:complete`, `sec:dTderiv`, `fig:poles`; eq: `eq:master`, `eq:Icomplex`, `eq:commensurate`, `eq:Pdef`, `eq:Pclosed`, `eq:Sdef`, `eq:Sdeg`, `eq:MQPL`, `eq:Ldef`, `eq:Qdef`, `eq:Qsum`, `eq:dI`, `eq:dS`, `eq:dTdegen`, `eq:designchoice` |
-| `13_heat.tex` | The real-time diagrammatic kernel | Energy and heat transport (`sec:heat`) | `sec:heat`; eq: `eq:heatweights`, `eq:momentinsert`, `eq:mom0`, `eq:mom1`, `eq:mom2`, `eq:Mprime`, `eq:Mw1`, `eq:Mw2`, `eq:Mw1sq`, `eq:reduced` |
-| `14_order3.tex` | The real-time diagrammatic kernel | Third order (`sec:order3`) | `sec:order3`, `fig:order3`; eq: `eq:K3`, `eq:rhon3` |
-| `15_assumptions.tex` | Validity and status | The assumptions, and what each one costs (`sec:assumptions`) | `sec:assumptions` |
-| `16_status.tex` | Validity and status | Status, and what an implementation needs (`sec:status`) | `sec:status` |
+| `03_keldysh.tex` | Foundations | The Keldysh contour, and the two ways to organise it (`sec:keldysh`) | `sec:keldysh`, `sec:dictionary`, `sec:wick`, `sec:twoways`; eq: `eq:contourexp`, `eq:dictionary`, `eq:leadcontraction`, `eq:tunnelse`, `eq:transposed`, `eq:meirwingreen` |
+| `04_observables.tex` | Foundations | Observables and counting statistics (`sec:obs`) | `sec:obs`, `sec:counted`, `sec:tilt`, `sec:genfunc`, `sec:poleexpansion`, `sec:largedev`; eq: `eq:XA`, `eq:Ndef`, `eq:noninvasive`, `eq:resolved`, `eq:resolvedprops`, `eq:blockchain`, `eq:tiltdef`, `eq:kweight`, `eq:tilt`, `eq:Zdef`, `eq:cumulants`, `eq:longtime`, `eq:cgfrate`, `eq:lamexp`, `eq:polecond`, `eq:leftnull`, `eq:current`, `eq:rho1`, `eq:noise`, `eq:crossnoise`, `eq:Ialpha`, `eq:currentunfold`, `eq:currentrate`, `eq:Ispin`, `eq:Sdefs`, `eq:fdt`, `eq:ldp`, `eq:legendre`, `eq:gc`, `eq:decoupled`, `eq:darkorbital` |
+| `05_redfield.tex` | Second-order generators | The Born--Markov (Bloch--Redfield) generator (`sec:redfield`) | `sec:redfield`, `sec:rates`, `sec:HLScheck`, `sec:bandwidth`, `sec:redfieldsummary`; eq: `eq:born`, `eq:arith`, `eq:HLS`, `eq:tildeid`, `eq:pt2`, `eq:pt2result`, `eq:identitycollapse`, `eq:redfieldgen`, `eq:weights` |
+| `06_closures.tex` | Second-order generators | Closing the generator: GKLS form, Davies, and the ULE (`sec:closures`) | `sec:closures`, `sec:gkls`, `sec:davies`, `sec:redfieldclosure`, `sec:geo`, `sec:ule`, `sec:threelamb`, `sec:sidebyside`; eq: `eq:gklsform`, `eq:davies`, `eq:geom`, `eq:Jin`, `eq:Jout`, `eq:ule`, `eq:uleparams`, `eq:lambdavies`, `eq:lambredfield`, `eq:lambule`, `eq:lamuleclosed` |
+| `07_lindblad.tex` | Second-order generators | The kernel implemented here (`sec:lindblad`) | `sec:lindblad`, `sec:hybrid`, `sec:lindbladcount`, `sec:whatthiskernelis`; eq: `eq:gksl`, `eq:lindbladstat`, `eq:tiltedgksl` |
+| `08_rtd_rules.tex` | The real-time diagrammatic kernel | Real-time diagrammatics: the expansion and its rules (`sec:rtdrules`) | `sec:rtdrules`, `fig:contour`, `sec:rules`, `sec:outerflip`; eq: `eq:geoseries`, `eq:Sigseries`, `eq:resolvent`, `eq:cutsdirect`, `eq:cutsexchange`, `eq:fourpartners` |
+| `09_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`, `sec:firstoperator`; eq: `eq:blockone`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside`, `eq:firstoperator`, `eq:vertexz`, `eq:vertexdz` |
+| `10_rtd_second.tex` | The real-time diagrammatic kernel | Second order: four vertices (`sec:rtdsecond`) | `sec:rtdsecond`, `fig:topologies`, `sec:reduction`, `sec:W2def`; eq: `eq:doubleint`, `eq:labelset`, `eq:cutenergies`, `eq:cutlabels`, `eq:Adir`, `eq:Aexc`, `eq:diagramvalue`, `eq:diagramimag`, `eq:W2insert`, `eq:rowlabels`, `eq:processID`, `eq:Wfinal`, `eq:linetransfer2` |
+| `11_coherences.tex` | The real-time diagrammatic kernel | The coherence block (`sec:coherences`) | `sec:coherences`, `sec:cohdz`; eq: `eq:bareres`, `eq:rhonimpl`, `eq:cohterm`, `eq:gapcondition`, `eq:obs_rtd`, `eq:cohdz`, `eq:blockdz` |
+| `12_rtdcount.tex` | The real-time diagrammatic kernel | Counting fields in the diagrammatic kernel (`sec:rtdcount`) | `sec:rtdcount`; eq: `eq:linetransfer`, `eq:zorientation`, `eq:noiseimpl`, `eq:Icheck` |
+| `13_unequalT.tex` | The real-time diagrammatic kernel | Unequal lead temperatures (`sec:unequalT`) | `sec:unequalT`, `sec:masterint`, `sec:dTsafe`, `sec:dTbreaks`, `sec:Icomplex`, `sec:periods`, `fig:poles`, `sec:Pclosed`, `sec:complete`, `sec:dTderiv`; eq: `eq:master`, `eq:Icomplex`, `eq:commensurate`, `eq:Pdef`, `eq:Pclosed`, `eq:Sdef`, `eq:Sdeg`, `eq:MQPL`, `eq:Ldef`, `eq:Qdef`, `eq:Qsum`, `eq:dI`, `eq:dS`, `eq:dTdegen`, `eq:designchoice` |
+| `14_heat.tex` | The real-time diagrammatic kernel | Energy and heat transport (`sec:heat`) | `sec:heat`; eq: `eq:heatweights`, `eq:momentinsert`, `eq:mom0`, `eq:mom1`, `eq:mom2`, `eq:Mprime`, `eq:Mw1`, `eq:Mw2`, `eq:Mw1sq`, `eq:reduced` |
+| `15_order3.tex` | The real-time diagrammatic kernel | Third order (`sec:order3`) | `sec:order3`, `fig:order3`; eq: `eq:K3`, `eq:rhon3` |
+| `16_limits.tex` | Validity, limits, and what comes next | Exact limits, and what the kernels are measured against (`sec:limits`) | `sec:limits`, `sec:gapmeasured`, `sec:thermo`, `sec:beyond`; eq: `eq:landauer`, `eq:gapmeasured` |
+| `17_assumptions.tex` | Validity, limits, and what comes next | The assumptions, and what each one costs (`sec:assumptions`) | `sec:assumptions` |
+| `18_superconducting.tex` | Validity, limits, and what comes next | Superconducting leads: what breaks, and what survives (`sec:superconducting`) | `sec:superconducting`; eq: `eq:HBCS`, `eq:paritysectors`, `eq:largegap` |
+| `19_status.tex` | Validity, limits, and what comes next | Status, and what an implementation needs (`sec:status`) | `sec:status`, `sec:corrections` |
 | `A_toolbox.tex` | Appendices | Lead correlators and the digamma principal value (`app:toolbox`) | `app:toolbox`, `sec:pvintegral`, `sec:bosetrick`; eq: `eq:Cplus`, `eq:Cminus`, `eq:halfline`, `eq:Phiplus`, `eq:Phiminus`, `eq:Idef`, `eq:PVresult`, `eq:PVhole`, `eq:bosetrick` |
-| `B_secondorder.tex` | Appendices | Second-order closed forms and their degenerate limits (`app:secondorder`) | `app:secondorder`, `sec:closedforms`, `sec:degenerate`; eq: `eq:directclosed`, `eq:exchangeclosed`, `eq:Ddeg1`, `eq:Ddeg2`, `eq:Ddeg3`, `eq:Xdeg1`, `eq:Xdeg2` |
+| `B_secondorder.tex` | Appendices | Second-order closed forms and their degenerate limits (`app:secondorder`) | `app:secondorder`, `sec:closedforms`, `sec:degenerate`; eq: `eq:directclosed`, `eq:exchangeclosed`, `eq:Ddeg1`, `eq:Ddeg2`, `eq:Ddeg3`, `eq:Xdeg1`, `eq:Xdeg2`, `eq:Xdeg3` |
 
 `main.tex` itself defines the four part labels (`part:found`, `part:gen`,
 `part:rtd`, `part:valid`) used in the "Part" column above; it defines no
 `eq:`/`sec:` labels of its own and is not cited by any `[explainer:...]` tag
 in this codebase.
+
+## Inherited from QmeQ
+
+This package is a successor to QmeQ in intent, not a fork. QmeQ's solver --
+`qmeq/approach/`, `qmeq/specfunc/`, `qmeq/builder/` -- was never copied and
+should not be: importing those kernels would entangle a rewrite with the code
+whose conventions are the thing being reconsidered. QmeQ stays on the other
+side of a comparison, in `validation/`. It is BSD-2-Clause, and the notice is
+retained in [licences](../licenses/QMEQ-LICENSE.md).
+
+Fourteen of QmeQ's documentation pages were copied across at the start, for the
+conventions and pitfalls they record, and all fourteen are now gone -- absorbed,
+or found to document something this package does not have. The two entries above
+are what survived of its bibliography. The rest:
+
+* **the density-matrix layout, state indexing, and typing conventions.** The
+  packed real `phi0` vector, the four `indexing` modes, and the class hierarchy
+  that made the type unions necessary. All three are decisions taken the other
+  way here, and [api.md](api.md) says so under "What QmeQ does that we do not".
+* **the RTD kernel conventions.** Dropped deliberately rather than for tidiness:
+  that page derives the bare-resolvent orientation from the free molecular line,
+  and reaches the sign that [derivations.md](derivations.md) §1.3 found to be
+  wrong -- invisible in every current, because trace preservation protects it,
+  and a factor of ten in the noise. A persuasive derivation of the wrong
+  convention, filed beside the corrected one, is how it comes back.
+* **the performance analysis.** QmeQ's profiling concluded that the loops were
+  right and the answer was Cython. The architecture here concluded the opposite:
+  assemble the diagram set as data and evaluate whole columns. `AGENTS.md` and
+  `ROADMAP.md` WP7 own the topic with current numbers, and two contradictory
+  performance doctrines in one repository is worse than one.
+* **the approach catalogue and the theory pages.** The catalogue became
+  [methods.md](methods.md), written for the five methods that exist here rather
+  than the eight that exist there. The Lamb shift is derived in the note
+  [explainer:sec:threelamb]. The transport-options page is entirely `dband`,
+  `itype` and `principal_part`: these kernels are cutoff-free, so the topic does
+  not exist.
+* **QmeQ's own TODO and changelog.** What transfers is the *class* of bug, and
+  that is recorded first-hand in [derivations.md](derivations.md) for this
+  lineage, with the executable check that settles each one.

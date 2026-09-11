@@ -82,10 +82,11 @@ docstring.
 That last one found three defects in the documentation on its first run: two
 result accessors that had been removed, a headline example whose model was past
 the basis size wall, and an operating point at four times the coupling the
-methods are valid at. `docs/from-qmeq/` is pruned from fourteen files to two,
-with `NOTE.md` recording why each went -- including `rtd-kernels.md`, which was
-deleted *because* it derives the resolvent orientation that `docs/derivations.md`
-§1.3 had to correct.
+methods are valid at. `docs/from-qmeq/` is gone: the two bibliography entries
+worth keeping moved into `docs/references.md`, which also records why each of
+the fourteen inherited pages went -- including the RTD-kernel conventions, whose
+derivation reaches the resolvent orientation `docs/derivations.md` §1.3 had to
+correct.
 
 One known gap: counting statistics has no page. The mechanism -- a
 transfer-resolved decomposition rather than a numerical derivative -- is

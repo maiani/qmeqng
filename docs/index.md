@@ -1,6 +1,6 @@
 # Documentation
 
-Five pages, and which one you want depends on what you are doing.
+Four pages, and which one you want depends on what you are doing.
 
 | page | for |
 |---|---|
@@ -8,7 +8,6 @@ Five pages, and which one you want depends on what you are doing.
 | [methods.md](methods.md) | Which method to use, what it is derived for, and where it stops being right. |
 | [derivations.md](derivations.md) | What building the kernels established that the derivation note did not say, what it said wrongly, and what is still open. |
 | [references.md](references.md) | The literature, with stable keys, and the LaTeX-label citation convention. |
-| [from-qmeq/](from-qmeq/NOTE.md) | Inherited QmeQ material: what was kept, and why the rest went. |
 
 Two more things are documentation and do not live here.
 
