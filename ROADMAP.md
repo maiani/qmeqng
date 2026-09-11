@@ -26,26 +26,37 @@ The layers below the front door, and the evidence that each is right.
 219 tests, `ruff` clean. Three conventions were settled by the exact reference
 and by nothing else; see `docs/derivations.md`.
 
-## WP2 — Align the note with what was found · **open** · *next*
+## WP2 — Align the note with what was found · **done**
 
-Five corrections and four additions to `qmeq-explainer`, each already verified
-numerically here. Nothing in the code changes; the note is what is wrong.
+Five corrections and four additions landed upstream, each with a verification
+script: `check_lamb_shift_weights.py`, `check_degenerate_limits.py` and
+`check_first_order_generator.py` are new, and
+`check_two_temperature_master.py` was repaired (it had been failing since scipy
+stopped accepting complex arguments in `polygamma`). All nine scripts pass; the
+note builds at 67 pages with no undefined references; `docs/derivations.md`
+is the ledger from this side.
 
-Acceptance: every correction lands with the check that establishes it, the
-`verification/` scripts cover the four numerical ones, and
-`tests/test_citations.py` still resolves every label.
+## WP3 — Port QmeQ's examples to the new API · **done**
 
-## WP3 — Port QmeQ's examples to the new API · **open**
+Four examples in `examples/`. Two are QmeQ's own, and they run QmeQ alongside:
+`RTD1` against `pyPauli` and `Redfield` against `py1vN` agree to 2e-15 and
+7e-15. The other two are a chain and a ring (QmeQ has no chain example) and the
+case that discriminates between the five methods.
 
-QmeQ ships worked examples; running the same physics through this API is the
-only honest test of whether it is pleasant. Acceptance: each ported example
-runs, and its numbers agree with QmeQ's where the approaches coincide.
+They also found a real bug: RTD2 returned `nan` for a spinful dot at zero field,
+because the degenerate spin pair cannot be eliminated. `coherences="auto"` is
+now the default and the bare resolvent raises instead of clamping.
 
-## WP4 — Wire the live QmeQ cross-check into the suite · **partial**
+## WP4 — Wire the live QmeQ cross-check into the suite · **partial** · *next*
 
-`validation/qmeq_crosscheck/` exists but nothing runs it. Acceptance: a
-`-m qmeq` test comparing kernels and observables against a live QmeQ, with the
-regimes where they must and must not agree stated separately.
+Examples 01 and 02 already compare against a live QmeQ, so the agreement is
+established; what is missing is that it runs under `pytest -m qmeq` rather than
+only when a human runs an example. `validation/qmeq_crosscheck/` holds the
+inherited tooling for the kernel-level comparison and nothing runs it yet.
+
+Acceptance: a `-m qmeq` test comparing observables at several operating points,
+with the regimes where the approaches must and must not agree stated
+separately.
 
 ## WP5 — The missing `Gamma^2` term in the RTD2 noise · **open**
 

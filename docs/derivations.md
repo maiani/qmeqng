@@ -1,0 +1,165 @@
+# Derivations, corrections, and open items
+
+The derivations of record are the `qmeq-explainer` note, which the source cites
+by LaTeX label. This file is the other half of the ledger: what building the
+kernels established that the note did not say, what it said wrongly, and what is
+still not right. Every entry names the executable check that settles it, because
+in this subject a formula is not checked until it has been evaluated.
+
+---
+
+## 1. Three conventions fixed by the exact reference, and by nothing else
+
+`validation/negf/` solves the non-interacting problem exactly, to all orders in
+the coupling, sharing no code with anything under `src/`. So at `U = 0` there is
+a true answer, and a method correct through `Gamma^X` must have a residual
+vanishing as `Gamma^(X+1)`. Three conventions were decided that way, each after
+a structural check had failed to see anything wrong.
+
+### 1.1 Which vertex of a sandwich term the row index belongs to
+
+The note gives `W_dn` explicitly [explainer:eq:Wdn_e] and then says `W_nd` is
+obtained "by the same rules with the roles of the row and column labels
+exchanged". That is not a specification: it leaves free which of the two vertices
+carries the row index, i.e. whether the row factor is dressed with the ket-side
+weight `pi f + i phi` or the bra-side weight `pi f - i phi`.
+
+The wrong choice passes **every** structural invariant — trace preservation to
+1e-17, Hermiticity to 3e-18, the golden rule, the coherence-diagonal half rule,
+current conservation to 1e-17 — and is visible only as the RTD2 current
+converging as `Gamma^2.01` instead of `Gamma^2.96`. It also leaves `keep` and
+`eliminate` consistent with *each other* to `Gamma^3`, so the internal
+consistency check cannot see it either: both are consistently wrong.
+
+The correct assignment: **the row factor carries the bra-side weight.** Each
+sandwich term is then paired with the anticommutator half built from its own two
+factors, `M = R L`. Note that trace preservation constrains only the *sum*
+`M + N`, which is why a mismatched pairing still conserves probability exactly.
+
+Settled by `tests/test_negf_orders.py`; written up as
+[explainer:sec:firstoperator], which replaces the four block formulas with one
+operator expression so the ambiguity cannot recur.
+
+### 1.2 A four-vertex diagram needs `Im J`
+
+The note presents the closed forms `D` and `X` as the diagram value. They are
+its **real part**. Since a diagram enters the kernel as `2 Re{s A J}`,
+
+    v = 2 s [ Re(A) Re(J) - Im(A) Im(J) ]
+
+and `Im J` drops out only when the four-amplitude product is real — a real
+Hamiltonian with real couplings. For a flux, a non-collinear field, or any
+physical tunnel phase it is a genuine `O(Gamma^2)` term: dropping it takes the
+RTD2 current from `Gamma^2.85` to `Gamma^2.00`.
+
+There is no known cutoff-free closed form for `Im J`. It is evaluated by an
+Ozaki pole expansion used as quadrature, Richardson-extrapolated in the contour
+reach (`rtd/pole_integrals.py`). Each individual `Im J` still carries the
+bandwidth logarithm, which cancels only in the assembled kernel, so contour
+independence is a statement about the kernel and cannot be tested on one
+integral.
+
+Verified against the inherited implementation's scalar version to 3e-16.
+Written up as [explainer:eq:diagramimag].
+
+### 1.3 The orientation of `dK/dz`
+
+The kernels store the Laplace derivative in the convention where each vertex
+carries its shift as `u -> u + p z / T`. That composes to **`-i` times** the true
+derivative, because the physical shift of a cut energy is `-i z`. The true `K_z`
+is therefore `i` times what `Kernel.derivatives` holds, and the memory term of
+the noise formula carries that factor (`observables.LAPLACE_ORIENTATION`).
+
+This is invisible in every current — trace preservation at every `z` makes
+`<1| K_z = 0` [explainer:eq:leftnull] — and invisible in the zero-bias noise,
+because the memory term is proportional to the current. Getting it wrong costs a
+factor of ten in the RTD2 noise residual and nothing else.
+
+---
+
+## 2. Five errors found in the note
+
+All five are now corrected upstream, with a verification script each. Listed
+here because the code still has to be read alongside a printed copy of the note,
+and because the *class* of error matters more than the instances.
+
+| where | what | what caught it |
+|---|---|---|
+| `eq:Wdn_sameside` | both same-side terms printed with the same `i phi` sign; they are conjugate halves of one anticommutator | Hermiticity of the generator fails outright |
+| `eq:Ddeg3` | `f(x) phi'(x)` printed with a minus; sending `g -> 0` in `eq:Ddeg1` gives a plus | continuity: the generic form at `x-y = g = 1e-4` gives −0.184790655, the plus sign −0.184790655, the minus sign −0.004241219 |
+| `eq:cutenergies` | `E_k = E_nu_k - E_i` boxed as general; it holds only while the bra index has not moved, and 8 of the 12 order-2 blocks violate it | regenerating the block table from the rules |
+| `eq:lambule` | argument signs that do not reproduce `S(omega)` on the diagonal — the property the next paragraph requires | evaluating the diagonal: 7% off at `omega = -2`, 12% at `omega = 3` |
+| appendix B | the triple limit of `X` (`g = 0` and `y = -x` together) was missing, and is reached whenever a resonance meets zero bias | continuity again |
+
+Two of these are more than typographical: `eq:cutenergies` sends an implementer
+to the wrong cut energy in most blocks, and `eq:Wdn_sameside` breaks a property
+everything downstream assumes.
+
+## 3. Four things the note gained from being implemented
+
+* **The two-vertex kernel is one object**, and `W_nn` — which the block formulas
+  never state and which partial elimination needs — is a submatrix of it at no
+  extra cost.
+* **The order-2 row labels and charge sectors are consequences**, not data: the
+  single product `p_k eta_k` and [explainer:eq:rowlabels] reproduce the whole
+  twelve-row table, which is therefore a test.
+* **The ULE Lamb-shift correction has a closed form**, the arithmetic mean plus
+  half the principal value of a squared difference — cutoff free, zero on the
+  diagonal, manifestly second order in the mismatch
+  [explainer:eq:lamuleclosed].
+* **`L_0` is not optional** once coherences are retained. Omitting it gives a
+  stationary state *independent of* `Gamma`, because the self-energy is
+  homogeneous of degree one and its null space does not move — rather than an
+  obviously wrong answer.
+
+---
+
+## 4. Open items
+
+### 4.1 One `Gamma^2` contribution to the second cumulant
+
+Measured against the exact reference on a two-level non-interacting dot, with
+`Gamma/T <= 0.16` at the strongest point:
+
+| | 0.08 | 0.04 | 0.02 | 0.01 | 0.005 | order |
+|---|---|---|---|---|---|---|
+| RTD1 current | 6.5e-4 | 1.6e-4 | 4.1e-5 | 1.0e-5 | 2.6e-6 | 2.00 |
+| RTD2 current | 8.1e-6 | 1.1e-6 | 1.4e-7 | 1.8e-8 | 2.3e-9 | **2.96** |
+| RTD1 noise | 5.4e-4 | 1.4e-4 | 3.5e-5 | 8.7e-6 | 2.2e-6 | 1.99 |
+| RTD2 noise | 1.8e-5 | 3.2e-6 | 6.5e-7 | 1.4e-7 | 3.4e-8 | **2.25** |
+
+So the current is right to third order and the noise is not: RTD2 improves it by
+a factor of thirty over first order but the residual still scales as `Gamma^2`.
+Something in the second cumulant is incomplete at that order while the first is
+complete. What has been ruled out:
+
+* the memory-term prefactor — all four of `{1, i, -1, -i}` were tried; `i` is
+  best by an order of magnitude and is the one consistent with §1.3, and none
+  reaches order 3;
+* the reduction — `coherences="keep"`, which performs no elimination at all,
+  behaves the same way;
+* the four-vertex block itself — the current, which uses the same blocks and the
+  same transfer resolution, reaches order 3.
+
+What has not been ruled out: a second-order contribution to the *coherence*
+counting blocks, `Sigma^(2)_dn` and `Sigma^(2)_nd`. These are `Gamma^3` in the
+current, which is why the current is unaffected, but the noise involves
+`M_A R M_B` with a resolvent that is `O(1/Gamma)`, so the counting argument that
+dismisses them for the current does not obviously carry over. That is the first
+thing to check.
+
+Recorded in `tests/test_negf_orders.py` as a bound that is measured rather than
+aspirational, and in the note as [explainer:sec:status].
+
+### 4.2 A closed form for `Im J`
+
+Would remove the dominant cost of a second-order point — historically ~80% of it
+— and the only convergence parameter left in the equal-temperature kernel.
+
+### 4.3 Unequal temperatures above first order
+
+Order 1 handles a thermal bias exactly and for free, because each vertex reads
+its own lead's Fermi function and nothing couples two channels. Order 2 refuses
+it, because the closed forms rest on the Bose identity, which needs the two
+occupations to share an exponential scale. The replacement is derived and
+verified in the note ([explainer:sec:unequalT]) and not implemented here.
