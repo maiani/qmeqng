@@ -314,32 +314,25 @@ def _evaluate(rows: Sequence[DiagramRows], temperature: float, counting: bool):
     return values, derivatives
 
 
-def second_order_kernel(
+def population_block(
     system: System,
-    basis: PairBasis | None = None,
+    basis: PairBasis,
     *,
     counting: bool = True,
-    amplitude_floor: float | None = None,
-) -> Kernel:
-    """``W^(2)_dd`` and its Laplace derivative, transfer resolved.
+    amplitude_floor: float,
+    temperature: float,
+) -> tuple[dict, dict]:
+    """``Sigma^(2)_dd``: four vertices, a population in and a population out.
 
-    Requires equal channel temperatures: the closed forms rest on the Bose
-    identity, which needs the two occupations to share an exponential scale
-    [explainer:sec:reduction]. The replacement is derived in the note
-    [explainer:sec:unequalT] and not implemented; ``ROADMAP.md`` WP6 owns it.
+    Every diagram here starts on a population -- both density-matrix indices
+    the same state -- wanders through up to three intermediate labels as the
+    four vertices move one index at a time, and is required to land on a
+    population again. That last requirement is what makes this the ``dd`` block
+    and is imposed by the enumeration in :mod:`qmeqng.rtd.diagrams`, whose
+    families all close onto a population [explainer:sec:W2def].
+
+    Returns ``(values, derivatives)``, each keyed by transfer vector.
     """
-    if basis is None:
-        basis = PairBasis.from_charges(system.charges)
-    if not system.equal_temperatures:
-        raise ValueError(
-            "the four-vertex closed forms are equal-temperature; channel "
-            f"temperatures are {system.temperature.tolist()}. Use "
-            "qmeqng.rtd.unequal_temperature for a thermal bias."
-        )
-    temperature = float(system.temperature[0])
-    if amplitude_floor is None:
-        amplitude_floor = AMPLITUDE_FLOOR_SCALE * temperature**2
-
     sectors = system.charge_sectors
     rows: list[DiagramRows] = []
     for family in diagrams.families(2):
@@ -403,6 +396,70 @@ def second_order_kernel(
                     (target_rows, columns),
                     sign * derivative,
                 )
+
+    return blocks, derivative_blocks
+
+
+def second_order_kernel(
+    system: System,
+    basis: PairBasis | None = None,
+    *,
+    counting: bool = True,
+    amplitude_floor: float | None = None,
+) -> Kernel:
+    """The second-order self-energy, transfer resolved, with its derivative.
+
+    Four blocks exist, and which of them are needed depends on what the
+    reduction is going to do with the coherences:
+
+    ==========  =====  ======  =====================================
+    block       reads  writes  when it is needed
+    ==========  =====  ======  =====================================
+    ``dd``      d      d       always
+    ``ds``      s      d       only when coherences are *retained*
+    ``sd``      d      s       only when coherences are *retained*
+    ``ss``      s      s       only when coherences are *retained*
+    ==========  =====  ======  =====================================
+
+    A coherence between two levels split by ``dE`` dephases in a time
+    ``1/dE``. When that is short against the tunnelling time -- the ordinary
+    case -- the coherence can be solved out algebraically and only ``dd``
+    survives at this order, because the other three then reach an observable
+    with an extra power of ``Gamma`` [explainer:eq:K2]. When the two levels are
+    degenerate the coherence is no faster than a population, has to be kept as
+    a variable, and the three coherence-indexed blocks come back at
+    ``Gamma^2`` [explainer:sec:partial].
+
+    Only ``dd`` is assembled here. See :func:`population_block`, and
+    ``ROADMAP.md`` WP-degeneracy for the other three.
+
+    Requires equal channel temperatures: the closed forms rest on the Bose
+    identity, which needs the two occupations to share an exponential scale
+    [explainer:sec:reduction]. The replacement is derived in the note
+    [explainer:sec:unequalT] and partly implemented in
+    :mod:`qmeqng.rtd.unequal_temperature`; ``ROADMAP.md`` WP6 owns the rest.
+    """
+    if basis is None:
+        basis = PairBasis.from_charges(system.charges)
+    if not system.equal_temperatures:
+        raise ValueError(
+            "the four-vertex closed forms are equal-temperature; channel "
+            f"temperatures are {system.temperature.tolist()}. Use "
+            "qmeqng.rtd.unequal_temperature for a thermal bias."
+        )
+    temperature = float(system.temperature[0])
+    if amplitude_floor is None:
+        amplitude_floor = AMPLITUDE_FLOOR_SCALE * temperature**2
+
+    # One named call per block, so that the assembly says what it is building.
+    # Three of the four are missing; see this function's docstring for when
+    # they matter, and ROADMAP.md for the work package that adds them.
+    blocks, derivative_blocks = population_block(
+        system, basis,
+        counting=counting,
+        amplitude_floor=amplitude_floor,
+        temperature=temperature,
+    )
 
     return Kernel(
         basis=basis,
