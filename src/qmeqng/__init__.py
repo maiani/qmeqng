@@ -14,13 +14,15 @@ leads attached wherever you like::
 
     import qmeqng as ng
 
-    wire = ng.Hubbard.chain(4, hopping=0.3, energy=-0.5, charging=2.0)
+    # Three sites, spinful: six modes. Four sites would be eight, which is
+    # past the basis wall documented in qmeqng.kernel.
+    chain = ng.Hubbard.chain(3, hopping=0.3, energy=-0.5, charging=2.0)
     leads = ng.biased([
         ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s4": 0.1}),
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}),
     ], bias=0.4)
 
-    result = ng.solve(wire.wire(leads), "RTD2",
+    result = ng.solve(chain.wire(leads), "RTD1",
                       counters=ng.counters_of(leads))
     result.current["I_L"]
 

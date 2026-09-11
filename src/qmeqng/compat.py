@@ -141,8 +141,8 @@ def hamiltonian_from_qmeq(
     ``(0, 1, 1, 0)`` it yields ``+U n_0 n_1``, and QmeQ's own ``Ea`` puts the
     doubly occupied state at ``+U``. Taken from the docstring instead, the sign
     comes out negative -- an attractive interaction, silently.
-    ``tests/test_compat.py`` pins this against QmeQ's eigenvalues rather than
-    against either reading.
+    ``tests/test_qmeq_crosscheck.py`` pins this against QmeQ's own eigenvalues
+    rather than against either reading.
 
     ``herm_c`` follows QmeQ's default of ``False``: Coulomb partners are *not*
     auto-added, because the standard keys are already Hermitian and adding a

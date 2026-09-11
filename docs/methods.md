@@ -1,0 +1,148 @@
+# Which method, and where it stops being right
+
+Every method here is a weak-coupling expansion, so each has a domain and a
+failure mode, and none of them announce when you leave it. This page is the
+domain and the failure mode. The formulas are the `qmeq-explainer` note's
+business, cited by label; what is still open is
+[ROADMAP.md](../ROADMAP.md) and [derivations.md](derivations.md), linked rather
+than restated so there is one place to update.
+
+There is no default worth trusting blindly, and no ordering by quality: a
+Lindblad generator is worse than second-order RTD at getting the current right
+and better at never returning a negative population, and which of those you need
+depends on what you are doing with the answer.
+
+## At a glance
+
+| method | order in `Gamma` | coherences | positivity | unequal `T` | measured convergence |
+|---|---|---|---|---|---|
+| `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2.00`, noise `Gamma^1.99` |
+| `Redfield` | 1 | all retained | not guaranteed | **yes**, exactly | same order as `RTD1` |
+| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^2.96`, noise `Gamma^2.25` |
+| `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
+| `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
+
+"Order in `Gamma`" is the order the kernel is complete to; the residual against
+an exact solution is one power higher, which is what the last column measures.
+Those numbers come from `tests/test_negf_orders.py`, which grades against an
+exact non-interacting solution at `U = 0` — a genuine convergence order, not a
+tolerance someone chose.
+
+## `RTD1` — the golden rule with a Lamb shift
+
+Sequential tunnelling. Each lead line is contracted on its own, so nothing
+couples two channels and **a thermal bias costs nothing**: each vertex reads its
+own reservoir's Fermi function. Coherences are not retained, because at this
+order the truncation does not populate them at all
+[explainer:eq:K2] — retaining them anyway would quietly make it `Redfield`,
+which is a different approximation available by asking for it.
+
+*Valid* when `Gamma` is small against both temperature and every level spacing.
+*Fails* inside a Coulomb-blockade valley, where the sequential current is
+exponentially suppressed and the leading contribution is the cotunnelling that
+only `RTD2` has. In such a valley `RTD1` is not inaccurate, it is absent: the
+answer can be wrong by orders of magnitude while every structural check passes.
+
+## `Redfield` — the same order, with coherences
+
+`RTD(order=1, coherences="keep")`, and it is a configuration rather than a
+second implementation, so there is nothing to keep in agreement. Use it when an
+observable is not diagonal in the energy eigenbasis, which is the case that
+discriminates between methods at all.
+
+*Fails* the same way `RTD1` does, and adds one of its own: a Bloch–Redfield
+generator is not of GKLS form, so nothing prevents a negative population. In
+practice that happens when the retained coherences oscillate at a frequency
+comparable to their decay rate — which is exactly the regime you kept them for.
+Check `result.diagnostics`.
+
+## `RTD2` — cotunnelling, and everything four vertices can do
+
+Two contracted lead lines: cotunnelling, pair tunnelling, and the level
+renormalisation that comes with them. This is the method with something to say
+inside a blockade valley.
+
+Three things to know before using it.
+
+**Coherences.** `coherences="auto"` (the default) retains the same-charge
+coherences whose elimination would be invalid and eliminates the rest, where
+"invalid" means the bare resolvent `1/(E_a - E_b)` that elimination divides by
+is not large against the broadening:
+
+    |E_a - E_b| < degeneracy_threshold * (Gamma_a + Gamma_b) / 2
+
+`"eliminate"` and `"keep"` force either extreme. All three are the *same* block
+set reduced differently — Schur complements compose — so the exact reduction does
+not depend on the partition, and `degeneracy_threshold` is a **convergence
+parameter, not a convention**: results must stop moving as it is raised, and a
+test asserts they do. At `0` it reduces to `"eliminate"` exactly. `"eliminate"`
+on a near-degenerate spectrum is the documented way to get a wrong answer, and
+`result.diagnostics` reports it.
+
+**Unequal temperatures raise.** The closed forms rest on a Bose identity that
+needs the two occupations to share an exponential scale. The replacement is
+derived in the note and not implemented ([ROADMAP.md](../ROADMAP.md), WP6), so
+this raises rather than quietly using one lead's temperature for both.
+
+**The noise is one order short.** The current converges as `Gamma^2.96` and the
+second cumulant only as `Gamma^2.25` — thirty times better than first order, and
+not the third order the current reaches. The gap is in the coherence sector and
+is open work ([derivations.md](derivations.md) §4.1,
+[ROADMAP.md](../ROADMAP.md) WP5). Use `RTD2` noise as a large improvement on
+`RTD1` noise, not as a third-order result.
+
+## `Davies` — the secular GKLS generator
+
+The weak-coupling limit resolved by Bohr frequency: one jump operator per
+`(channel, direction, transition energy)`. Its generator is of GKLS form by
+construction, so the density matrix stays positive and trace-preserving whatever
+you do to it — the reason to choose it.
+
+*Valid* when distinct Bohr frequencies are **resolvable**, meaning every level
+splitting is large against `Gamma`. The limit is not uniform in the level
+spacing, which is why `lindblad.bohr_groups` takes an explicit tolerance instead
+of hiding one.
+
+*Fails* by construction on near-degenerate levels, and it fails silently: a
+secular generator simply cannot produce a coherence between two states whose
+transitions to a common third state have different energies, so the coherence is
+not wrong, it is zero. Any observable that reads it gets a confident answer with
+no warning attached. This is the case `ULE` and `Redfield` exist for.
+
+## `ULE` — the universal Lindblad equation
+
+Nathan & Rudner, PRB 102, 115109 (2020). Reaches GKLS form *without* the secular
+approximation, by replacing the arithmetic mean of two Fermi factors with the
+geometric mean [explainer:eq:geom] — a coefficient that factorises can be
+absorbed into one operator acting from the left and its adjoint from the right.
+That gives one jump operator per channel and direction rather than one per
+transition, which is what keeps the nonsecular terms.
+
+So: positivity guaranteed, *and* coherences retained. The price is that the
+geometric mean is not the arithmetic one off the diagonal, so `ULE` and
+`Redfield` differ at relative order `Gamma tau`. They agree on every population
+and every golden-rule rate, because the two means coincide whenever the two
+transition energies do.
+
+## The Lamb shift
+
+All three closures give a shift of the form "weight times two amplitudes, summed
+over the intermediate state", and differ only in the weight
+[explainer:sec:threelamb]. They **agree on the diagonal**, where the level shift
+is ordinary second-order perturbation theory and not a matter of choice. Off the
+diagonal the shift is not determined at this order: the closures differ there by
+`O(Gamma tau)`, which is the error bar of any second-order Markovian generator.
+
+`Davies(lamb_shift=...)` and `ULE(lamb_shift=...)` take `"none"`, `"secular"`,
+`"arithmetic"` (Bloch–Redfield) or `"ule"`. Their defaults are the weight each
+method's own derivation produces. Setting one method to another's weight is
+legitimate and occasionally informative — the spread between them *is* the error
+bar — but it is not a better answer.
+
+## Deliberately not here
+
+Superconducting leads, strong coupling (RG, NRG, Kondo), time-dependent driving,
+electron–phonon coupling, and 2vN. The first two break the charge-sector block
+structure the whole design rests on; the rest are scope rather than difficulty.
+If `Gamma` is not small against temperature, no method on this page applies and
+`result.diagnostics` will say so.

@@ -13,8 +13,11 @@ dimensionless, and ``s`` the middle branch index ``p_2``. The closed forms are
 [explainer:eq:directclosed] and [explainer:eq:exchangeclosed].
 
 Both are equal-temperature forms, and exactly one step needs that: the Bose
-identity requires the two occupations to share an exponential scale. See
-``unequal_temperature.py`` for what replaces them when the leads differ.
+identity requires the two occupations to share an exponential scale. What
+replaces them when the leads differ is derived in the note
+[explainer:sec:unequalT] and **not implemented**; ``second_order_kernel``
+refuses unequal temperatures rather than quietly using one of them
+(``ROADMAP.md``, WP6).
 
 ## Degenerate limits are masks, not branches
 

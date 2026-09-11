@@ -111,7 +111,7 @@ def counters_of(
 ) -> dict[str, dict[str, float]]:
     """Charge (and where meaningful spin) counters, ready for ``solve``.
 
-    ``{"I_L": {"L.up": 1, "L.dn": 1}, "Is_L": {"L.up": 0.5, "L.dn": -0.5}, ...}``
+    ``{"I_L": {"L.up": 1, "L.dn": 1}, "I_L_spin": {"L.up": 0.5, "L.dn": -0.5}}``
     -- there is no privileged set of counted quantities in the core
     [explainer:eq:kweight], so this is a convenience and not a definition. Pass
     your own mapping to ``solve`` for anything else, energy and heat included.
@@ -120,7 +120,7 @@ def counters_of(
     for lead in leads:
         counters[f"I_{lead.name}"] = lead.charge_counter()
         if spin and lead.spins and len(lead.spins) == 2:
-            counters[f"Is_{lead.name}"] = lead.spin_counter()
+            counters[f"I_{lead.name}_spin"] = lead.spin_counter()
     return counters
 
 

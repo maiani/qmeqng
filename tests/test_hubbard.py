@@ -119,8 +119,8 @@ def test_counters_are_the_sum_and_the_difference():
     ]
     counters = counters_of(leads)
     assert counters["I_L"] == {"L.up": 1.0, "L.dn": 1.0}
-    assert counters["Is_L"] == {"L.up": 0.5, "L.dn": -0.5}
-    assert set(counters) == {"I_L", "Is_L", "I_R", "Is_R"}
+    assert counters["I_L_spin"] == {"L.up": 0.5, "L.dn": -0.5}
+    assert set(counters) == {"I_L", "I_L_spin", "I_R", "I_R_spin"}
     assert set(counters_of(leads, spin=False)) == {"I_L", "I_R"}
 
 
@@ -192,7 +192,7 @@ def test_the_whole_high_level_path_solves():
         bias=0.5,
     )
     result = ng.solve(dot.wire(leads), "RTD1", counters=counters_of(leads))
-    assert set(result.current) == {"I_L", "Is_L", "I_R", "Is_R"}
+    assert set(result.current) == {"I_L", "I_L_spin", "I_R", "I_R_spin"}
     assert result.current["I_L"] + result.current["I_R"] == pytest.approx(
         0.0, abs=1e-14
     )

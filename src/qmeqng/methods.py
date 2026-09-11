@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import lindblad, observables, reduce as reduction_module
+from . import diagnostics, lindblad, observables, reduce as reduction_module
 from .kernel import Kernel, PairBasis
 from .result import Result
 from .rtd.first_order import first_order_kernel
@@ -220,6 +220,42 @@ def _rtd_kernel(
     )
 
 
+def _explain_if_degenerate(error, system, rates, partition):
+    """Add the two things that make a stationary state non-unique, and the fix.
+
+    A near-degenerate same-charge subspace does it in two quite different ways,
+    and they need opposite responses, so the message names both rather than
+    guessing. The bare error is accurate and unhelpful: the reader is usually
+    looking at a spinful dot at zero field, which is the most ordinary model
+    there is, and will go hunting for a bug in it.
+    """
+    ratio = diagnostics.splitting_over_broadening(
+        system.energies, system.charges, rates
+    )
+    if ratio > reduction_module.DEFAULT_THRESHOLD:
+        return error
+    retained = partition.n_retained_coherences
+    trapped = (
+        "" if retained else
+        "\n  (a) Nothing couples the states inside it, because no coherences "
+        "were retained and the coherences are what couple them. Retain them: "
+        "Redfield, or RTD(order=2, coherences='auto')."
+    )
+    return type(error)(
+        f"{error}\n\n"
+        f"The smallest same-charge splitting is {ratio:.2e} times the "
+        f"broadening, and {retained} coherences were retained. Two things make "
+        f"that subspace a trap:{trapped}\n  (b) It is dynamically isolated -- "
+        "if every level in it sits far below both chemical potentials on the "
+        "scale of the temperature, the charge cannot change and the subspace "
+        "cannot be left. Then the model really does have a conserved quantity, "
+        "no method will produce a unique answer, and the fix is a mechanism "
+        "that connects the states: a Zeeman field to split them, a spin-flip "
+        "or hopping term, or an operating point where transport actually "
+        "happens."
+    )
+
+
 def _solve_rtd(
     system: System,
     method: RTD,
@@ -254,7 +290,10 @@ def _solve_rtd(
 
     trace = observables.trace_row(reduced)
     generator = reduced.total
-    state = observables.stationary_state(generator, trace)
+    try:
+        state = observables.stationary_state(generator, trace)
+    except observables.StationaryStateError as error:
+        raise _explain_if_degenerate(error, system, rates, partition) from error
 
     names, weights = counters
     if counting:

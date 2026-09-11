@@ -305,7 +305,8 @@ def second_order_kernel(
 
     Requires equal channel temperatures: the closed forms rest on the Bose
     identity, which needs the two occupations to share an exponential scale
-    [explainer:sec:reduction]. ``unequal_temperature.py`` lifts that.
+    [explainer:sec:reduction]. The replacement is derived in the note
+    [explainer:sec:unequalT] and not implemented; ``ROADMAP.md`` WP6 owns it.
     """
     if basis is None:
         basis = PairBasis.from_charges(system.charges)

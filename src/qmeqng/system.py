@@ -4,7 +4,8 @@ One type, :class:`System`, and two ways to get one. Constructing it from arrays
 keeps the kernels testable without any model at all -- a two-state system with
 one channel is a valid ``System`` and is how the first-order block is checked
 against the golden rule. Constructing it from a Hamiltonian is the ergonomic
-path and is what ``models/`` uses.
+path, and is what :mod:`qmeqng.hubbard` builds on -- the high-level
+layer produces one of these and is never in the path of the physics.
 
 Conventions fixed here, and asserted in ``tests/test_system.py``:
 

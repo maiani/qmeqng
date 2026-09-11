@@ -172,6 +172,44 @@ def test_a_non_unique_stationary_state_raises_rather_than_returning_junk():
         ng.solve(system, "RTD1", counting=False)
 
 
+def test_a_degenerate_spectrum_is_told_what_to_do_about_it():
+    """The most ordinary model there is: a spinful dot at zero field.
+
+    Deep in the blockade the one-electron doublet is both degenerate *and*
+    dynamically isolated -- the level sits far below both chemical potentials,
+    so the charge cannot change and the subspace cannot be left. Every method
+    refuses it, which is correct, and the bare "not unique" message would send
+    the reader hunting for a bug in a model that does not have one.
+
+    The two causes need opposite responses, so the message names both, and
+    drops the one about retaining coherences when they were already retained.
+    """
+    space = ng.FockSpace(["up", "dn"])
+    hamiltonian = (
+        -1.2 * (space.n("up") + space.n("dn"))
+        + 4.0 * space.n("up") * space.n("dn")
+    )
+    channels = [
+        ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.05,
+                   coupling={spin: 0.1})
+        for lead, mu in (("L", +0.15), ("R", -0.15))
+        for spin in ("up", "dn")
+    ]
+    system = ng.System.from_hamiltonian(space, hamiltonian, channels)
+    from qmeqng.observables import StationaryStateError
+
+    with pytest.raises(StationaryStateError) as dropped:
+        ng.solve(system, ng.RTD(order=1), counting=False)
+    assert "Redfield" in str(dropped.value)
+    assert "dynamically isolated" in str(dropped.value)
+
+    with pytest.raises(StationaryStateError) as retained:
+        ng.solve(system, "Redfield", counting=False)
+    # Retaining them was the other branch's advice and it is not this one's.
+    assert "Redfield" not in str(retained.value)
+    assert "dynamically isolated" in str(retained.value)
+
+
 def test_the_public_names_are_the_documented_ones():
     for name in (
         "Channel", "Davies", "FockSpace", "Hubbard", "Kernel", "Lead",

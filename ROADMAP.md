@@ -69,6 +69,29 @@ round-trip helper inverted the same mistake so the gauge test could not see
 either. And `py1vN` is not `Redfield`; it only looked that way on a model with
 no coherences.
 
+## WP4b — Audit, screens, and documentation that is executed · **done**
+
+The features that exist, checked rather than assumed. `qmeqng.diagnostics`
+screens a solved point against the domain its method was derived in, separating
+identities (a violation is a defect) from domain conditions (nothing is wrong
+with the code and the answer is still wrong); `tests/test_invariants.py` asserts
+nine structural identities across *every* method rather than one;
+`tests/test_docs_sync.py` executes every example in the docs and in the package
+docstring.
+
+That last one found three defects in the documentation on its first run: two
+result accessors that had been removed, a headline example whose model was past
+the basis size wall, and an operating point at four times the coupling the
+methods are valid at. `docs/from-qmeq/` is pruned from fourteen files to two,
+with `NOTE.md` recording why each went -- including `rtd-kernels.md`, which was
+deleted *because* it derives the resolvent orientation that `docs/derivations.md`
+§1.3 had to correct.
+
+One known gap: counting statistics has no page. The mechanism -- a
+transfer-resolved decomposition rather than a numerical derivative -- is
+documented in `qmeqng.observables` and `qmeqng.kernel` and in the note, but not
+for a reader.
+
 ## WP5 — The missing `Gamma^2` term in the RTD2 noise · **open**
 
 Measured: the RTD2 *current* converges as `Gamma^2.96` against the exact

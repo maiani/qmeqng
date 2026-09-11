@@ -7,7 +7,7 @@ are real, because the diagram enters the kernel as ``2 Re{A J}`` and a real
 non-collinear fields, any physical phase -- the term ``-2 Im{A} Im{J}`` survives
 and is a genuine ``O(Gamma^2)`` contribution. Omitting it leaves the RTD2
 current wrong at second order in exactly the cases the phases matter, which is
-measurable: see ``tests/test_rtd_negf.py``, where dropping it takes the
+measurable: see ``tests/test_negf_orders.py``, where dropping it takes the
 convergence order against the exact non-interacting reference from 3 back to 2.
 
 ``Im J`` has no known cutoff-free closed form. It is evaluated here the way
@@ -16,8 +16,9 @@ Leijnse--Wegewijs' Laplace-dependent complement is: an Ozaki pole expansion of
 the answer is independent of it. Two consequences worth stating plainly:
 
 * the contour scale is a convergence parameter, not a lead bandwidth. Nothing
-  physical depends on it, and ``tests/test_rtd_pole_integrals.py`` asserts that
-  doubling it does not move an observable.
+  physical depends on it, and
+  ``tests/test_rtd_second_order.py::test_the_contour_reach_is_a_convergence_parameter``
+  asserts that doubling it does not move an observable.
 * this is the expensive part of a second-order point -- historically ~80% of it.
   The evaluation below is batched over whole columns of the diagram table and
   chunked to bound memory, which is what makes it affordable; a closed form for

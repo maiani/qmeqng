@@ -1,14 +1,85 @@
 # The public API
 
-This is the contract the rest of the code is built to satisfy. It is written
-against QmeQ's API as a list of things to do differently; each numbered item
-under [What QmeQ does that we do not](#what-qmeq-does-that-we-do-not) names a
-concrete friction point in QmeQ and the decision that removes it.
+There are **two layers**, and choosing between them is a real decision rather
+than a matter of taste.
 
-## The whole API in one example
+The **high-level layer** says what the *model* is: a Hubbard model on a graph of
+sites, with leads attached wherever you like. It is four names, it covers dots,
+chains and rings, and it builds nothing the lower layer cannot.
+
+The **low-level layer** says what the *operators* are: a Fock space, a
+Hamiltonian written as an operator expression, and one channel per reservoir. It
+is the contract every kernel consumes, and the high-level layer is a way of
+producing one — never in the path of the physics.
+
+Use the high-level layer until it cannot say what you mean; then drop a level
+and lose nothing. Every example in this file runs: `tests/test_docs_sync.py`
+executes the Python blocks of each page in order, so a block that stops working
+fails the suite.
+
+---
+
+## The high-level layer
 
 ```python
-import numpy as np
+import qmeqng as ng
+
+# A three-site chain: spinful, so six modes. Four sites would be eight
+# modes and 12870 same-charge pairs, which is the wall documented in
+# qmeqng.kernel -- make the chain spinless (spins=None) to go longer.
+chain = ng.Hubbard.chain(3, hopping=0.3, energy=-0.5, charging=2.0)
+
+# Leads on the two ends. One Lead becomes one channel per spin.
+leads = ng.biased([
+    ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}),
+    ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}),
+], bias=0.4)
+
+result = ng.solve(chain.wire(leads), "RTD1", counters=ng.counters_of(leads))
+result.current["I_L"]       # charge current at the left lead
+result.current["I_L_spin"]  # spin current at the left lead
+```
+
+**`Hubbard(sites, energy, hopping, zeeman, charging, interaction, spins)`** — one
+class for every model this package is for, because they are the same model on
+different graphs. `sites` are names; `hopping` is `{(a, b): t}`; `charging` is
+the on-site `U n_up n_dn`; `interaction` is the inter-site `V n_a n_b`, either
+one scalar for every bond or a mapping; `zeeman` is a scalar (meaning `B_z`) or
+three components, per site or shared. `spins=None` makes the model spinless.
+
+Every per-site argument takes a scalar to broadcast or a mapping to vary.
+
+| constructor or method | what it gives |
+|---|---|
+| `Hubbard.chain(n, hopping=..., ...)` | sites `s1..sn` in a line |
+| `Hubbard.ring(n, hopping=..., ...)` | the same, with the closing bond |
+| `Hubbard(sites=[...], hopping={...})` | any graph at all |
+| `model.gated(gate)` | the same model with every level lowered by `gate` |
+| `model.space()`, `model.hamiltonian(space)` | the pieces, if you want them |
+| `model.wire(leads)` | the `System`: diagonalise, attach the channels |
+
+**`Lead(name, mu, temperature, coupling, spins)`** — one *physical* reservoir.
+It expands to one `Channel` per spin, because spin-up and spin-down electrons in
+the same lead are separate reservoirs and are counted separately: `Lead("L", …)`
+with the default spins produces channels `L.up` and `L.dn`. `coupling` maps
+*site* name to amplitude; the spin index is added for you.
+
+| function | what it does |
+|---|---|
+| `biased(leads, bias, thermal_bias=0.0)` | shift two leads to `±bias/2`, and their temperatures likewise |
+| `channels_of(leads)` | the `Channel` list, if you are building a `System` yourself |
+| `counters_of(leads, spin=True)` | counter weights: one charge counter per lead, and one spin counter if the leads are spinful |
+| `dark_mode_number(space, coupling, spins=None)` | the number operator of the combination a coupling vector does *not* reach |
+
+`counters_of` is why `result.current["I_L"]` above is a lead current rather than a
+channel current: counters are weighted combinations of channels, passed to
+`solve`, and the kernel never knows the difference.
+
+---
+
+## The low-level layer
+
+```python
 import qmeqng as ng
 
 # 1. A Fock space over named single-particle modes.
@@ -16,50 +87,60 @@ dot = ng.FockSpace(["1up", "1dn", "2up", "2dn"])
 
 # 2. A Hamiltonian, as an operator expression on that space.
 H = (
-    -1.2 * (dot.n("1up") + dot.n("1dn"))
-    - 1.0 * (dot.n("2up") + dot.n("2dn"))
+    -0.05 * (dot.n("1up") + dot.n("1dn"))
+    + 0.10 * (dot.n("2up") + dot.n("2dn"))
     + 0.08 * (dot.hop("1up", "2up") + dot.hop("1dn", "2dn"))
-    + 4.0 * dot.n("1up") * dot.n("1dn")
-    + 4.2 * dot.n("2up") * dot.n("2dn")
-    + 2.5 * (dot.n("1up") + dot.n("1dn")) * (dot.n("2up") + dot.n("2dn"))
+    + 0.60 * dot.n("1up") * dot.n("1dn")
+    + 0.62 * dot.n("2up") * dot.n("2dn")
+    + 0.30 * (dot.n("1up") + dot.n("1dn")) * (dot.n("2up") + dot.n("2dn"))
+    # A small Zeeman field, different on the two orbitals. Without it the spin
+    # doublets are exactly degenerate and nothing in the model connects the two
+    # states, so the stationary state is not unique and every method here says
+    # so rather than picking one. See "Solving".
+    + 0.020 * (dot.n("1up") - dot.n("1dn"))
+    + 0.035 * (dot.n("2up") - dot.n("2dn"))
 )
 
-# 3. Channels: one independent reservoir species each, named.
+# 3. Channels: one independent reservoir species each, named. The amplitudes
+#    are small against the temperature -- Gamma/T here is about 0.15, and
+#    result.diagnostics complains above 0.2, because that is where a
+#    second-order kernel stops being one.
 channels = [
-    ng.Channel("L.up", mu=+0.15, temperature=0.05, coupling={"1up": 0.10, "2up": 0.07}),
-    ng.Channel("L.dn", mu=+0.15, temperature=0.05, coupling={"1dn": 0.10, "2dn": 0.07}),
-    ng.Channel("R.up", mu=-0.15, temperature=0.05, coupling={"1up": 0.08, "2up": 0.09}),
-    ng.Channel("R.dn", mu=-0.15, temperature=0.05, coupling={"1dn": 0.08, "2dn": 0.09}),
+    ng.Channel("L.up", mu=+0.15, temperature=0.05,
+               coupling={"1up": 0.035, "2up": 0.025}),
+    ng.Channel("L.dn", mu=+0.15, temperature=0.05,
+               coupling={"1dn": 0.035, "2dn": 0.025}),
+    ng.Channel("R.up", mu=-0.15, temperature=0.05,
+               coupling={"1up": 0.028, "2up": 0.032}),
+    ng.Channel("R.dn", mu=-0.15, temperature=0.05,
+               coupling={"1dn": 0.028, "2dn": 0.032}),
 ]
 
 # 4. The system: diagonalises H by charge sector and rotates the amplitudes.
 system = ng.System.from_hamiltonian(dot, H, channels)
 
-# 5. Solve. The method is an object; a string is sugar for the common case.
-result = ng.solve(system, ng.RTD(order=2))
-
-# 6. Read named results.
-result.current["L.up"]              # particle current, one channel
-result.current_of({"L.up": 1, "L.dn": 1})          # total charge current at L
-result.current_of({"L.up": 0.5, "L.dn": -0.5})     # spin current at L
-result.noise_of({"L.up": 1, "L.dn": 1})            # zero-frequency noise at L
-result.expectation(dot.n("1up"))    # any operator, traced against the density matrix
-result.density                      # the full (n, n) complex density matrix
+# 5. Solve, with a charge counter and a spin counter at the left lead.
+result = ng.solve(system, ng.RTD(order=1), counters={
+    "L": {"L.up": 1.0, "L.dn": 1.0},
+    "L.spin": {"L.up": 0.5, "L.dn": -0.5},
+})
+result.diagnostics.check()   # nothing to report on this point
 ```
-
-Nothing above is mutated by step 5. `solve` is a function of `(System, Method)`
-and returns a `Result`; running a second method on the same system is another
-call, not a state change.
-
-## The five public types
 
 **`FockSpace(modes)`** — the operator algebra. `modes` are names, not indices,
 because every index convention in this subject has produced a silent error at
-some point. Provides `c(mode)`, `cdag(mode)`, `n(mode)`, `hop(a, b)` (which is
-`c†_a c_b + c†_b c_a`), `number` (total `N`), `identity`, and `zero`. Operators
-support `+ - *` and scalar multiplication, and `*` between two operators is the
-matrix product. `dim == 2 ** len(modes)`, and the Jordan–Wigner convention is
-fixed once, in one place, with a test that anticommutators are exact.
+some point. Provides `c(mode)`, `cdag(mode)`, `n(mode)`, `transfer(a, b)`
+(which is `c†_a c_b`), `hop(a, b)` (its Hermitian sum, `c†_a c_b + c†_b c_a`),
+`number` (total `N`), `identity`, and `zero`, plus `quadratic` and
+`density_density` for building from matrices. Operators support `+ - *` and
+scalar multiplication, and `*` between two operators is the matrix product. The
+Jordan–Wigner convention is fixed once, in one place, with a test that
+anticommutators are exact.
+
+The space is `2 ** len(modes)` dimensional and the pair basis grows as
+`binom(2n, n)`, which is the wall: seven modes is 3432 pairs and eight is 12870.
+`kernel.MAX_BASIS_SIZE` refuses past that with a message saying so rather than
+allocating 2.6 GB.
 
 **`Channel(name, mu, temperature, coupling)`** — one independent reservoir
 species. `coupling` maps mode name to complex amplitude `g_p`; the many-body
@@ -67,38 +148,54 @@ tunnelling amplitude is then
 
     M^c_{ba} = sum_p conj(g_{c,p}) <b| d†_p |a>,     N_b = N_a + 1
 
-A spinful two-lead device has four channels, not two, because spin-up and
-spin-down electrons in the same lead are separate reservoirs and are counted
-separately. Nothing in the core knows the word "spin"; `models/` supplies the
-convenience that builds these four from two leads.
+Temperatures are per channel, so a thermal bias costs nothing at first order.
+Nothing in the core knows the word "spin": `Lead` supplies that.
 
-**`System`** — what every kernel consumes, and the only thing they consume:
-
-```python
-System(energies, charges, amplitudes, mu, temperature, channels)
-```
-
-with `amplitudes[c, b, a] = M^c_{ba}` in the many-body eigenbasis. Two
+**`System`** — what every kernel consumes, and the only thing they consume. Two
 constructors, because the core must be testable without any model:
 
-- `System(...)` directly from arrays — used by every kernel test;
-- `System.from_hamiltonian(space, H, channels)` — diagonalises `H` inside each
-  charge sector, fixes the eigenvector phase, and rotates the amplitudes.
+```python
+import numpy as np
+bare = ng.System(
+    energies=np.array([0.0, 0.4]),
+    charges=np.array([0, 1]),
+    amplitudes=np.array([[[0.0, 0.2], [0.2, 0.0]]]),
+    mu=np.array([0.1]),
+    temperature=np.array([0.05]),
+    channel_names=("c",),
+)
+```
 
-Frozen. `system.eigenvectors` is kept so an operator given in the Fock basis can
-be rotated for `Result.expectation`.
+with `amplitudes[c, b, a] = M^c_{ba}`. `System.from_hamiltonian(space, H,
+channels)` is the other: it diagonalises `H` inside each charge sector, fixes the
+eigenvector phase, and rotates the amplitudes. Frozen; `system.eigenvectors` is
+kept so an operator given in the Fock basis can be rotated for
+`Result.expectation`.
+
+---
+
+## Solving
+
+`solve(system, method="RTD2", *, counters=None, counting=True)` is a function of
+its arguments. It mutates nothing and returns a frozen `Result`; running a
+second method on the same system is another call, not a state change. `counters`
+defaults to one per channel. `counting=False` skips the second cumulant, which
+avoids the counting integrals and the pseudo-inverse.
 
 **`Method`** — one class per approach, carrying only its own options, so no
 argument can be silently irrelevant:
 
 ```python
 ng.RTD(order=2, coherences="auto", degeneracy_threshold=5.0)
-ng.Davies(lamb_shift=True)
-ng.ULE(lamb_shift=True)
+ng.Davies(lamb_shift="secular")
+ng.ULE(lamb_shift="ule")
+ng.Redfield()
 ```
 
-Strings accepted where they are unambiguous: `"RTD1"`, `"RTD2"`, `"Davies"`,
-`"ULE"`. An unknown name raises; it does not fall back to something else.
+Strings are sugar where they are unambiguous: `"RTD1"`, `"RTD2"`, `"Davies"`,
+`"ULE"`, `"Redfield"`. An unknown name raises; it does not fall back to
+something else. What each one is derived for, and where it stops being right, is
+[a page of its own](methods.md).
 
 **`Result`** — frozen, named, and complete:
 
@@ -106,58 +203,63 @@ Strings accepted where they are unambiguous: `"RTD1"`, `"RTD2"`, `"Davies"`,
 |---|---|
 | `density` | `(n, n)` complex density matrix in the eigenbasis |
 | `populations` | its real diagonal |
-| `current` | `dict[channel, float]`, particle current into the dot |
-| `current_array` | the same as an `(n_channels,)` array |
-| `noise` | `(n_channels, n_channels)` zero-frequency covariance, or `None` |
-| `current_of(w)` | current of a weighted channel combination |
-| `noise_of(w, v=None)` | `w · S · v`, defaulting `v = w` |
+| `current` | `dict[counter, float]`, particle current into the dot |
+| `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
+| `current_array`, `noise_array` | the same, as arrays over `counters` |
 | `expectation(op)` | `Re tr(op rho)`, accepting a Fock-basis operator |
-| `method`, `system` | what produced it |
+| `diagnostics` | the domain screens; see below |
+| `counters`, `method`, `system` | what produced it |
+| `retained_coherences`, `eliminated_coherences`, `escape_rates` | what the reduction did |
 
-`current_of` and `noise_of` take a `dict[channel_name, weight]`, so charge, spin
-and energy currents are the same call with different weights and there is no
-privileged set of built-in observables.
+There is no privileged set of built-in observables: charge, spin and any other
+linear combination are the same call with different `counters`, and anything
+that is not a channel combination is an `expectation` of an operator.
 
-## Method semantics
+**`result.diagnostics`** — whether this point is inside the domain its method was
+derived in. `problems()` returns one sentence per failed screen and `check()`
+raises. Two kinds, kept apart: *identities* (trace, Hermiticity, positivity,
+current conservation, a symmetric positive-semidefinite covariance with
+zero row sums), whose violation is a defect; and *domain conditions*
+(`Gamma_max/T`, and the smallest same-charge splitting over the broadening),
+whose violation means nothing is wrong with the code and the answer is still
+wrong. The limits are arguments, because caching a reference value deserves a
+stricter bound than plotting a sweep.
 
-**`RTD(order, coherences, degeneracy_threshold)`.** `order` is `X` in
-`RTD`*X*: keep every diagram with at most `X` contracted lead lines. Orders 1
-and 2 are implemented; the enumeration is written for general `X` and order 3 is
-a stated goal, not a claim.
+```python
+result.diagnostics.check()                       # raises on anything that failed
+print(result.diagnostics.coupling_ratio)         # Gamma_max / T
+result.diagnostics.problems(max_negativity=1e-9) # a stricter positivity bound
+```
 
-`coherences` selects which same-charge coherences survive into the population
-kernel:
+---
 
-| value | meaning |
-|---|---|
-| `"eliminate"` | eliminate all of them (Schur complement onto populations) |
-| `"auto"` | retain the quasi-degenerate ones, eliminate the rest |
-| `"keep"` | retain all same-charge coherences |
+## Reading a QmeQ model
 
-All three are the *same* block set reduced differently — Schur complements
-compose, so the exact reduction does not depend on the partition. `"auto"`
-retains the pair `(a, b)` when
+`qmeqng.compat.system_from_qmeq` takes QmeQ's constructor arguments —
+`nsingle`, `hsingle`, `coulomb`, `nleads`, `tleads`, `mulst`, `tlst` — in
+QmeQ's positional order, and returns a `System`. One direction, no QmeQ import.
 
-    |E_a - E_b| < degeneracy_threshold * (Gamma_a + Gamma_b) / 2
+```python
+from qmeqng.compat import system_from_qmeq
 
-with `Gamma_a` the total first-order escape rate of state `a`. The threshold is
-a **convergence parameter, not a convention**: results must stop moving as it is
-raised, and a test asserts that they do. At `degeneracy_threshold = 0` nothing
-is retained and `"auto"` reduces to `"eliminate"` exactly.
+migrated = system_from_qmeq(
+    nsingle=2,
+    hsingle={(0, 0): 0.0, (1, 1): 0.0},
+    coulomb={(0, 1, 1, 0): 20.0},
+    nleads=4,
+    tleads={(0, 0): 0.28, (1, 0): 0.28, (2, 1): 0.28, (3, 1): 0.28},
+    mulst={0: 0.25, 1: -0.25, 2: 0.25, 3: -0.25},
+    tlst={index: 1.0 for index in range(4)},
+)
+```
 
-**`Davies(lamb_shift)`** — the secular (rotating-wave) GKLS generator. Jump
-operators are the eigenoperators of `H_dot`; the Lamb shift is diagonal.
+Compatibility is offered on the **input** side only. The output side is where
+adopting QmeQ's interface would re-import every friction point listed below.
+Arguments QmeQ has and this package does not — `dband`, `itype`, `indexing`,
+`kerntype`, `symq`, `norm_row`, `mfreeq` — are refused **by name, with the
+reason**, rather than accepted and ignored.
 
-**`ULE(lamb_shift)`** — the universal Lindblad equation of Nathan & Rudner,
-PRB 102, 115109 (2020). Jump operators are built from the square root of the
-bath spectral function, so the generator is GKLS *without* the secular
-approximation; the Lamb shift carries their two-argument weight, which is a
-different object from the Davies one off the diagonal.
-
-Bloch–Redfield is deliberately **not** a separate method: the non-secular
-second-order generator with coherences retained is `RTD(order=1,
-coherences="keep")`, and having it twice would mean two things to keep in
-agreement for no physical gain.
+---
 
 ## What QmeQ does that we do not
 
@@ -199,18 +301,27 @@ agreement for no physical gain.
    place and invalidate previously read results. Build another `System`; the
    diagonalisation is the cheap part.
 
+9. **No cutoff.** These kernels are cutoff-free: the bandwidth logarithm is
+   dropped analytically because it is proportional to the identity in each
+   charge sector [explainer:eq:identitycollapse]. There is no `dband` to set and
+   no band-edge case to handle, and the numerical parameters that remain — the
+   contour reach of the pole expansion, the coherence threshold — are
+   *convergence* parameters, with tests asserting the answer stops moving.
+
+---
+
 ## Citing the derivations
 
 The derivations of record are in the `qmeq-explainer` note. Code cites it by
 **LaTeX label**, never by number:
 
-```python
+```
 # [explainer:eq:Wfinal] assembles the four-vertex block; the four-partner
 # insertion is [explainer:eq:fourpartners].
 ```
 
-Numbers drift when a section is added; labels do not. `tests/test_citations.py`
-extracts every `[explainer:<label>]` from the source tree and fails if the label
-is not defined in the note, so a citation cannot rot silently. `docs/references.md`
-maps the label prefixes to the note's parts and lists the external literature
-keys.
+Numbers drift when the note is edited; labels do not. `tests/test_citations.py`
+checks that every cited label still exists in the note, so a citation cannot rot
+silently. See [references.md](references.md) for the convention and
+[derivations.md](derivations.md) for what building the kernels corrected in the
+note, and what is still open.

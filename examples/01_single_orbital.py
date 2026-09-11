@@ -65,7 +65,7 @@ def main() -> None:
     result = ng.solve(system, "RTD1", counters=counters)
     print(f"\nI_L + I_R = {result.current['I_L'] + result.current['I_R']:.2e}"
           "   (charge conservation)")
-    print(f"spin current at zero field = {result.current['Is_L']:.2e}")
+    print(f"spin current at zero field = {result.current['I_L_spin']:.2e}")
 
     compare_with_qmeq(system, counters)
 
