@@ -198,3 +198,77 @@ def test_an_interacting_dot_produces_cotunnelling(monkeypatch):
         "pair tunnelling should be present"
     )
     assert second_order.AMPLITUDE_FLOOR_SCALE > 0.0
+
+
+def test_explicit_enumeration_reproduces_the_four_partner_insertion():
+    """Bypassing [explainer:eq:fourpartners] is legitimate, and this is why.
+
+    The population block evaluates each family once with the outer branches
+    fixed to ``+1`` and fills four kernel entries from the one value, which is
+    the four-partner insertion. The coherence-indexed blocks cannot use it --
+    the note states it only for population outer labels -- so they enumerate
+    the four branch words explicitly instead.
+
+    That substitution is only safe if the two agree, so here they are compared:
+    the same kernel assembled both ways. They agree to roundoff, which makes
+    the insertion a shortcut rather than an assumption, and means the new
+    blocks are not relying on a rule nobody has written down.
+    """
+    from itertools import product
+
+    from qmeqng.rtd import diagrams
+
+    system = interacting_dot(scale=0.05)
+    basis = PairBasis.from_charges(system.charges)
+    temperature = float(system.temperature[0])
+    floor = second_order.AMPLITUDE_FLOOR_SCALE * temperature**2
+
+    shipped, _ = second_order.population_block(
+        system, basis, counting=False,
+        amplitude_floor=floor, temperature=temperature,
+    )
+
+    # The same block, with every outer-branch word built as its own family and
+    # inserted once at its own row, column and sign.
+    explicit: dict[tuple[int, ...], np.ndarray] = {}
+    rows = []
+    for matching in diagrams.perfect_matchings(4):
+        if not diagrams.is_irreducible(matching, 4):
+            continue
+        for branch in product((+1, -1), repeat=4):
+            for rest in product((+1, -1), repeat=1):
+                family = diagrams._build_family(2, matching, branch, (+1,) + rest)
+                for channels in product(range(system.n_channels), repeat=2):
+                    built = second_order._rows_for(
+                        family, system, channels, system.charge_sectors, floor
+                    )
+                    if built is not None:
+                        rows.append(built)
+    values, _ = second_order._evaluate(rows, temperature, counting=False)
+    slot = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 1}
+    offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
+    for topology in (diagrams.DIRECT, diagrams.EXCHANGE):
+        block = values[slot[topology]]
+        for row in (r for r in rows if r.family.topology == topology):
+            start, stop = offsets[topology], offsets[topology] + row.size
+            offsets[topology] = stop
+            family = row.family
+            transfer = [0] * system.n_channels
+            for line in range(len(family.matching)):
+                transfer[row.channels[line]] += family.line_transfer(
+                    line, (family.branch[0], family.branch[-1])
+                )
+            key = tuple(transfer)
+            if key not in explicit:
+                explicit[key] = np.zeros((basis.size, basis.size), dtype=complex)
+            np.add.at(
+                explicit[key],
+                (row.states[family.row_ket], row.states[family.column_ket]),
+                float(family.branch[-1]) * block[start:stop],
+            )
+
+    assert set(explicit) == set(shipped)
+    scale = max(np.abs(block).max() for block in shipped.values())
+    for key, block in shipped.items():
+        worst = np.abs(block - explicit[key]).max() / scale
+        assert worst < 1e-12, f"transfer {key}: {worst:.2e}"

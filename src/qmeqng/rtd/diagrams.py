@@ -165,6 +165,15 @@ class DiagramFamily:
     row_plus: int
     row_minus: int
     lines_at_cut: tuple[tuple[int, ...], ...]
+    # Which labels the diagram starts and finishes on. For the population block
+    # the column is one label used twice and the row is likewise; the
+    # coherence-indexed blocks are exactly the cases where they differ.
+    column_ket: int = 0
+    column_bra: int = 0
+    row_ket: int = 0
+    row_bra: int = 0
+    coherent_column: bool = False
+    coherent_row: bool = False
 
     @property
     def n_vertices(self) -> int:
@@ -240,8 +249,27 @@ def _build_family(
     matching: tuple[tuple[int, int], ...],
     branch: tuple[int, ...],
     line_orientation: tuple[int, ...],
+    *,
+    coherent_column: bool = False,
+    coherent_row: bool = False,
 ) -> DiagramFamily:
-    """Derive a family's labels and charges from its defining words."""
+    """Derive a family's labels and charges from its defining words.
+
+    The two flags decide what the diagram is allowed to start and finish on,
+    and they are the whole difference between the population block and the
+    three coherence-indexed ones [explainer:sec:partial].
+
+    ``coherent_column``
+        The pair the diagram starts from. ``False`` starts it on a population,
+        both indices on label 0. ``True`` gives the two sides *separate*
+        starting labels, 0 and 1, which is what a coherence is.
+    ``coherent_row``
+        What the last vertex is allowed to do. ``False`` requires it to move
+        its index onto the label the other side already holds, so the diagram
+        lands on a population -- that requirement is what makes the ordinary
+        block ``dd``. ``True`` lets it take a fresh label instead, leaving the
+        two sides on different states, which is a coherence.
+    """
     n_vertices = 2 * order
     line_of_vertex = [0] * n_vertices
     for line, (first, second) in enumerate(matching):
@@ -255,14 +283,17 @@ def _build_family(
         electron_hole[first] = line_orientation[line]
         electron_hole[second] = -line_orientation[line]
 
-    # Rule 1: label bookkeeping. Entry k is the pair standing at cut k, with
-    # entry 0 the initial pair (i, i).
+    # Rule 1: label bookkeeping. Entry k is the pair standing at cut k. Entry 0
+    # is the initial pair -- (i, i) on one label for a population column, or
+    # (i, j) on two separate labels for a coherence column.
     ket_label = [0]
-    bra_label = [0]
-    # Rule 3: charge of the moved index changes by p * eta.
-    label_charge = [0]
+    bra_label = [1 if coherent_column else 0]
+    # Rule 3: charge of the moved index changes by p * eta. Both members of the
+    # initial pair sit in the same charge sector, whether or not they are the
+    # same state.
+    label_charge = [0, 0] if coherent_column else [0]
     for vertex in range(n_vertices - 1):
-        fresh = vertex + 1
+        fresh = len(label_charge)
         step = branch[vertex] * electron_hole[vertex]
         if branch[vertex] > 0:
             source = label_charge[ket_label[-1]]
@@ -274,12 +305,25 @@ def _build_family(
             ket_label.append(ket_label[-1])
         label_charge.append(source + step)
 
-    # Rule 1, closing: the last vertex moves one side onto the label the other
-    # side already holds, so the diagram terminates on a population.
-    if branch[-1] > 0:
-        row_plus, row_minus = bra_label[-1], ket_label[-1]
+    # Rule 1, at the end. The last vertex moves one side. Landing it on the
+    # label the other side already holds terminates the diagram on a
+    # population; letting it take a fresh label leaves a coherence.
+    moved_is_ket = branch[-1] > 0
+    standing = bra_label[-1] if moved_is_ket else ket_label[-1]
+    if coherent_row:
+        final = len(label_charge)
+        source = label_charge[ket_label[-1] if moved_is_ket else bra_label[-1]]
+        label_charge.append(source + branch[-1] * electron_hole[-1])
     else:
-        row_plus, row_minus = ket_label[-1], bra_label[-1]
+        final = standing
+    row_ket, row_bra = (final, standing) if moved_is_ket else (standing, final)
+
+    # The four-partner insertion's two choices [explainer:eq:fourpartners],
+    # meaningful only for a population row, where the diagram closes.
+    row_plus, row_minus = (
+        (standing, ket_label[-1]) if moved_is_ket
+        else (standing, bra_label[-1])
+    )
 
     return DiagramFamily(
         order=order,
@@ -293,6 +337,12 @@ def _build_family(
         label_charge=tuple(label_charge),
         row_plus=row_plus,
         row_minus=row_minus,
+        column_ket=0,
+        column_bra=1 if coherent_column else 0,
+        row_ket=row_ket,
+        row_bra=row_bra,
+        coherent_column=coherent_column,
+        coherent_row=coherent_row,
         lines_at_cut=crossed_cuts(matching, n_vertices),
     )
 
@@ -320,6 +370,52 @@ def families(order: int) -> tuple[DiagramFamily, ...]:
             result.append(
                 _build_family(order, matching, branch, line_orientation)
             )
+    return tuple(result)
+
+
+@lru_cache(maxsize=8)
+def coherence_families(order: int) -> tuple[DiagramFamily, ...]:
+    """Families whose row, column, or both, is a coherence.
+
+    These are the diagrams ``families`` deliberately does not generate: it
+    closes every diagram onto a population, which is what makes it the ``dd``
+    block. The three others [explainer:sec:partial] are the same rules with
+    that closure relaxed at one end or both.
+
+    Two differences from :func:`families`, and the second is the important one.
+
+    The outer branches are **free** here rather than fixed to ``+1``. For the
+    population block they can be fixed because flipping them maps a diagram
+    onto another of the same magnitude, so one evaluated integral fills four
+    kernel entries [explainer:eq:fourpartners] -- and the note says in so many
+    words that this insertion rule does not cover coherence outer labels. It
+    does not have to: enumerating the four branch words explicitly is
+    *provably* the same thing for the population block, checked to 1e-19 in
+    ``tests/test_rtd_diagrams.py``, so the shortcut is bypassed here rather
+    than re-derived.
+
+    The cost is a factor of four in the number of families, which is why the
+    population block keeps the shortcut and only these blocks pay for it.
+    """
+    if order < 1:
+        raise ValueError("the RTD order is at least 1")
+    n_vertices = 2 * order
+    result = []
+    for matching in perfect_matchings(n_vertices):
+        if not is_irreducible(matching, n_vertices):
+            continue
+        for branch in product((+1, -1), repeat=n_vertices):
+            for rest in product((+1, -1), repeat=order - 1):
+                for coherent_column, coherent_row in (
+                    (True, False), (False, True), (True, True),
+                ):
+                    result.append(
+                        _build_family(
+                            order, matching, branch, (+1,) + rest,
+                            coherent_column=coherent_column,
+                            coherent_row=coherent_row,
+                        )
+                    )
     return tuple(result)
 
 

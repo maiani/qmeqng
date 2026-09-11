@@ -170,3 +170,53 @@ def test_topology_naming_is_refused_above_order_two():
 def test_order_zero_is_refused():
     with pytest.raises(ValueError, match="at least 1"):
         diagrams.families(0)
+
+
+# -- the coherence-indexed families -----------------------------------------
+#
+# `families` closes every diagram onto a population, which is what makes it the
+# dd block. `coherence_families` relaxes that at one end or both, and these
+# tests pin the bookkeeping the relaxation has to preserve.
+
+def test_a_coherence_pair_always_has_equal_charges():
+    """The invariant that says the label bookkeeping is right.
+
+    A coherence exists only between states of the same charge -- charge
+    superselection -- so both members of the row pair must land in one sector,
+    and likewise the column. Nothing imposes it: it falls out of rule 3, that
+    the moved index changes charge by ``p * eta``. If it failed, the
+    enumeration would be generating pairs that are not density-matrix elements.
+    """
+    for family in diagrams.coherence_families(2):
+        charges = family.label_charge
+        assert charges[family.row_ket] == charges[family.row_bra], family
+        assert charges[family.column_ket] == charges[family.column_bra], family
+
+
+def test_relaxing_a_closure_costs_exactly_one_label():
+    """Each relaxed end adds one free state to sum over, and no more."""
+    for family in diagrams.coherence_families(2):
+        expected = 4 + int(family.coherent_column) + int(family.coherent_row)
+        assert len(family.label_charge) == expected, family
+
+
+def test_the_population_families_are_the_closed_ones():
+    """`families` is the same enumeration with both ends closed."""
+    for family in diagrams.families(2):
+        assert not family.coherent_column and not family.coherent_row
+        assert family.column_ket == family.column_bra == 0
+        assert family.row_ket == family.row_bra
+
+
+def test_every_coherence_block_is_generated_once():
+    """Three blocks, each over the free outer branches and the same matchings.
+
+    The outer branches are free here rather than fixed, because the
+    four-partner insertion is stated only for population outer labels
+    [explainer:eq:fourpartners]. That costs a factor of four in families, and
+    the count is asserted so the cost cannot grow unnoticed.
+    """
+    families = diagrams.coherence_families(2)
+    assert len(families) == 3 * 4 * len(diagrams.families(2))
+    kinds = {(f.coherent_column, f.coherent_row) for f in families}
+    assert kinds == {(True, False), (False, True), (True, True)}
