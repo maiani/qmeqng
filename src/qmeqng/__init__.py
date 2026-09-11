@@ -65,7 +65,7 @@ from .leads import Lead, channels_of, counters_of, dark_mode_number
 
 # -- low-level layer: the operator algebra and the kernel contract -----------
 from .fockspace import FockSpace, Operator, spin_orbital_names
-from .kernel import Kernel, PairBasis
+from .kernel import BasisTooLargeError, Kernel, PairBasis
 from .system import Channel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
@@ -82,6 +82,7 @@ __all__ = [
     "counters_of",
     "dark_mode_number",
     # low level
+    "BasisTooLargeError",
     "Channel",
     "FockSpace",
     "Kernel",

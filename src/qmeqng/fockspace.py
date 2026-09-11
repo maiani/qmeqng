@@ -22,10 +22,13 @@ Conventions, fixed here once and asserted in ``tests/test_fockspace.py``:
   a basis state is its bit population count. Everything above this module
   assumes ``[H, N] = 0``; ``sectors()`` is the block structure that follows.
 
-The Fock space is dense: memory grows as ``4**n_modes``, which is comfortable to
-about ten modes and impossible past about fourteen. That is a real limit of the
-whole design, not of this module -- the kernels below diagonalise the dot
-exactly.
+The Fock space is dense, and so is everything above it. The binding constraint
+is not this module but the density-matrix basis: the same-charge pairs number
+``binom(2n, n)``, so a kernel is a dense matrix of side 70 at four modes, 3432 at
+seven, and 12870 at eight -- 2.6 GB. Seven modes is comfortable, eight wants a
+big machine, nine is out. See ``MAX_BASIS_SIZE`` in :mod:`qmeqng.kernel`, which
+turns that wall into an error rather than an OOM kill. It is a real limit of the
+whole design: these kernels diagonalise the dot exactly.
 """
 from __future__ import annotations
 

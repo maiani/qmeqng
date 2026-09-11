@@ -42,6 +42,27 @@ import numpy as np
 
 TransferVector = tuple[int, ...]
 
+# Largest pair basis this package will build. Every kernel is a dense matrix on
+# this basis, so the memory is 16 * size^2 bytes -- and the basis grows as
+# binom(2n, n) in the number of modes n, which is brutal:
+#
+#     modes    states    pairs   dense kernel
+#         4        16       70        0.00 GB
+#         6        64      924        0.01 GB
+#         7       128     3432        0.19 GB
+#         8       256    12870        2.65 GB
+#         9       512    48620       37.82 GB
+#
+# So seven modes is comfortable, eight is a big machine, and nine is out. The
+# ceiling is here so that crossing it raises instead of inviting the OOM killer
+# to end the process with no diagnosis. Raise it deliberately if you have the
+# memory.
+MAX_BASIS_SIZE = 6000
+
+
+class BasisTooLargeError(ValueError):
+    """Raised when the pair basis would need more memory than is sensible."""
+
 
 # ``slots`` is deliberately off on both dataclasses here: they cache derived
 # arrays with ``functools.cached_property``, which needs a ``__dict__``.
@@ -81,6 +102,16 @@ class PairBasis:
             for second in range(n_states)
             if first != second and charges[first] == charges[second]
         ]
+        size = len(diagonal) + len(off_diagonal)
+        if size > MAX_BASIS_SIZE:
+            raise BasisTooLargeError(
+                f"{n_states} states give {size} same-charge pairs, so each "
+                f"kernel would be {16 * size**2 / 1e9:.1f} GB. The limit is "
+                f"{MAX_BASIS_SIZE} pairs; see MAX_BASIS_SIZE in qmeqng.kernel "
+                "for the size table and raise it if you have the memory. The "
+                "basis grows as binom(2n, n) in the number of modes, so this "
+                "is a wall and not a slope."
+            )
         return cls(
             pairs=np.array(diagonal + off_diagonal, dtype=int).reshape(-1, 2),
             n_populations=n_states,

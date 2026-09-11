@@ -68,10 +68,11 @@ MODES = (ELIMINATE, AUTO, KEEP)
 # correction, and the test that the answer does not move confirms it.
 DEFAULT_THRESHOLD = 5.0
 
-# A splitting below this, in units of the energy scale, cannot be inverted at
-# all. It is only reached for pairs the retention rule keeps anyway, so it is a
-# guard against a division, not a physical regularisation.
-MIN_SPLITTING = 1.0e-300
+# A splitting below this fraction of the energy scale cannot be eliminated at
+# all: the bare resolvent is 1/dE, so the reduction diverges rather than merely
+# losing accuracy. Reaching it means the partition was wrong, and the fix is to
+# retain that pair -- which is what AUTO does -- not to regularise the division.
+MIN_SPLITTING_FRACTION = 1.0e-9
 
 
 class ReductionError(ValueError):
@@ -193,15 +194,11 @@ def reduce_generator(
     coupling_in = generator[np.ix_(eliminated, retained)]
 
     if bare_resolvent:
-        pairs = basis.pairs[eliminated]
-        splitting = energies[pairs[:, 0]] - energies[pairs[:, 1]]
-        signed = np.where(
-            np.abs(splitting) < MIN_SPLITTING,
-            np.where(splitting < 0.0, -MIN_SPLITTING, MIN_SPLITTING),
-            splitting,
-        )
-        # (L_0)^-1 on the pair (a, b) is 1 / (-i dE) = i / dE.
-        resolved = (1j / signed)[:, None] * coupling_in
+        # [z - L_0]^-1 at z = 0 is -i/dE, and the Schur complement subtracts
+        # (G_EE)^-1 = -[z - L_0]^-1, hence the sign flip here.
+        resolved = -bare_resolvent_diagonal(basis, energies, eliminated)[
+            :, None
+        ] * coupling_in
     else:
         resolved = np.linalg.solve(
             generator[np.ix_(eliminated, eliminated)], coupling_in
@@ -224,15 +221,27 @@ def bare_resolvent_diagonal(
     self-energy dropped as ``Gamma^3`` [explainer:eq:bareres]. Returned as a
     diagonal because ``L_0`` is diagonal on the pair basis, which is the whole
     reason a coherence can be eliminated in closed form at all.
+
+    Raises rather than regularising when a pair is too degenerate to eliminate.
+    Clamping the splitting would return a large finite number in place of a
+    divergence, which is worse than failing: the answer would look like an
+    answer. The fix is to retain that pair.
     """
     pairs = basis.pairs[positions]
     splitting = energies[pairs[:, 0]] - energies[pairs[:, 1]]
-    signed = np.where(
-        np.abs(splitting) < MIN_SPLITTING,
-        np.where(splitting < 0.0, -MIN_SPLITTING, MIN_SPLITTING),
-        splitting,
-    )
-    return -1j / signed
+    scale = max(float(np.ptp(energies)), float(np.finfo(float).tiny))
+    unresolved = np.abs(splitting) < MIN_SPLITTING_FRACTION * scale
+    if unresolved.any():
+        offenders = pairs[unresolved][:3].tolist()
+        raise ReductionError(
+            f"{int(unresolved.sum())} coherence(s) are too degenerate to "
+            f"eliminate -- e.g. the pairs {offenders}, split by "
+            f"{np.abs(splitting[unresolved]).max():.3e} against an energy scale "
+            f"of {scale:.3e}. The bare resolvent is 1/dE, so eliminating them "
+            "diverges. Use coherences='auto' (the default), which retains "
+            "exactly these, or 'keep'."
+        )
+    return -1j / splitting
 
 
 def reduce_kernel(
@@ -333,14 +342,10 @@ def eliminated_coherences(
     coupling_in = generator[np.ix_(reduction.eliminated, reduction.retained)]
     source = coupling_in @ retained_state
     if bare_resolvent:
-        pairs = reduction.basis.pairs[reduction.eliminated]
-        splitting = energies[pairs[:, 0]] - energies[pairs[:, 1]]
-        signed = np.where(
-            np.abs(splitting) < MIN_SPLITTING,
-            np.where(splitting < 0.0, -MIN_SPLITTING, MIN_SPLITTING),
-            splitting,
-        )
-        return -(1j / signed) * source
+        # rho_E = -(G_EE)^-1 G_ER rho_R, and [z - L_0]^-1 = -(L_0)^-1 at z = 0.
+        return bare_resolvent_diagonal(
+            reduction.basis, energies, reduction.eliminated
+        ) * source
     return -np.linalg.solve(
         generator[np.ix_(reduction.eliminated, reduction.eliminated)], source
     )
@@ -354,11 +359,20 @@ def density_matrix(
     n_states: int,
     *,
     bare_resolvent: bool = True,
+    reconstruct: bool = True,
 ) -> np.ndarray:
-    """The full density matrix, retained and eliminated parts together."""
+    """The full density matrix, retained and eliminated parts together.
+
+    ``reconstruct=False`` leaves the eliminated coherences at zero, which is
+    what the order counting says they are when no elimination was performed:
+    ``rho_n`` is retained through ``H_T^(2X-2)``, so at ``X = 1`` it vanishes
+    identically [explainer:eq:K2]. Reconstructing it there would divide by a
+    level splitting to produce a quantity the truncation sets to zero.
+    """
     full = reduction.expand(retained_state)
-    full[reduction.eliminated] = eliminated_coherences(
-        reduction, generator, retained_state, energies,
-        bare_resolvent=bare_resolvent,
-    )
+    if reconstruct:
+        full[reduction.eliminated] = eliminated_coherences(
+            reduction, generator, retained_state, energies,
+            bare_resolvent=bare_resolvent,
+        )
     return reduction.basis.unpack(full, n_states)

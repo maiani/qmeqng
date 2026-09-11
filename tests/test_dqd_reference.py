@@ -9,24 +9,30 @@ Since it was written, two of its conventions have been corrected, each by an
 executable check that the old code fails (see ``test_negf_orders.py``):
 
 1. **which vertex of a sandwich term the row index belongs to.** This changes
-   the coherence-to-population source block, so it changes every
-   coherence-sensitive observable -- ``N_D`` -- and, through the elimination,
-   every RTD2 number. It leaves the golden-rule rates, the trace, Hermiticity
-   and the coherence-diagonal rule intact, which is why it survived so long.
+   the coherence-to-population source block, and so -- through the elimination
+   -- every second-order number. It leaves the golden-rule rates, the trace,
+   Hermiticity and the coherence-diagonal rule intact, which is why it survived
+   so long.
 2. **the ``Im(A) Im(J)`` term of a four-vertex diagram**, which exists only for
    complex tunnel amplitudes and is what takes the RTD2 convergence order
    against an exact reference from 2 back to 3.
 
-So this module asserts three different things, and the distinction is the point:
+Both corrections live at second order, so **every first-order column still
+matches**, including the coherence-weighted ``N_D``: at order 1 the truncation
+sets ``rho_n`` to zero outright [explainer:eq:K2], and both implementations
+agree that it does. Only the RTD2 rows move.
 
-* columns unaffected by either correction must match to near machine precision;
-* columns affected must differ, and by no *more* than a recorded bound -- a
-  regression elsewhere would push them past it, and a revert of the fix would
-  make the difference vanish;
+So this module asserts three things, and the distinction is the point:
+
+* first-order columns must match to near machine precision, all of them;
+* the RTD2 columns must differ, and by no *more* than a recorded bound -- a
+  regression elsewhere would push them past it, and a revert of either fix
+  would make the difference vanish;
 * nothing may be silently adjusted to make a row pass.
 """
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import qmeqng as ng
@@ -50,10 +56,8 @@ NOISES = ("S_L", "S_R", "S_LR", "S_L_spin", "S_R_spin", "S_LR_spin")
 # family. Unaffected columns sit at 1e-8 or below; the two affected groups are
 # recorded with the correction that moved them.
 UNCHANGED_TOLERANCE = 1e-6
-CORRECTED = {
-    ("RTD1", "N_D"): (1e-4, 5e-2),      # (must exceed, must not exceed)
-    ("RTD2", "*"): (1e-3, 5e-1),
-}
+# (must exceed, must not exceed), as a fraction of the family's own scale.
+CORRECTED_RTD2 = (1e-3, 5e-1)
 
 
 @pytest.fixture(scope="module")
@@ -105,17 +109,15 @@ def _deviations(row, devices, scales) -> dict[str, float]:
 
 
 @pytest.mark.parametrize("kernel", ["Lindblad", "RTD1"])
-def test_the_unaffected_columns_still_match(bundle, kernel):
-    """Every column except RTD1's ``N_D``: the corrections did not touch these,
-    so a deviation here is a regression and nothing else."""
+def test_every_first_order_column_still_matches(bundle, kernel):
+    """Both corrections are second order, so a deviation in a first-order
+    column is a regression and nothing else."""
     devices = bundle.data["devices"]
     rows = rows_of(bundle, kernel)
     scales = _family_scales(rows)
     worst: dict[str, float] = {}
     for row in rows:
         for name, deviation in _deviations(row, devices, scales).items():
-            if (kernel, name) in CORRECTED:
-                continue
             worst[name] = max(worst.get(name, 0.0), deviation)
     assert worst, "no rows compared"
     offenders = {
@@ -138,22 +140,22 @@ def test_the_inherited_lindblad_is_reproduced_essentially_exactly(bundle):
     assert worst < UNCHANGED_TOLERANCE, worst
 
 
-def test_the_corrected_coherence_observable_moved_and_by_how_much(bundle):
-    """``N_D`` at first order reads the coherence-to-population block, which is
-    exactly what correction 1 changed. It must differ from the fixture, and by
-    a bounded amount."""
+def test_the_first_order_coherence_is_zero_in_both_implementations(bundle):
+    """``N_D`` is coherence weighted, so it is the column most likely to move.
+    It does not, because the order-1 truncation sets ``rho_n`` to zero and
+    both implementations honour that. Reconstructing it there instead -- which
+    this package briefly did -- shifts ``N_D`` by ~1e-2 and divides by a level
+    splitting that is zero for a spinful dot at zero field."""
     devices = bundle.data["devices"]
     rows = rows_of(bundle, "RTD1")
     scales = _family_scales(rows)
-    floor, ceiling = CORRECTED[("RTD1", "N_D")]
-    deviations = [
-        _deviations(row, devices, scales)["N_D"] for row in rows
-    ]
-    assert max(deviations) > floor, (
-        "N_D agrees with the pre-correction fixture: the row-index fix in "
-        "rtd/first_order.py may have been reverted"
-    )
-    assert max(deviations) < ceiling, max(deviations)
+    worst = max(_deviations(row, devices, scales)["N_D"] for row in rows)
+    assert worst < UNCHANGED_TOLERANCE, worst
+    for row in rows_of(bundle, "RTD1")[:1]:
+        system, dot, drain = from_reference_row(row, devices)
+        result = ng.solve(system, METHODS["RTD1"], counters=REFERENCE_COUNTERS)
+        off_diagonal = result.density - np.diag(np.diag(result.density))
+        assert np.abs(off_diagonal).max() == 0.0
 
 
 @pytest.mark.slow
@@ -163,7 +165,7 @@ def test_the_second_order_rows_moved_and_by_how_much(bundle):
     devices = bundle.data["devices"]
     rows = rows_of(bundle, "RTD2")
     scales = _family_scales(rows)
-    floor, ceiling = CORRECTED[("RTD2", "*")]
+    floor, ceiling = CORRECTED_RTD2
     worst = 0.0
     for row in rows:
         worst = max(worst, max(_deviations(row, devices, scales).values()))

@@ -153,8 +153,13 @@ def _exchange(branch, x, g, y):
         + (fermi_y + bose_g) * (ad.phi(gap - y) - phi_x)
     ) / _safe(g - x - y, pinched)
 
-    # g = x + y, so g - x = y [explainer:eq:Xdeg1].
-    bose_sum = ad.bose(_safe(x + y, resonant))
+    # g = x + y, so g - x = y [explainer:eq:Xdeg1]. The Bose factor here is
+    # b(x + y), so it is guarded on *its own* argument vanishing and not on the
+    # resonance mask -- otherwise an unselected branch produces an infinity, and
+    # a library that warns about arithmetic nobody reads trains its users to
+    # ignore warnings.
+    vanishing_sum = np.abs(ad.primal(x) + ad.primal(y)) < DEGENERACY_FLOOR
+    bose_sum = ad.bose(_safe(x + y, vanishing_sum))
     pinched_value = (
         (fermi_x + bose_sum) * diff_phi_y + (fermi_y + bose_sum) * diff_phi_x
     )
@@ -164,7 +169,7 @@ def _exchange(branch, x, g, y):
         fermi_x * (phi_x - phi_y)
         + fermi_y * (phi_y - phi_x)
         - (diff_phi_x + diff_phi_y)
-    ) / _safe(x + y, pinched & resonant)
+    ) / _safe(x + y, vanishing_sum)
 
     # Both at once, i.e. g = 0 and y = -x. The note's appendix does not list
     # this triple limit; it follows from the g -> 0 expansion of the pinched

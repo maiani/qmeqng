@@ -138,7 +138,7 @@ def test_auto_retains_exactly_the_quasi_degenerate_pairs():
     for splitting in (2.0, 1e-4, 0.0):
         system = quasi_degenerate(splitting=splitting)
         result = ng.solve(
-            system, ng.RTD(order=1, coherences="auto"), counting=False
+            system, ng.RTD(order=2, coherences="auto"), counting=False
         )
         retained[splitting] = result.retained_coherences
     assert retained[2.0] == 0, "a well-split pair is eliminated"
@@ -154,7 +154,7 @@ def test_the_threshold_is_a_convergence_parameter():
     values = [
         ng.solve(
             system,
-            ng.RTD(order=1, coherences="auto", degeneracy_threshold=threshold),
+            ng.RTD(order=2, coherences="auto", degeneracy_threshold=threshold),
             counting=False,
         ).current["L"]
         for threshold in (50.0, 500.0, 5000.0)

@@ -49,10 +49,18 @@ class RTD:
         enumeration in ``rtd/diagrams.py`` is written for general ``X``; the
         closed-form integrals exist for 1 and 2.
     coherences
-        ``"eliminate"``, ``"auto"`` or ``"keep"``; see :mod:`qmeqng.reduce`.
-        At order 1 the eliminated form drops the coupling term entirely, because
-        it is ``Gamma^2`` and so beyond the truncation -- while ``"keep"`` at
-        order 1 is the nonsecular Redfield generator, which resums it.
+        ``"auto"`` (the default), ``"eliminate"`` or ``"keep"``; see
+        :mod:`qmeqng.reduce`. ``"auto"`` is the default because it is the only
+        one of the three that is correct in both regimes: ``"eliminate"``
+        divides by a level splitting, so it fails outright on a degenerate pair
+        -- which a spinful dot at zero field has by symmetry. Away from
+        degeneracy ``"auto"`` reduces to ``"eliminate"`` exactly.
+
+        At order 1 it reduces to ``"eliminate"`` always, because the truncation
+        does not populate the coherences there, so no elimination is performed
+        and nothing can diverge. ``"keep"`` at order 1 is the nonsecular
+        Redfield generator, which resums the coupling term; it is a different
+        approximation and has to be asked for.
     degeneracy_threshold
         Used by ``"auto"``: retain the pair ``(a, b)`` when
         ``|E_a - E_b| < threshold * (Gamma_a + Gamma_b) / 2``. A convergence
@@ -61,7 +69,7 @@ class RTD:
     """
 
     order: int = 2
-    coherences: str = reduction_module.ELIMINATE
+    coherences: str = reduction_module.AUTO
     degeneracy_threshold: float = reduction_module.DEFAULT_THRESHOLD
 
     def __post_init__(self) -> None:
@@ -275,9 +283,18 @@ def _solve_rtd(
     rates = reduction_module.escape_rates(
         first.total[basis.populations, basis.populations]
     )
+    mode = method.coherences
+    if method.order < 2 and mode == reduction_module.AUTO:
+        # "auto" means "retain the coherences whose elimination would be
+        # invalid", and at order 1 no elimination is performed: the truncation
+        # does not populate the coherences at all [explainer:eq:K2]. So there
+        # is nothing to retain, and retaining anything anyway would quietly
+        # turn RTD1 into Redfield -- a different approximation, available by
+        # asking for it.
+        mode = reduction_module.ELIMINATE
     keep = reduction_module.retention_mask(
         basis, system.energies, rates,
-        mode=method.coherences, threshold=method.degeneracy_threshold,
+        mode=mode, threshold=method.degeneracy_threshold,
     )
     # The coupling term is Gamma^2. At order 1 it is beyond the truncation, so
     # eliminating a coherence there means dropping it, not Schur-complementing
@@ -303,7 +320,8 @@ def _solve_rtd(
         covariance = None
 
     density = reduction_module.density_matrix(
-        partition, kernel.total, state, system.energies, system.n_states
+        partition, kernel.total, state, system.energies, system.n_states,
+        reconstruct=method.order >= 2,
     )
     return Result(
         method=method.name,
