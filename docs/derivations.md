@@ -91,6 +91,17 @@ and because the *class* of error matters more than the instances.
 | `eq:lambule` | argument signs that do not reproduce `S(omega)` on the diagonal — the property the next paragraph requires | evaluating the diagonal: 7% off at `omega = -2`, 12% at `omega = 3` |
 | appendix B | the triple limit of `X` (`g = 0` and `y = -x` together) was missing, and is reached whenever a resonance meets zero bias | continuity again |
 
+A sixth, in the note's own verification suite rather than in the note: one
+script's degenerate branch had never executed. It called
+`scipy.special.polygamma` at a complex argument, which scipy does not support
+and never has — `polygamma(n, x)` is evaluated as
+`(-1)^(n+1) gamma(n+1) zeta(n+1, x)`, so `x` lands in the *offset* slot of the
+Hurwitz zeta, whose ufunc loops are `['ff->f', 'Ff->F', 'dd->d', 'Dd->D']`:
+complex is available for the exponent only. The call had been there since the
+file's first commit. Worth recording because the failure mode looks exactly like
+a scipy regression and is not one; the three private copies of a complex
+polygamma in that suite are now one shared module.
+
 Two of these are more than typographical: `eq:cutenergies` sends an implementer
 to the wrong cut energy in most blocks, and `eq:Wdn_sameside` breaks a property
 everything downstream assumes.

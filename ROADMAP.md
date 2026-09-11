@@ -31,10 +31,11 @@ and by nothing else; see `docs/derivations.md`.
 Five corrections and four additions landed upstream, each with a verification
 script: `check_lamb_shift_weights.py`, `check_degenerate_limits.py` and
 `check_first_order_generator.py` are new, and
-`check_two_temperature_master.py` was repaired (it had been failing since scipy
-stopped accepting complex arguments in `polygamma`). All nine scripts pass; the
-note builds at 67 pages with no undefined references; `docs/derivations.md`
-is the ledger from this side.
+`check_two_temperature_master.py` was repaired: its degenerate branch had never
+run, because it called `scipy.special.polygamma` at a complex argument, which
+scipy does not support and never has. All nine scripts pass; the note builds at
+67 pages with no undefined references; `docs/derivations.md` is the ledger from
+this side.
 
 ## WP3 — Port QmeQ's examples to the new API · **done**
 
