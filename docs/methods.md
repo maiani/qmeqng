@@ -22,11 +22,27 @@ depends on what you are doing with the answer.
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
 | `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
 
-"Order in `Gamma`" is the order the kernel is complete to; the residual against
-an exact solution is one power higher, which is what the last column measures.
+**`RTD`*X* is a statement about the kernel**, not about an answer: it expands
+the memory kernel to order *X* in the coupling. What that buys you in a number
+you actually read takes one more step, and the step is worth knowing.
+
+For a kernel genuinely complete through `Gamma^X`, *every* stationary cumulant
+inherits an error `O(Gamma^(X+1))` [explainer:eq:matchedorders] — the current
+through the stationary state, the noise directly. So the last column above
+should read `Gamma^(X+1)` throughout, and where it does not, the kernel is not
+complete. That is the case for the `RTD2` noise, and it is discussed under
+`RTD2` below.
+
+The conversion is not automatic, because the cumulants project the kernel
+differently and the projections have different null spaces. A kernel error that
+preserves the trace contributes **exactly zero** to the current at every order,
+and `O(Gamma^n)` to the noise [explainer:sec:orderleak]. The practical upshot:
+a method that reproduces an exact current to high order has certified one
+row-sum of its kernel and nothing else.
+
 Those numbers come from `tests/test_negf_orders.py`, which grades against an
-exact non-interacting solution at `U = 0` — a genuine convergence order, not a
-tolerance someone chose.
+exact non-interacting solution at `U = 0` — a genuine fitted convergence order,
+not a tolerance someone chose.
 
 ## `RTD1` — the golden rule with a Lamb shift
 
@@ -84,15 +100,19 @@ needs the two occupations to share an exponential scale. The replacement is
 derived in the note and not implemented ([ROADMAP.md](../ROADMAP.md), WP6), so
 this raises rather than quietly using one lead's temperature for both.
 
-**The noise is one order short.** The current converges as `Gamma^3` on every
-model tested; the second cumulant only as `Gamma^2` whenever coherences exist —
-thirty times better than first order, and one power short of the current. That
-the two can differ at all is not an accident of this implementation: a
-truncation error that preserves the trace contributes *exactly zero* to the
-current and `O(Gamma^2)` to the noise, because the current sees the kernel only
-through the row-sum combination that trace preservation annihilates
-[explainer:sec:orderleak]. The consequence for a user is blunt: **use `RTD2`
-noise as a large improvement on `RTD1` noise, not as a third-order result.**
+**The noise is one order short, and that means the kernel is incomplete.** The
+current converges as `Gamma^3` on every model tested; the second cumulant only
+as `Gamma^2` whenever coherences exist — thirty times better than first order,
+and one power short. Since a complete second-order kernel would give *both*
+`Gamma^3` [explainer:eq:matchedorders], the mismatch is a diagnosis rather than
+a limitation of what a kernel expansion can promise: something is missing at
+`Gamma^2`, in a block the current cannot see. The certain candidate is that this
+module assembles only `Sigma^(2)_dd`, which is the right choice under full
+elimination and the wrong one under the partial elimination used by default
+[explainer:sec:partial].
+
+For a user the consequence is blunt: **use `RTD2` noise as a large improvement
+on `RTD1` noise, not as a third-order result.** The current is unaffected.
 Open work ([derivations.md](derivations.md) §4.1, [ROADMAP.md](../ROADMAP.md)
 WP5).
 
