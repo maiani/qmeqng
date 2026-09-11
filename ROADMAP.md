@@ -93,13 +93,45 @@ transfer-resolved decomposition rather than a numerical derivative -- is
 documented in `qmeqng.observables` and `qmeqng.kernel` and in the note, but not
 for a reader.
 
-## WP5 — The missing `Gamma^2` term in the RTD2 noise · **open**
+## WP5 — The RTD2 noise is one order short · **open**
 
-Measured: the RTD2 *current* converges as `Gamma^2.96` against the exact
-reference, the *noise* only as `Gamma^2.2` — 30x better than first order but one
-order short. Something in the second cumulant is incomplete; the first is not.
-Acceptance: noise order in `(2.7, 3.3)` on the same gate that already grades the
-current.
+Measured as a relative error, so the two quantities are comparable; relative
+order 2 means an absolute error of `Gamma^3`.
+
+| model | current | noise |
+|---|---|---|
+| single level | **2.00** | **1.99** |
+| two levels, real | **2.00** | 1.05 |
+| two levels, phased | **2.00** | ~1 |
+
+So the **current is trustworthy** — third order on every model and every
+reduction mode — and the noise is second order whenever coherences exist.
+
+That the two can differ is now understood, and written up as
+[explainer:sec:orderleak]: a truncation error preserving the trace contributes
+*exactly zero* to the current and `O(Gamma^2)` to the noise, because the current
+sees the kernel only through the row-sum combination that trace preservation
+annihilates. The corollary is that every structural identity in the suite is
+blind to this class of error by construction.
+
+One structural gap is certain and must be closed regardless: `second_order.py`
+assembles only `Sigma^(2)_dd`. That is correct under *full* elimination and
+wrong under the **partial** elimination this package defaults to, where the
+retained coherences are defined by `|E_a - E_b| <~ Gamma` and the resolvent is
+`O(1/Gamma)` in the `ss` block too — so `Sigma^(2)_ds`, `Sigma^(2)_sd` and
+`Sigma^(2)_ss` are needed at `Gamma^2`. The note has said so from the start
+([explainer:sec:partial]); the module's docstring generalised the population-only
+argument and is corrected.
+
+It is not established that this gap is the *cause* of the measured deficit: the
+deficit appears at `dE/Gamma ~ 400`, where coherences are fast and eliminated,
+and the slow-block argument's own prediction — that the current degrades when
+coherences are retained — is not observed. Possibly two defects.
+
+Acceptance: noise relative order in `(1.7, 2.3)` on the same gate that grades
+the current, on a model with coherences. Ruled out so far: the cumulant
+formulas, the reduction mode, the Laplace derivative's sign and scale, and the
+level splitting. See `docs/derivations.md` §4.1.
 
 ## WP6 — Unequal temperatures above first order · **open**
 

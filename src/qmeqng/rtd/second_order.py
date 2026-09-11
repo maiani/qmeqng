@@ -53,12 +53,32 @@ Each of the four entries carries its own transfer vector, because flipping an
 outer branch changes whether that line's two ends sit on the same side of the
 density matrix, and hence whether it completed a transfer [explainer:eq:linetransfer].
 
-## Order counting
+## Order counting, and where it stops holding
 
-Only the population-to-population block is assembled here. ``Sigma_dn`` and
-``Sigma_nd`` are needed at two vertices only -- their product already costs
-``Gamma^2`` -- and ``Sigma_nn`` inside the coherence resolvent starts at
-``Gamma^3``, so neither appears at this order [explainer:eq:K2].
+Only the population-to-population block is assembled here. The argument for
+that is the population-only one: with *every* same-charge coherence eliminated,
+``Sigma_dn`` and ``Sigma_nd`` are needed at two vertices only -- their product
+already costs ``Gamma^2`` -- and ``Sigma_nn`` sits inside the coherence
+resolvent, where it costs a further power of ``Gamma`` and first appears at
+``Gamma^3`` [explainer:eq:K2].
+
+**That argument does not cover partial elimination, which is this package's
+default.** It rests on the coherence resolvent having scale ``1/|E_a - E_b|``
+with ``|E_a - E_b| >> Gamma``, and the retention criterion of
+:mod:`qmeqng.reduce` *defines* the retained (slow) coherences as the ones for
+which that is false. On the retained space ``d + s`` the generator is uniformly
+``O(Gamma)``, so its pseudo-inverse is ``O(1/Gamma)`` in the ``ss`` block too,
+and consistency at ``Gamma^2`` there needs ``Sigma^(2)_ds``, ``Sigma^(2)_sd``
+and ``Sigma^(2)_ss`` -- four-vertex diagrams whose outer labels are coherences
+rather than populations, which the insertion rule below does not cover. The
+note states this explicitly [explainer:sec:partial]; this module does not yet
+implement it, and ``ROADMAP.md`` WP5 owns the gap.
+
+What *is* already right is the two-vertex ``Sigma^(1)_ss``: the first-order
+kernel is built on the whole pair basis, and the reduction takes the retained
+block out of it, so a retained coherence keeps its first-order self-energy --
+the broadening that cuts off the near-degenerate divergence. Eliminating it
+would leave the slow block with no damping at all.
 """
 from __future__ import annotations
 

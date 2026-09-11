@@ -16,9 +16,9 @@ depends on what you are doing with the answer.
 
 | method | order in `Gamma` | coherences | positivity | unequal `T` | measured convergence |
 |---|---|---|---|---|---|
-| `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2.00`, noise `Gamma^1.99` |
+| `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2`, noise `Gamma^2` |
 | `Redfield` | 1 | all retained | not guaranteed | **yes**, exactly | same order as `RTD1` |
-| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^2.96`, noise `Gamma^2.25` |
+| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^3`, noise `Gamma^2` |
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
 | `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
 
@@ -84,12 +84,17 @@ needs the two occupations to share an exponential scale. The replacement is
 derived in the note and not implemented ([ROADMAP.md](../ROADMAP.md), WP6), so
 this raises rather than quietly using one lead's temperature for both.
 
-**The noise is one order short.** The current converges as `Gamma^2.96` and the
-second cumulant only as `Gamma^2.25` — thirty times better than first order, and
-not the third order the current reaches. The gap is in the coherence sector and
-is open work ([derivations.md](derivations.md) §4.1,
-[ROADMAP.md](../ROADMAP.md) WP5). Use `RTD2` noise as a large improvement on
-`RTD1` noise, not as a third-order result.
+**The noise is one order short.** The current converges as `Gamma^3` on every
+model tested; the second cumulant only as `Gamma^2` whenever coherences exist —
+thirty times better than first order, and one power short of the current. That
+the two can differ at all is not an accident of this implementation: a
+truncation error that preserves the trace contributes *exactly zero* to the
+current and `O(Gamma^2)` to the noise, because the current sees the kernel only
+through the row-sum combination that trace preservation annihilates
+[explainer:sec:orderleak]. The consequence for a user is blunt: **use `RTD2`
+noise as a large improvement on `RTD1` noise, not as a third-order result.**
+Open work ([derivations.md](derivations.md) §4.1, [ROADMAP.md](../ROADMAP.md)
+WP5).
 
 ## `Davies` — the secular GKLS generator
 
