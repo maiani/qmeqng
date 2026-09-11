@@ -288,6 +288,7 @@ def test_the_coherence_blocks_leave_the_population_block_alone():
     temperature = float(system.temperature[0])
     blocks, _ = second_order.coherence_blocks(
         system, basis, counting=False,
+        retained=np.arange(basis.n_populations, basis.size),
         amplitude_floor=second_order.AMPLITUDE_FLOOR_SCALE * temperature**2,
         temperature=temperature,
     )
@@ -303,7 +304,8 @@ def test_the_coherence_blocks_are_built_only_when_they_are_needed():
     basis = PairBasis.from_charges(system.charges)
     without = second_order_kernel(system, basis, counting=False)
     with_them = second_order_kernel(
-        system, basis, counting=False, include_coherences=True
+        system, basis, counting=False,
+        retained=np.arange(basis.n_populations, basis.size),
     )
     assert np.abs(with_them.total - without.total).max() > 0.0
     populations = basis.populations

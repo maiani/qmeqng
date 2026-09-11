@@ -211,7 +211,7 @@ def _rtd_kernel(
     if method.order >= 2:
         kernel = kernel + second_order_kernel(
             system, basis, counting=counting,
-            include_coherences=retains_coherences,
+            retained=retains_coherences,
         )
     # L_0 transfers nothing, so it belongs in the q = 0 block; putting it there
     # rather than adding it later keeps `kernel.total` the generator itself and
@@ -292,8 +292,14 @@ def _solve_rtd(
     # The kernel is built to match the reduction, not the other way round: the
     # coherence-indexed second-order blocks are only needed when a coherence
     # survives as a variable, and they are expensive.
-    retains = bool(keep[basis.n_populations:].any())
-    kernel = _rtd_kernel(system, method, basis, counting, first, retains)
+    # Only the coherences the reduction keeps need their second-order blocks,
+    # and building them for the rest is what makes a four-mode device slow.
+    retained_positions = np.flatnonzero(keep)[
+        np.flatnonzero(keep) >= basis.n_populations
+    ]
+    kernel = _rtd_kernel(
+        system, method, basis, counting, first, retained_positions
+    )
     # The coupling term is Gamma^2. At order 1 it is beyond the truncation, so
     # eliminating a coherence there means dropping it, not Schur-complementing
     # it [explainer:eq:K2].
