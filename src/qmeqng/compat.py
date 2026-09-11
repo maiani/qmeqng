@@ -1,0 +1,281 @@
+"""Reading QmeQ's model vocabulary, one way only.
+
+This package does not implement QmeQ's API and does not intend to: the friction
+points catalogued in ``docs/api.md`` -- the packed ``phi0``, integer lead
+indices, an ``indexing`` argument whose value depends on the approach, results
+routed through an attribute map -- all live in that interface, and adopting it
+would re-import what the rewrite was for.
+
+Migration is a different matter. A model already written for QmeQ is a real
+thing a user has, so this module reads that vocabulary --
+``nsingle, hsingle, coulomb, nleads, tleads, mulst, tlst`` -- and returns a
+:class:`~qmeqng.system.System`. One direction, no QmeQ import, no shared state.
+``validation/negf/negf_solver.py`` does the same for the exact reference and for
+the same reason: a convention bug in a shared layer is exactly the class of bug
+a comparison through that layer cannot detect.
+
+## The one conversion that matters
+
+QmeQ's ``tleads`` entry ``t`` and this package's ``coupling`` entry ``g`` differ
+by normalisation only:
+
+    g = sqrt(2 pi) * t
+
+QmeQ's golden-rule rate is ``2 pi |t|^2 f`` and this package's is ``|g|^2 f``,
+so a QmeQ model written with ``t0 = sqrt(gam / 2 pi)`` has ``g = sqrt(gam)``.
+
+**No conjugation.** That is worth stating because it is easy to argue otherwise
+and the argument is wrong: the inherited exact-reference adapter in
+``validation/negf/`` did conjugate, and this package's first draft copied it.
+The mistake is invisible for real amplitudes *and* for any model where each lead
+couples to a single mode -- only a lead reaching two modes with complex
+amplitudes closes a loop whose phase can be got backwards. Pinned by
+``tests/test_qmeq_crosscheck.py``, where the conjugated form disagrees with
+QmeQ's own Pauli current by 6% on such a model and the plain one agrees to
+6e-16.
+
+## What is deliberately not converted
+
+* **``dband``**, ``itype``, ``bandwidth``, ``principal_part``. These kernels are
+  cutoff free, with the bandwidth logarithm dropped analytically because it is
+  proportional to the identity in each charge sector
+  [explainer:eq:identitycollapse]. There is nothing to set, and accepting the
+  argument in order to ignore it is how QmeQ ended up with options that do
+  nothing for some approaches.
+* **``indexing``**. There is one state order here, documented in
+  :mod:`qmeqng.system`.
+* **``kerntype``**. Methods are objects; see :mod:`qmeqng.methods`.
+
+Passing any of them raises rather than being ignored.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+
+from .fockspace import FockSpace
+from .system import Channel, System
+
+SQRT_TWO_PI = float(np.sqrt(2.0 * np.pi))
+
+# Arguments that exist in QmeQ and have no counterpart here, with the reason.
+# Accepting and ignoring them is the failure mode this dictionary prevents.
+UNSUPPORTED = {
+    "dband": "these kernels are cutoff free; there is no bandwidth to set",
+    "itype": "there is one principal-value convention, not four",
+    "bandwidth": "these kernels are cutoff free",
+    "principal_part": "there is one principal-value convention",
+    "indexing": "there is one state order; see qmeqng.system",
+    "kerntype": "methods are objects; pass one to solve()",
+    "symq": "the stationary solve is not a least-squares problem here",
+    "norm_row": "normalisation is imposed after the null vector, not as a row",
+    "mfreeq": "there is no matrix-free path",
+}
+
+
+class CompatError(ValueError):
+    """Raised for a QmeQ model this module will not silently reinterpret."""
+
+
+def _pairs(value: Any, name: str) -> dict[tuple[int, ...], complex]:
+    """Read QmeQ's dict / list-of-rows / dense-array forms into a dict."""
+    if value is None:
+        return {}
+    if isinstance(value, Mapping):
+        return {tuple(np.atleast_1d(key).tolist()): complex(entry)
+                for key, entry in value.items()}
+    array = np.asarray(value)
+    if array.ndim == 2 and array.shape[1] >= 3:
+        # list-of-rows form: [i, j, value] or [m, n, k, l, value]
+        return {
+            tuple(int(index) for index in row[:-1]): complex(row[-1])
+            for row in array
+        }
+    if array.ndim == 2:
+        # dense matrix form
+        return {
+            (row, column): complex(array[row, column])
+            for row in range(array.shape[0])
+            for column in range(array.shape[1])
+            if array[row, column] != 0.0
+        }
+    raise CompatError(f"cannot read {name} of shape {array.shape}")
+
+
+def _lead_values(value: Any, n_leads: int, name: str) -> np.ndarray:
+    if isinstance(value, Mapping):
+        out = np.zeros(n_leads, dtype=float)
+        for lead, entry in value.items():
+            out[int(lead)] = float(entry)
+        return out
+    array = np.asarray(value, dtype=float).ravel()
+    if array.size == 1:
+        return np.full(n_leads, float(array[0]))
+    if array.size != n_leads:
+        raise CompatError(
+            f"{name} has {array.size} entries for {n_leads} leads"
+        )
+    return array
+
+
+def hamiltonian_from_qmeq(
+    space: FockSpace,
+    hsingle: Any,
+    coulomb: Any = None,
+    *,
+    herm_hs: bool = True,
+    herm_c: bool = False,
+):
+    """Build ``H_dot`` from QmeQ's ``hsingle`` and ``coulomb``.
+
+    ``hsingle[(i, j)]`` is the single-particle matrix element
+    ``h_ij d^dag_i d_j``; with ``herm_hs`` the Hermitian partner of each
+    off-diagonal entry is added, which is QmeQ's default.
+
+    ``coulomb[(m, n, k, l)]`` is ``U d^dag_m d^dag_n d_k d_l`` -- note the
+    ordering. QmeQ's docstring says ``d_l d_k``, but its implementation carries
+    two explicit sign corrections (``-1 if k > l`` and ``+1 if n > m``) whose net
+    effect is the order written here: for the standard charging key
+    ``(0, 1, 1, 0)`` it yields ``+U n_0 n_1``, and QmeQ's own ``Ea`` puts the
+    doubly occupied state at ``+U``. Taken from the docstring instead, the sign
+    comes out negative -- an attractive interaction, silently.
+    ``tests/test_compat.py`` pins this against QmeQ's eigenvalues rather than
+    against either reading.
+
+    ``herm_c`` follows QmeQ's default of ``False``: Coulomb partners are *not*
+    auto-added, because the standard keys are already Hermitian and adding a
+    partner would double them.
+    """
+    single = _pairs(hsingle, "hsingle")
+    interaction = _pairs(coulomb, "coulomb")
+    modes = space.modes
+
+    hamiltonian = space.zero
+    for (first, second), value in single.items():
+        hamiltonian = hamiltonian + value * space.transfer(
+            modes[first], modes[second]
+        )
+        if herm_hs and first != second:
+            hamiltonian = hamiltonian + np.conj(value) * space.transfer(
+                modes[second], modes[first]
+            )
+
+    for key, value in interaction.items():
+        if len(key) != 4:
+            raise CompatError(
+                f"a Coulomb key is four indices (m, n, k, l); got {key}"
+            )
+        first, second, third, fourth = (modes[index] for index in key)
+        term = (
+            space.cdag(first) * space.cdag(second)
+            * space.c(third) * space.c(fourth)
+        )
+        hamiltonian = hamiltonian + value * term
+        if herm_c and key[:2] != (key[3], key[2]):
+            hamiltonian = hamiltonian + np.conj(value) * term.dag()
+    return hamiltonian
+
+
+def channels_from_qmeq(
+    space: FockSpace,
+    n_leads: int,
+    tleads: Any,
+    mulst: Any,
+    tlst: Any,
+    *,
+    names: Sequence[str] | None = None,
+) -> list[Channel]:
+    """One :class:`~qmeqng.system.Channel` per QmeQ lead index.
+
+    QmeQ's "leads" are already the independent reservoir species -- spin is
+    counted as a separate lead there too -- so the mapping is one to one, and
+    the only work is the amplitude conversion documented above.
+    """
+    amplitudes = _pairs(tleads, "tleads")
+    potentials = _lead_values(mulst, n_leads, "mulst")
+    temperatures = _lead_values(tlst, n_leads, "tlst")
+    labels = tuple(names) if names is not None else tuple(
+        f"lead{index}" for index in range(n_leads)
+    )
+    if len(labels) != n_leads:
+        raise CompatError(f"{len(labels)} names for {n_leads} leads")
+
+    coupling: list[dict[str, complex]] = [{} for _ in range(n_leads)]
+    for (lead, state), value in amplitudes.items():
+        if not 0 <= lead < n_leads:
+            raise CompatError(f"tleads names lead {lead} of {n_leads}")
+        coupling[lead][space.modes[state]] = SQRT_TWO_PI * value
+
+    return [
+        Channel(
+            name=labels[index],
+            mu=float(potentials[index]),
+            temperature=float(temperatures[index]),
+            coupling=coupling[index],
+        )
+        for index in range(n_leads)
+        if coupling[index]
+    ]
+
+
+def system_from_qmeq(
+    nsingle: int,
+    hsingle: Any = None,
+    coulomb: Any = None,
+    nleads: int = 0,
+    tleads: Any = None,
+    mulst: Any = None,
+    tlst: Any = None,
+    *,
+    modes: Sequence[str] | None = None,
+    lead_names: Sequence[str] | None = None,
+    herm_hs: bool = True,
+    herm_c: bool = False,
+    **unsupported: Any,
+) -> System:
+    """A :class:`~qmeqng.system.System` from QmeQ's constructor arguments.
+
+    The positional order matches ``qmeq.Builder`` so an existing call can be
+    copied across. Arguments QmeQ has and this package does not are refused by
+    name, with the reason, rather than accepted and ignored.
+
+    Examples
+    --------
+    >>> system = system_from_qmeq(
+    ...     nsingle=2,
+    ...     hsingle={(0, 0): 0.0, (1, 1): 0.0},
+    ...     coulomb={(0, 1, 1, 0): 20.0},
+    ...     nleads=4,
+    ...     tleads={(0, 0): 0.28, (1, 0): 0.28, (2, 1): 0.28, (3, 1): 0.28},
+    ...     mulst={0: 0.25, 1: -0.25, 2: 0.25, 3: -0.25},
+    ...     tlst={index: 1.0 for index in range(4)},
+    ... )
+    >>> system.n_states, system.n_channels
+    (4, 4)
+    """
+    if unsupported:
+        lines = [
+            f"  {name}: {UNSUPPORTED.get(name, 'no counterpart in qmeq-ng')}"
+            for name in sorted(unsupported)
+        ]
+        raise CompatError(
+            "these QmeQ arguments have no counterpart here and are refused "
+            "rather than ignored:\n" + "\n".join(lines)
+        )
+    if modes is None:
+        modes = tuple(f"m{index}" for index in range(nsingle))
+    if len(modes) != nsingle:
+        raise CompatError(f"{len(modes)} mode names for nsingle={nsingle}")
+
+    space = FockSpace(modes)
+    hamiltonian = hamiltonian_from_qmeq(
+        space, hsingle, coulomb, herm_hs=herm_hs, herm_c=herm_c
+    )
+    channels = channels_from_qmeq(
+        space, nleads, tleads, mulst, tlst, names=lead_names
+    )
+    if not channels:
+        raise CompatError("no lead couples to anything")
+    return System.from_hamiltonian(space, hamiltonian, channels)

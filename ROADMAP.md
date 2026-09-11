@@ -48,16 +48,26 @@ They also found a real bug: RTD2 returned `nan` for a spinful dot at zero field,
 because the degenerate spin pair cannot be eliminated. `coherences="auto"` is
 now the default and the bare resolvent raises instead of clamping.
 
-## WP4 — Wire the live QmeQ cross-check into the suite · **partial** · *next*
+## WP4 — Wire the live QmeQ cross-check into the suite · **done**
 
-Examples 01 and 02 already compare against a live QmeQ, so the agreement is
-established; what is missing is that it runs under `pytest -m qmeq` rather than
-only when a human runs an example. `validation/qmeq_crosscheck/` holds the
-inherited tooling for the kernel-level comparison and nothing runs it yet.
+`qmeqng/compat.py` reads QmeQ's model vocabulary -- `nsingle`, `hsingle`,
+`coulomb`, `nleads`, `tleads`, `mulst`, `tlst` -- and returns a `System`. One
+direction: the *input* side is where compatibility is cheap, the output side is
+where it would re-import the friction `docs/api.md` catalogues. Arguments with no
+counterpart (`dband`, `itype`, `indexing`, `kerntype`, ...) are refused by name
+with the reason, not accepted and ignored.
 
-Acceptance: a `-m qmeq` test comparing observables at several operating points,
-with the regimes where the approaches must and must not agree stated
-separately.
+`tests/test_qmeq_crosscheck.py` runs under `-m qmeq` and keeps three claims
+apart: identical approximations agree to ~1e-16 (`pyPauli`/`RTD1` on every model,
+`pyRedfield`/`Redfield` on real ones); nonsecular closures may differ by a
+bounded amount that shrinks with the coupling; and `py1vN` pairs with neither.
+
+It found two convention errors. The amplitude conversion is `g = sqrt(2 pi) t`
+with **no** conjugation -- the inherited NEGF adapter conjugated, which is
+invisible unless a lead reaches two modes with complex amplitudes, and its own
+round-trip helper inverted the same mistake so the gauge test could not see
+either. And `py1vN` is not `Redfield`; it only looked that way on a model with
+no coherences.
 
 ## WP5 — The missing `Gamma^2` term in the RTD2 noise · **open**
 

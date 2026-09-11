@@ -49,6 +49,24 @@ def test_derivatives_match_a_central_difference(name, derivative):
     assert np.allclose(got, expected, rtol=1e-7, atol=1e-9)
 
 
+@pytest.mark.xfail(
+    reason="scipy.special.polygamma takes the Hurwitz zeta offset, which has "
+           "no complex ufunc loop. An XPASS here means a scipy release fixed "
+           "it and specfunc.polygamma_complex can be deleted.",
+    strict=True,
+)
+def test_scipy_still_has_no_complex_polygamma():
+    """A notification, not a requirement.
+
+    Written as a strict xfail so that it fails loudly if it ever starts
+    working -- which is the only way a hand-rolled replacement for a library
+    function gets retired instead of maintained forever.
+    """
+    from scipy.special import polygamma
+
+    assert np.isfinite(polygamma(1, 0.5 + 0.3j))
+
+
 @pytest.mark.parametrize("order", [1, 2, 3])
 def test_complex_polygamma_matches_scipy_on_the_real_axis(order):
     """scipy has no complex polygamma, which is why this exists at all."""

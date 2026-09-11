@@ -249,13 +249,18 @@ def model_from_qmeq(nsingle, hsingle=None, coulomb=None, nleads=0,
     )
     if not np.allclose(hamiltonian, hamiltonian.conj().T, atol=1e-12, rtol=0.0):
         raise ValueError("hsingle must define a Hermitian Hamiltonian.")
-    # QmeQ indexes tleads as (lead, state) and stores the electron-adding
-    # matrix element.  Here g multiplies gamma^dagger d, so g=sqrt(2*pi)*t^*;
+    # QmeQ indexes tleads as (lead, state).  The conversion is normalisation
+    # only, g = sqrt(2*pi)*t, with NO conjugation: conjugating flips the phase
+    # of any loop a single lead closes across two dot modes, which changes the
+    # current at leading order.  This line used to read `.T.conj()`, which is
+    # invisible for real amplitudes and for any model where each lead touches
+    # one mode -- the only case the bridge test covered.  It is pinned now by
+    # test_negf_solver.py::test_qmeq_conversion_converges_to_the_golden_rule.
     # NEGF stores channels as columns.
     tleads_matrix = _qmeq_matrix(tleads, nleads, nsingle, "tleads")
     return NoninteractingModel(
         hamiltonian=hamiltonian,
-        couplings=np.sqrt(2.0 * np.pi) * tleads_matrix.T.conj(),
+        couplings=np.sqrt(2.0 * np.pi) * tleads_matrix.T,
         mu=_qmeq_lead_array(mulst, nleads, "mulst"),
         temperature=_qmeq_lead_array(tlst, nleads, "tlst"),
         lead_of_channel=np.arange(nleads),

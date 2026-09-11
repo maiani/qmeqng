@@ -99,8 +99,20 @@ def diff2_phi(x: np.ndarray | float) -> np.ndarray:
 def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
     """``psi^(order)(z)`` for complex ``z`` and ``order >= 1``, over arrays.
 
-    ``scipy.special`` exposes no higher complex derivatives of the digamma
-    function, so this is the standard construction: shift the argument up with
+    ``scipy.special.polygamma`` has never accepted a complex argument, and the
+    reason is structural rather than an oversight: it is evaluated as
+    ``(-1)^(n+1) gamma(n+1) zeta(n+1, x)``, so ``x`` lands in the *offset* slot
+    of the Hurwitz zeta, whose ufunc loops are ``['ff->f', 'Ff->F', 'dd->d',
+    'Dd->D']`` -- complex is available for the exponent and not for the offset.
+    ``scipy.special.psi`` itself is complex-capable, which is what makes the
+    asymmetry surprising and the failure look like a regression.
+
+    **Delete this on a scipy upgrade that fixes it.**
+    ``tests/test_specfunc.py::test_scipy_still_has_no_complex_polygamma`` is an
+    ``xfail`` that turns into an ``XPASS`` the day a release grows a complex
+    offset loop, which is the notification. Verified against scipy 1.18.0.
+
+    The construction below is the standard one: shift the argument up with
 
         psi^(n)(z) = psi^(n)(z + 1) - (-1)^n n! / z^(n+1)
 

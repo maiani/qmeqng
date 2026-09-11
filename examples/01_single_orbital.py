@@ -74,8 +74,13 @@ def compare_with_qmeq(system, counters) -> None:
     """QmeQ's Pauli approach is the same approximation as ``RTD1``.
 
     Both are the population-only golden-rule kernel, so they must agree to
-    machine precision -- not approximately. Its ``1vN`` keeps the coherences,
-    which is what ``Redfield`` is here.
+    machine precision -- not approximately. QmeQ's ``Redfield`` pairs with this
+    package's ``Redfield`` the same way.
+
+    Its ``1vN`` pairs with neither: the first-order von Neumann approach is a
+    third approximation. It happens to coincide with both on *this* model,
+    because a single orbital at zero field has no coherence for them to differ
+    over -- which is why it is printed here alongside and not asserted.
     """
     try:
         import qmeq
@@ -98,7 +103,9 @@ def compare_with_qmeq(system, counters) -> None:
         itype=1,
     )
     print(f"\n{'comparison':22s} {'qmeq-ng':>14s} {'QmeQ':>14s} {'rel':>10s}")
-    for theirs, mine in (("pyPauli", "RTD1"), ("py1vN", "Redfield")):
+    for theirs, mine in (
+        ("pyPauli", "RTD1"), ("pyRedfield", "Redfield"), ("py1vN", "Redfield"),
+    ):
         builder.kerntype = theirs
         builder.solve()
         # QmeQ's channel order is (L up, R up, L down, R down).
