@@ -95,10 +95,10 @@ class Channel:
     def __post_init__(self) -> None:
         if not self.name:
             raise SystemError("a channel needs a name")
-        if not (self.temperature > 0.0):
+        if not (self.temperature > 0.0) or not np.isfinite(self.temperature):
             raise SystemError(
-                f"channel {self.name!r} needs a positive temperature, "
-                f"got {self.temperature!r}"
+                f"channel {self.name!r} needs a positive and finite "
+                f"temperature, got {self.temperature!r}"
             )
         if not np.isfinite(self.mu):
             raise SystemError(f"channel {self.name!r} has a non-finite mu")
@@ -157,12 +157,32 @@ class System:
             actual = np.asarray(getattr(self, name)).shape
             if actual != shape:
                 raise SystemError(f"{name} must have shape {shape}, got {actual}")
+        if n_channels == 0:
+            raise SystemError(
+                "a system needs at least one channel; with none the generator "
+                "is zero and every state is stationary"
+            )
         if len(set(self.channel_names)) != n_channels:
             raise SystemError("channel names must be unique")
-        if np.any(self.temperature <= 0.0):
-            raise SystemError("every channel temperature must be positive")
+        # Positive *and* finite. `inf > 0` passes an ordinary positivity test,
+        # and an infinite temperature then produces a current of 1e-18 -- a
+        # number a caller would read as a physical result rather than as an
+        # input that was never checked.
+        if not np.all(np.isfinite(self.temperature)) or np.any(
+            self.temperature <= 0.0
+        ):
+            raise SystemError(
+                "every channel temperature must be positive and finite, got "
+                f"{np.asarray(self.temperature).tolist()}"
+            )
+        if not np.all(np.isfinite(self.mu)):
+            raise SystemError(
+                f"chemical potentials must be finite, got "
+                f"{np.asarray(self.mu).tolist()}"
+            )
         if not np.all(np.isfinite(self.energies)):
             raise SystemError("energies must be finite")
+        _check_state_order(self.energies, self.charges)
 
         # The charge-raising structure is what every diagram rule is written
         # against: a nonzero amplitude between states of equal charge, or of
@@ -312,6 +332,36 @@ class System:
             else np.asarray(operator, dtype=complex)
         )
         return self.eigenvectors.conj().T @ matrix @ self.eigenvectors
+
+
+def _check_state_order(energies: np.ndarray, charges: np.ndarray) -> None:
+    """The one state order in this package: by charge, then by energy.
+
+    ``from_hamiltonian`` produces it; the array constructor has to be told,
+    because a hand-built system is exactly where it can be violated. Enforcing
+    it here rather than only documenting it is the difference between a kernel
+    test that fails and a kernel test that quietly passes on a basis nothing
+    else in the package would ever produce.
+    """
+    charges = np.asarray(charges)
+    if charges.dtype.kind not in "iu" or charges.min(initial=0) < 0:
+        raise SystemError(
+            "charges must be non-negative integers -- they are a particle "
+            f"number -- got dtype {charges.dtype} with minimum "
+            f"{charges.min(initial=0)}"
+        )
+    if np.any(np.diff(charges) < 0):
+        raise SystemError(
+            f"states must be ordered by charge, got {charges.tolist()}"
+        )
+    energies = np.asarray(energies, dtype=float)
+    for charge in np.unique(charges):
+        within = energies[charges == charge]
+        if np.any(np.diff(within) < 0.0):
+            raise SystemError(
+                f"within charge sector {int(charge)} the energies must ascend, "
+                f"got {within.tolist()}"
+            )
 
 
 def _fix_phase(vector: np.ndarray) -> np.ndarray:

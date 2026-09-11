@@ -125,7 +125,7 @@ def test_non_hermitian_or_charge_breaking_hamiltonians_are_refused(space, channe
 
 
 def test_bad_channels_are_refused(space):
-    with pytest.raises(SystemError, match="positive temperature"):
+    with pytest.raises(SystemError, match="positive and finite"):
         Channel("L", mu=0.0, temperature=0.0, coupling={"a": 1.0})
     with pytest.raises(SystemError, match="couples to no mode"):
         Channel("L", mu=0.0, temperature=0.1, coupling={})
@@ -154,3 +154,61 @@ def test_a_degenerate_sector_warns_rather_than_failing(space, channels):
     degenerate = 0.25 * (space.n("a") + space.n("b"))
     with pytest.warns(DegenerateSubspaceWarning, match="basis"):
         System.from_hamiltonian(space, degenerate, channels)
+
+
+# -- inputs that used to be accepted ---------------------------------------
+#
+# Each of these was found by handing the public constructors malformed input
+# and reading what came back. The failure mode that matters is not an
+# exception, it is a confident number: an infinite temperature was accepted
+# and produced a current of 1e-18, which reads as "no current" rather than as
+# "this input was never checked".
+
+def test_an_infinite_temperature_is_refused_like_a_negative_one():
+    """``inf > 0`` passes an ordinary positivity test, and must not pass this."""
+    with pytest.raises(SystemError, match="positive and finite"):
+        Channel("L", mu=0.0, temperature=np.inf, coupling={"a": 0.1})
+    with pytest.raises(SystemError, match="positive and finite"):
+        System(
+            energies=np.array([0.0, 0.4]), charges=np.array([0, 1]),
+            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
+            temperature=np.array([np.inf]), channel_names=("c",),
+        )
+
+
+def test_a_system_with_no_channels_is_refused():
+    space = FockSpace(["a"])
+    with pytest.raises(SystemError, match="at least one channel"):
+        System.from_hamiltonian(space, 0.1 * space.n("a"), [])
+
+
+def test_the_documented_state_order_is_enforced_not_merely_documented():
+    """Every kernel assumes it; ``from_hamiltonian`` produces it; arrays must
+    be told, because a hand-built system is where it can be violated."""
+    with pytest.raises(SystemError, match="ordered by charge"):
+        System(
+            energies=np.array([0.0, 0.4]), charges=np.array([1, 0]),
+            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
+            temperature=np.array([0.05]), channel_names=("c",),
+        )
+    with pytest.raises(SystemError, match="energies must ascend"):
+        System(
+            energies=np.array([0.0, 0.9, 0.4]), charges=np.array([0, 1, 1]),
+            amplitudes=np.zeros((1, 3, 3)), mu=np.array([0.0]),
+            temperature=np.array([0.05]), channel_names=("c",),
+        )
+
+
+def test_charges_are_particle_numbers():
+    with pytest.raises(SystemError, match="non-negative integers"):
+        System(
+            energies=np.array([0.0, 0.4]), charges=np.array([-1, 0]),
+            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
+            temperature=np.array([0.05]), channel_names=("c",),
+        )
+    with pytest.raises(SystemError, match="non-negative integers"):
+        System(
+            energies=np.array([0.0, 0.4]), charges=np.array([0.0, 1.0]),
+            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
+            temperature=np.array([0.05]), channel_names=("c",),
+        )
