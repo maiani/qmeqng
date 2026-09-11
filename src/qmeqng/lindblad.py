@@ -91,8 +91,9 @@ from functools import lru_cache
 import numpy as np
 from scipy.integrate import quad
 
-from . import observables, specfunc
+from . import observables, reduce, specfunc
 from .kernel import Kernel, PairBasis
+from .result import Result
 from .system import System
 
 TWO_PI = 2.0 * math.pi
@@ -324,8 +325,8 @@ def gkls_kernel(
     )
 
 
-def solve_gkls(system, method, counters, counting, result_type):
-    """Stationary solve for a GKLS generator; used by :func:`qmeqng.solve.solve`.
+def solve_gkls(system, method, counters, counting):
+    """Stationary solve for a GKLS generator; used by :func:`qmeqng.solve`.
 
     Coherences are always retained: the whole point of a nonsecular GKLS
     generator is that it populates them, and the secular one produces a
@@ -353,7 +354,7 @@ def solve_gkls(system, method, counters, counting, result_type):
 
     density = basis.unpack(state, system.n_states)
     density = 0.5 * (density + density.conj().T)
-    return result_type(
+    return Result(
         method=method.name,
         system=system,
         density=density,
@@ -361,4 +362,10 @@ def solve_gkls(system, method, counters, counting, result_type):
         current_array=currents,
         noise_array=covariance,
         retained_coherences=basis.n_coherences,
+        escape_rates=reduce.escape_rates(
+            generator[basis.populations, basis.populations]
+        ),
+        # A GKLS generator retains every coherence, so nothing is eliminated and
+        # the bare-splitting condition does not apply.
+        eliminated_coherences=0,
     )

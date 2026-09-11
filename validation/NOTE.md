@@ -26,11 +26,16 @@ That makes it the anchor for three things the explainer note lists as open:
 Maps an operating point onto QmeQ's builder and compares assembled
 observables. Author-side: needs QmeQ installed, and is skipped otherwise.
 
-## `from-qmeq/` -- invariants and fixture patterns
+## `from-qmeq/` -- ported, and gone
 
-`test_structural_invariants.py` is QmeQ's own structural test set for the RTD
-noise kernel -- column sums, current conservation, counted versus ordinary
-current, equilibrium, covariance symmetry, aggregate versus lead-resolved. It
-is close to the invariant contract in `ARCHITECTURE.md` Sec. 5, already
-executable; port it rather than rewrite it. `reference_data.py` is the
-immutable-fixture loader pattern.
+It held QmeQ's own structural test set for the RTD noise kernel -- column sums,
+current conservation, counted versus ordinary current, equilibrium, covariance
+symmetry, aggregate versus lead-resolved -- kept as something to port rather
+than rewrite. That is done: they are `tests/test_invariants.py`, restated for
+this package's interface and run against *every* method rather than one, with
+positivity and a cross-correlation check added. Its fixture loader was
+superseded by `tests/reference_data.py`.
+
+Deleting it cost nothing and clarified something: those tests imported `qmeq`
+and asserted things about QmeQ, so they passed in this repository without
+exercising a single line of this package.

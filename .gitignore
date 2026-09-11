@@ -32,7 +32,11 @@ htmlcov/
 ### Benchmark data
 # The benchmark's *hidden* answer key and hidden packet stay in the benchmark
 # repository: they are what makes that task gradeable, and a copy here would
-# leak it. See benchmark-attic/NOTE.md.
+# leak it. Its generators and verifier-contract tests live there too, intact and
+# with their provenance headers; this repository briefly kept stripped copies in
+# a `benchmark-attic/` and they are deleted, because the only part of them worth
+# having was the set of physical validity screens, which is now
+# `src/qmeqng/diagnostics.py`.
 **/hidden_input.json
 **/hidden_reference.json
 # Its *published* reference values are a different matter and are vendored on
@@ -43,5 +47,3 @@ htmlcov/
 # solvable by lookup, which is a decision to take deliberately.
 **/reference.json
 !tests/data/**/reference.json
-
-benchmark-attic/

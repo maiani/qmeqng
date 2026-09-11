@@ -1,0 +1,90 @@
+"""What one solve produced: :class:`Result`.
+
+Its own module rather than a class inside ``methods`` because two solve paths
+build one -- the diagrammatic kernels and the GKLS closures -- and a shared type
+imported by both is clearer than passing the class in as an argument to dodge a
+circular import, which is what this used to do.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import diagnostics as diagnostics_module
+from .fockspace import Operator
+from .system import System
+
+
+@dataclass(frozen=True)
+class Result:
+    """Everything one solve produced, named and frozen.
+
+    ``current`` and ``noise`` are keyed by *counter* name. Counters default to
+    one per channel; pass your own to :func:`qmeqng.solve` to get charge, spin
+    or any other linear combination directly.
+
+    The last two fields are what :attr:`diagnostics` needs and a solve already
+    knows: ``escape_rates`` is the total first-order rate out of each state,
+    which is the broadening every domain condition is measured against, and
+    ``eliminated_coherences`` counts the coherences that were Schur-complemented
+    away by dividing by a bare splitting. It is zero for a first-order kernel,
+    which drops coherences rather than eliminating them, and for a GKLS
+    generator, which retains all of them.
+    """
+
+    method: str
+    system: System
+    density: np.ndarray
+    counters: tuple[str, ...]
+    current_array: np.ndarray
+    noise_array: np.ndarray | None
+    retained_coherences: int
+    escape_rates: np.ndarray
+    eliminated_coherences: int = 0
+
+    @property
+    def populations(self) -> np.ndarray:
+        """The real diagonal of the density matrix."""
+        return np.real(np.diag(self.density))
+
+    @property
+    def current(self) -> dict[str, float]:
+        return dict(zip(self.counters, self.current_array.tolist()))
+
+    @property
+    def noise(self) -> dict[tuple[str, str], float] | None:
+        if self.noise_array is None:
+            return None
+        return {
+            (first, second): float(self.noise_array[a, b])
+            for a, first in enumerate(self.counters)
+            for b, second in enumerate(self.counters)
+        }
+
+    @property
+    def diagnostics(self) -> diagnostics_module.Diagnostics:
+        """Screens for whether this point is inside the method's domain.
+
+        See :mod:`qmeqng.diagnostics`. ``result.diagnostics.check()`` raises on
+        anything that failed; ``print(result.diagnostics)`` lists it.
+        """
+        return diagnostics_module.diagnose(self)
+
+    def expectation(self, operator: Operator | np.ndarray) -> float:
+        """``Re tr(operator rho)``, accepting a Fock-basis operator.
+
+        This is where retained coherences earn their place: an operator that is
+        not diagonal in the energy eigenbasis reads them, and those are exactly
+        the observables that discriminate between methods
+        [explainer:eq:obs_rtd].
+        """
+        matrix = self.system.in_eigenbasis(operator)
+        return float(np.real(np.trace(matrix @ self.density)))
+
+    def __repr__(self) -> str:
+        return (
+            f"Result({self.method}, {self.system.n_states} states, "
+            f"{len(self.counters)} counters, "
+            f"{self.retained_coherences} coherences retained)"
+        )

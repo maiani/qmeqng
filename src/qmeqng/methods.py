@@ -26,8 +26,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import lindblad, observables, reduce as reduction_module
-from .fockspace import Operator
 from .kernel import Kernel, PairBasis
+from .result import Result
 from .rtd.first_order import first_order_kernel
 from .rtd.second_order import second_order_kernel
 from .system import System
@@ -174,61 +174,6 @@ def resolve_method(method: Method | str) -> Method:
         ) from None
 
 
-@dataclass(frozen=True)
-class Result:
-    """Everything one solve produced, named and frozen.
-
-    ``current`` and ``noise`` are keyed by *counter* name. Counters default to
-    one per channel; pass your own to :func:`solve` to get charge, spin or any
-    other linear combination directly.
-    """
-
-    method: str
-    system: System
-    density: np.ndarray
-    counters: tuple[str, ...]
-    current_array: np.ndarray
-    noise_array: np.ndarray | None
-    retained_coherences: int
-
-    @property
-    def populations(self) -> np.ndarray:
-        """The real diagonal of the density matrix."""
-        return np.real(np.diag(self.density))
-
-    @property
-    def current(self) -> dict[str, float]:
-        return dict(zip(self.counters, self.current_array.tolist()))
-
-    @property
-    def noise(self) -> dict[tuple[str, str], float] | None:
-        if self.noise_array is None:
-            return None
-        return {
-            (first, second): float(self.noise_array[a, b])
-            for a, first in enumerate(self.counters)
-            for b, second in enumerate(self.counters)
-        }
-
-    def expectation(self, operator: Operator | np.ndarray) -> float:
-        """``Re tr(operator rho)``, accepting a Fock-basis operator.
-
-        This is where retained coherences earn their place: an operator that is
-        not diagonal in the energy eigenbasis reads them, and those are exactly
-        the observables that discriminate between methods
-        [explainer:eq:obs_rtd].
-        """
-        matrix = self.system.in_eigenbasis(operator)
-        return float(np.real(np.trace(matrix @ self.density)))
-
-    def __repr__(self) -> str:
-        return (
-            f"Result({self.method}, {self.system.n_states} states, "
-            f"{len(self.counters)} counters, "
-            f"{self.retained_coherences} coherences retained)"
-        )
-
-
 def _default_counters(system: System) -> tuple[tuple[str, ...], np.ndarray]:
     """One counter per channel, named after it."""
     return system.channel_names, np.eye(system.n_channels)
@@ -248,10 +193,15 @@ def _counter_arrays(
 
 
 def _rtd_kernel(
-    system: System, method: RTD, basis: PairBasis, counting: bool
+    system: System, method: RTD, basis: PairBasis, counting: bool,
+    first: Kernel,
 ) -> Kernel:
-    """``Sigma`` plus ``L_0``, transfer resolved, at the requested order."""
-    kernel = first_order_kernel(system, basis)
+    """``Sigma`` plus ``L_0``, transfer resolved, at the requested order.
+
+    ``first`` is passed in rather than built here because the caller needs it
+    anyway, for the escape rates that set the retention threshold.
+    """
+    kernel = first
     if method.order >= 2:
         kernel = kernel + second_order_kernel(system, basis, counting=counting)
     # L_0 transfers nothing, so it belongs in the q = 0 block; putting it there
@@ -277,9 +227,8 @@ def _solve_rtd(
     counting: bool,
 ) -> Result:
     basis = PairBasis.from_charges(system.charges)
-    kernel = _rtd_kernel(system, method, basis, counting)
-
     first = first_order_kernel(system, basis)
+    kernel = _rtd_kernel(system, method, basis, counting, first)
     rates = reduction_module.escape_rates(
         first.total[basis.populations, basis.populations]
     )
@@ -331,6 +280,14 @@ def _solve_rtd(
         current_array=currents,
         noise_array=covariance,
         retained_coherences=partition.n_retained_coherences,
+        escape_rates=rates,
+        # A first-order kernel drops the coherences it does not retain rather
+        # than Schur-complementing them, so it never divides by a splitting and
+        # the gap condition does not apply to it.
+        eliminated_coherences=(
+            basis.n_coherences - partition.n_retained_coherences
+            if method.order >= 2 else 0
+        ),
     )
 
 
@@ -368,7 +325,5 @@ def solve(
             counting,
         )
     if isinstance(resolved, (Davies, ULE)):
-        return lindblad.solve_gkls(
-            system, resolved, counter_arrays, counting, Result
-        )
+        return lindblad.solve_gkls(system, resolved, counter_arrays, counting)
     raise MethodError(f"unhandled method {resolved!r}")
