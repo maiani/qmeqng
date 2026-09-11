@@ -122,14 +122,45 @@ complete kernel gives both cumulants the same order, so a mismatch is a
 diagnosis that the kernel is incomplete — and the kernel was. See
 `docs/derivations.md` §4.1 and §1.2.
 
-## WP6 — Unequal temperatures above first order · **open**
+## WP6 — Unequal temperatures above first order · **partial**
 
-Order 1 handles a thermal bias exactly and cheaply. Order 2 refuses it, because
-the closed forms rest on the Bose identity, which needs a shared exponential
-scale. The replacement is derived in the note (`sec:unequalT`) and verified
-there but not implemented. Acceptance: the `dT -> 0` limit reproduces the
-equal-temperature kernel, and a thermal-bias point matches the exact reference
-to the usual order.
+**Done: the mathematics.** `rtd/unequal_temperature.py` evaluates the
+two-temperature master integral [explainer:eq:master] in the wide-band limit,
+with no bandwidth parameter and no two-dimensional quadrature — `L` cutoff-free,
+`P` as a finite sum of `p + q` digamma pairs, `Q` as an absolutely convergent
+residue sum, plus the derivatives and the one removable singularity. Every piece
+is checked against the integral it replaces, as a *law* rather than a tolerance:
+the residual falls as `1/D`, because the closed form is the infinite-band limit
+and a quadrature has to stop somewhere.
+
+Temperatures are snapped onto one grid for the whole device, because a closed
+form of finitely many digammas exists only for rational ratios
+[explainer:eq:commensurate] and an `N`-terminal device has `N^2` line pairs that
+must all be commensurate *simultaneously*. The caller passes a tolerance; the
+result is exact for the snapped temperatures rather than approximate for the
+requested ones, and the snapped values are reported.
+
+**Not done: the wiring, and it is blocked on a gap in the note.**
+[explainer:sec:masterint] asserts that every second-order diagram is a
+specialisation of the master integral and never carries it out — there is no
+unequal-temperature analogue of [explainer:eq:diagramvalue]. Four things are
+needed and none are stated: which line is 1 and which is 2; whether each line
+carries `f` or `1 - f`; the infinitesimal imaginary parts as a function of the
+middle branch; and the overall constant, whose `1/T` has no obvious meaning when
+the two lines disagree about `T`. Measuring `M / D` at equal temperatures over
+random cut energies gives no constant, so the map is not a proportionality and
+cannot be recovered from an example.
+
+It is deliberately **not** guessed. Both silent errors this lineage has produced
+were of exactly that shape — a connecting rule asserted rather than written,
+supplied by guesswork, with the guess passing every structural check. Recorded
+upstream as an open item; the route is the one that fixed `Sigma_dn`: write the
+rule in components and check it against the equal-temperature forms in the
+`dT -> 0` limit, where both sides are known.
+
+Acceptance, unchanged: the `dT -> 0` limit reproduces the equal-temperature
+kernel, and a thermal-bias point matches the exact reference — which
+`validation/negf` can supply, since it is exact at unequal lead temperatures.
 
 ## WP7 — Performance, re-measured · **partial**
 
