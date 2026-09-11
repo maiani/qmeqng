@@ -19,11 +19,11 @@ Conventions, fixed here and pinned by ``test_noninteracting_negf_solver.py``:
   :math:`2\\pi` absorbed into :math:`g`, so the level-width matrix of channel
   :math:`c` is :math:`\\Gamma_c=u_cu_c^\\dagger` with
   :math:`(u_c)_j=g_{cj}^{\\ast}` -- the *conjugate* amplitude; see
-  :meth:`NoninteractingModel.amplitude_matrix`. This is QmeQ's own
-  normalisation of ``tleads`` up to
-  :math:`g=\\sqrt{2\\pi}\\,t^{\\ast}`.  The conjugation follows from QmeQ
-  storing the electron-adding matrix element as ``tleads`` whereas ``g``
-  multiplies :math:`\\gamma_c^\\dagger d_j` in the convention above.
+  :meth:`NoninteractingModel.amplitude_matrix`. The conversion from QmeQ's
+  ``tleads`` is :math:`g=\\sqrt{2\\pi}\\,t`, normalisation only and **no**
+  conjugation; ``model_from_qmeq`` says why, and
+  ``test_bridge_qmeq.py::test_qmeq_conversion_converges_to_the_golden_rule``
+  is what settles it.
 * Currents are **positive inward** (into the dot).
 * The zero-frequency noise is
   :math:`S=\\lim_{t\\to\\infty}\\mathrm d\\,\\mathrm{Var}X(t)/\\mathrm dt`, with
