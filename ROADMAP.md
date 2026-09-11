@@ -228,6 +228,91 @@ not claims.
 
 ---
 
+# The plan from here
+
+Ordered by what unblocks what. Each step names the check that ends it, because
+"done" for a kernel means an executable check passed.
+
+## 1. Finish WP6 — the specialisation rule · *blocks the stated objective*
+
+Everything else about unequal temperatures is built and verified. What is
+missing is one derivation: the map from a diagram to the master integral's cut
+constants, which [explainer:sec:masterint] asserts and never carries out.
+
+1. **Derive it in components.** For each topology and branch word, put the
+   diagram's double integral into the form of [explainer:eq:master] and read
+   off the four unknowns: which line is 1 and which is 2, whether each carries
+   `f` or `1 - f`, the imaginary parts as a function of the middle branch, and
+   the overall constant.
+2. **Check it where both sides are known.** At `dT = 0` the answer must
+   reproduce the equal-temperature closed forms for every family and every
+   argument. That is a closed comparison, which is what makes this derivation
+   safe to do and the reason not to guess it — the same route that settled
+   `Sigma_dn`.
+3. **Wire it in,** with the bandwidth term's coefficient asserted to cancel
+   between branch partners rather than assumed to.
+4. **Grade it.** `validation/negf` is exact at unequal lead temperatures, so a
+   thermal-bias point has a real oracle.
+
+*Ends when*: `dT -> 0` reproduces the equal-temperature kernel to 1e-14, and a
+thermal-bias current converges at relative order 2 against the exact reference.
+
+## 2. Regenerate the benchmark points
+
+Depends on nothing but step 1 if thermal-bias points are wanted; the degenerate
+points can go first.
+
+1. **Choose the point set.** Existing points, plus degenerate ones — and those
+   should be **non-interacting and weakly coupled**. Non-interacting because
+   the exact reference can then certify them at any degeneracy; weakly coupled
+   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
+   population-only kernel looks *better* than a correct one, and only at
+   `Gamma/T = 0.17` is it the six times worse it should be.
+2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
+   retained) solves in about two seconds, so the pipeline is not the problem.
+3. **Certify per point, and record which oracle did it.** Exact NEGF for
+   `U = 0` at any degeneracy; QmeQ for `U != 0` away from degeneracy. Any point
+   with no independent certification is marked as such in the manifest, the way
+   the present bundle marks `RTD2`'s `N_D`.
+4. **Write the spec change without writing the solution.** Delete the
+   non-degeneracy promise; do not replace it with a requirement phrased in the
+   answer's vocabulary — no coherences, no elimination, no secular
+   approximation. State it physically ("devices may have exactly degenerate
+   levels"), which is information a solver gets anyway by diagonalising, and
+   let the numeric grading carry the requirement. Remove the generator's
+   minimum-gap and coherence-ratio screens, which exist to exclude exactly
+   these points.
+
+*Ends when*: every shipped point is either certified by an independent
+implementation or explicitly marked as not, and the spec names no mechanism.
+
+## 3. Make the trust argument strong enough to stand alone
+
+The three oracles stay in the authoring pipeline regardless — they cost nothing
+when they are not generating, and they are the only thing that has ever caught
+a silent error here. What would let them be *relied on less*:
+
+1. **The fluctuation theorem.** The one exact constraint on the counting
+   statistics that no structural identity implies, and the only candidate
+   certificate for points nothing external can grade. Attempted and not
+   settled: the affinity convention for counting at one lead of a multi-channel
+   device, whether a *truncated* kernel obeys it exactly or only to its own
+   order, and a spectrum comparison that survives near-degenerate eigenvalues.
+2. **Keep the corner-coverage test green** as blocks are added
+   (`test_the_ungradeable_corner_runs_nothing_new`). It is what converts
+   "we believe the interacting degenerate corner" into "it runs nothing the
+   graded corners do not".
+
+## 4. Then the remaining scope
+
+* **WP7**, performance, re-measured now that the second-order assembly has
+  changed twice and the coherence blocks cost four times the families.
+* **WP8**, order 3 and energy/heat counting. The enumeration is already order
+  generic and the note has both sections; what is missing is the order-3
+  integrals and the energy moments of the same diagrams.
+* A **counting-statistics page** in `docs/`, the one documentation gap the
+  survey found and nothing has closed.
+
 ## Deliberately not doing
 
 Superconducting leads, strong coupling (RG/NRG/Kondo), time-dependent driving,
