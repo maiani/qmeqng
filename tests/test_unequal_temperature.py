@@ -220,20 +220,98 @@ def test_the_assembled_master_integral_converges_to_the_closed_form(t1, t2):
         assert 3.2 < coarse / fine < 5.0, residuals
 
 
-def test_the_denominator_bound_is_a_convergence_parameter():
-    """Snapping ``T1 / T2`` to a rational is an approximation, not a choice.
-
-    At a ratio that is already rational, raising the bound must change nothing
-    at all; the cost is ``p + q`` digamma pairs, so an unbounded limit is not
-    an option and the bound has to be shown not to matter.
-    """
+def test_the_tolerance_is_a_convergence_parameter():
+    """Tightening the tolerance must not move an already-rational ratio."""
     t1, t2 = 0.28, 0.20
     values = [
-        ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2, denominator_limit=limit)
-        for limit in (16, 64, 256)
+        ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2, tolerance=tolerance)
+        for tolerance in (1e-3, 1e-6, 1e-9)
     ]
     for value in values[1:]:
         assert abs(value - values[0]) < 1e-12 * abs(values[0])
+
+
+def test_an_irrational_ratio_converges_as_the_tolerance_tightens():
+    """The snap is an approximation of the *model*, and it has to converge.
+
+    A ratio no rational hits exactly is the case the tolerance exists for, so
+    the answer must settle as it is tightened -- otherwise the parameter is
+    decoration.
+    """
+    t1, t2 = 0.30, 0.20 * math.sqrt(2.0)
+    loose = ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2, tolerance=1e-3)
+    tight = ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2, tolerance=1e-5)
+    tighter = ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2, tolerance=1e-7)
+    assert abs(tighter - tight) < 0.3 * abs(tight - loose)
+
+
+def test_the_temperature_actually_solved_is_reported():
+    """The caller is told what was solved, not merely what was asked."""
+    p, q, effective = ut.commensurate(0.30, 0.15)
+    assert (p, q) == (2, 1)
+    assert effective == pytest.approx(0.15, rel=1e-15)
+
+    p, q, effective = ut.commensurate(0.30, 0.20 * math.sqrt(2.0))
+    assert 0.30 / effective == pytest.approx(p / q, rel=1e-15)
+    assert effective == pytest.approx(0.20 * math.sqrt(2.0), rel=1e-6)
+
+
+def test_a_ratio_too_costly_to_snap_raises_with_the_trade():
+    with pytest.raises(ut.CommensurateError, match="loosen the tolerance"):
+        ut.commensurate(1.0, math.pi, tolerance=1e-14, cost_limit=200)
+
+
+# -- many terminals ---------------------------------------------------------
+#
+# A device has one temperature per reservoir, and the second-order kernel pairs
+# them two at a time. Snapping each pair on its own would give one lead
+# different effective temperatures in different diagrams, so the snap has to be
+# a property of the device.
+
+def test_every_reservoir_lands_on_one_grid():
+    multiples, quantum = ut.commensurate_temperatures([0.28, 0.20, 0.35, 0.20])
+    assert multiples.tolist() == [28, 20, 35, 20]
+    assert quantum == pytest.approx(0.01, rel=1e-12)
+
+
+def test_equal_temperatures_cost_nothing():
+    multiples, quantum = ut.commensurate_temperatures([0.3, 0.3, 0.3, 0.3])
+    assert multiples.tolist() == [1, 1, 1, 1]
+    assert quantum == pytest.approx(0.3, rel=1e-15)
+
+
+def test_the_grid_is_the_coarsest_that_meets_the_tolerance():
+    """The cost of a line pair is ``n_i + n_j``, so a needlessly fine grid is
+    a needlessly slow kernel."""
+    coarse, _ = ut.commensurate_temperatures([0.3, 0.2001], tolerance=1e-2)
+    fine, _ = ut.commensurate_temperatures([0.3, 0.2001], tolerance=1e-9)
+    assert coarse.max() < fine.max()
+
+
+def test_the_device_snap_makes_every_pair_ratio_rational():
+    """Which is the point: with N reservoirs there are N^2 ordered pairs and
+    all of them have to be commensurate at once, in one consistent model."""
+    requested = [0.31, 0.19, 0.27]
+    multiples, quantum = ut.commensurate_temperatures(requested, tolerance=1e-6)
+    effective = multiples * quantum
+    for first in effective:
+        for second in effective:
+            p, q, snapped = ut.commensurate(float(first), float(second))
+            # Already exactly commensurate, so the pairwise snap moves nothing.
+            assert snapped == pytest.approx(float(second), rel=1e-12)
+
+
+def test_a_device_that_cannot_be_gridded_raises_with_the_trade():
+    with pytest.raises(ut.CommensurateError, match="loosen the tolerance"):
+        ut.commensurate_temperatures(
+            [1.0, math.pi], tolerance=1e-15, cost_limit=50
+        )
+
+
+def test_bad_temperatures_are_refused():
+    for bad in ([], [0.3, 0.0], [0.3, -0.1], [0.3, math.nan]):
+        with pytest.raises(ValueError):
+            ut.commensurate_temperatures(bad)
 
 
 def test_the_residue_count_is_a_convergence_parameter():
@@ -261,6 +339,6 @@ def test_coincident_cut_constants_take_the_removable_branch():
 
 def test_equal_temperatures_are_the_shortest_member_of_the_family():
     """``T1 = T2`` is ``p = q = 1``, not a separate branch."""
-    assert ut.commensurate(0.3, 0.3) == (1, 1)
-    assert ut.commensurate(0.3, 0.15) == (2, 1)
-    assert ut.commensurate(0.28, 0.20) == (7, 5)
+    assert ut.commensurate(0.3, 0.3)[:2] == (1, 1)
+    assert ut.commensurate(0.3, 0.15)[:2] == (2, 1)
+    assert ut.commensurate(0.28, 0.20)[:2] == (7, 5)

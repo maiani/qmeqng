@@ -50,12 +50,26 @@ built from finitely many digammas exists exactly then
 [explainer:eq:commensurate]. For an irrational ratio the residue sum becomes a
 Lerch-type series instead.
 
-So the ratio is snapped to ``p / q`` with a bounded denominator, and **the
-denominator bound is a convergence parameter, not a convention**: raising it
-must not move an observable, and ``tests/test_unequal_temperature.py`` asserts
-that it does not. The cost is ``p + q`` digamma pairs, so a ratio of ``7/5``
-costs twelve and an unlucky irrational costs as many as the bound allows.
-``T1 = T2`` is ``p = q = 1``, the shortest member of the family -- which is the
+Something therefore has to give, and **what gives is the temperature, not the
+answer**. :func:`commensurate_temperatures` moves each reservoir to the nearest
+value on a common grid, within a relative tolerance the caller sets; everything
+downstream is then *exact* for the moved temperatures rather than approximate
+for the requested ones. That distinction is worth insisting on: an approximate
+answer for the model you asked for has an error you cannot bound without doing
+the calculation again, while an exact answer for a model a relative ``1e-6``
+away has an error you can reason about, because the kernel is a smooth function
+of temperature. The caller is told what was actually solved.
+
+**The snap is a property of the device, not of a diagram.** A four-terminal
+device has up to sixteen ordered line pairs, and snapping each pair on its own
+would give one lead different effective temperatures in different diagrams --
+which is not a perturbed model, it is no model at all. So the whole set is put
+on one grid ``T_i = n_i tau`` once, and every pair ratio ``n_i / n_j`` is then
+rational by construction. The cost of a pair is ``n_i / g + n_j / g`` ladder
+sites with ``g`` their common factor, which is why keeping the multiples small
+matters and why the grid is chosen to be the coarsest that meets the tolerance.
+
+``T_1 = ... = T_N`` is ``n_i = 1``, the shortest member of the family -- the
 precise sense in which the equal-temperature closed forms are special rather
 than general.
 
@@ -79,10 +93,17 @@ from ..specfunc import polygamma_complex
 
 TWO_PI = 2.0 * math.pi
 
-# Largest denominator allowed when snapping ``T1 / T2`` to a rational. Sixty-four
-# resolves every ratio a user is likely to type and bounds the cost at a few
-# hundred digamma pairs in the worst case.
-DENOMINATOR_LIMIT = 64
+# Default accuracy of the rational snap, as a relative error on the temperature
+# ratio. The cost is ``p + q`` digamma pairs and continued-fraction convergents
+# give an error of order ``1 / q^2``, so tightening this by a hundred costs ten
+# times the work. 1e-6 resolves any ratio a user types exactly, at no cost at
+# all, and buys six digits on one they did not.
+RATIO_TOLERANCE = 1.0e-6
+
+# Refuse beyond this many ladder sites rather than quietly taking minutes. The
+# message names the cost and the tolerance, because the choice between them is
+# the caller's.
+COST_LIMIT = 4000
 
 # Terms summed explicitly in ``Q`` before the Euler--Maclaurin tail takes over.
 # The terms fall as ``ln n / n^2``, so this is generous; it is a convergence
@@ -94,6 +115,10 @@ RESIDUE_TERMS = 600
 # coincidences of the equal-temperature forms have no counterpart, because the
 # products of Fermi and principal-value functions that produced them are absent.
 COINCIDENCE_FLOOR = 1.0e-8
+
+
+class CommensurateError(ValueError):
+    """Raised when a temperature ratio cannot be snapped within the cost."""
 
 
 def fermi(w: complex, mu: float, temperature: float) -> complex:
@@ -141,18 +166,123 @@ def single_line_derivative(w: complex, mu: float, temperature: float) -> complex
     )
 
 
-def commensurate(
-    first: float, second: float, *, denominator_limit: int = DENOMINATOR_LIMIT
-) -> tuple[int, int]:
-    """``(p, q)`` coprime with ``T1 / T2 ~ p / q`` [explainer:eq:commensurate].
+def commensurate_temperatures(
+    temperatures, *,
+    tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+) -> tuple[np.ndarray, float]:
+    """Put every reservoir on one grid: ``(multiples, quantum)`` with
+    ``T_i ~ n_i * tau``.
 
-    Returns the numerator and denominator of the snapped ratio, so that the
-    common period is ``P_0 = 2 pi i q T1 = 2 pi i p T2``.
+    This is the device-level snap, and it is the one that has to happen. With
+    ``N`` reservoirs there are up to ``N^2`` ordered line pairs; snapping each
+    pair on its own would give a single lead one effective temperature in one
+    diagram and a different one in the next, which is not a perturbed model but
+    an inconsistent one. Snapping the set once makes every ratio
+    ``n_i / n_j`` rational simultaneously.
+
+    The grid is the coarsest that meets ``tolerance``, because the cost of a
+    line pair is ``n_i + n_j`` ladder sites after cancelling their common
+    factor. Equal temperatures give every ``n_i = 1`` and cost nothing.
+
+    Parameters
+    ----------
+    temperatures
+        One per channel, all positive.
+    tolerance
+        Relative, per reservoir: ``|n_i tau - T_i| <= tolerance * T_i``.
+    cost_limit
+        Largest multiple allowed. Exceeding it raises rather than quietly
+        taking minutes, and the message names the trade.
+
+    Returns
+    -------
+    multiples, quantum
+        Integers and the grid spacing; the temperatures actually solved are
+        ``multiples * quantum``.
+    """
+    values = np.asarray(temperatures, dtype=float)
+    if values.size == 0:
+        raise ValueError("no temperatures")
+    if np.any(values <= 0.0) or not np.all(np.isfinite(values)):
+        raise ValueError(f"temperatures must be positive and finite: {values}")
+    if tolerance <= 0.0:
+        raise ValueError("the tolerance must be positive")
+
+    base = float(values.min())
+    steps = 1
+    while True:
+        quantum = base / steps
+        multiples = np.maximum(1, np.rint(values / quantum)).astype(int)
+        effective = multiples * quantum
+        if np.max(np.abs(effective - values) / values) <= tolerance:
+            divisor = int(np.gcd.reduce(multiples))
+            return multiples // divisor, quantum * divisor
+        steps += 1
+        if steps > cost_limit:
+            worst = float(np.max(np.abs(effective - values) / values))
+            raise CommensurateError(
+                f"temperatures {values.tolist()} need a grid finer than "
+                f"1/{cost_limit} of the smallest to reach a relative tolerance "
+                f"of {tolerance:.1e} (best so far {worst:.1e}). Either loosen "
+                "the tolerance or raise cost_limit and accept the cost: a line "
+                "pair costs n_i + n_j ladder sites."
+            )
+
+
+def commensurate(
+    first: float, second: float, *,
+    tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+) -> tuple[int, int, float]:
+    """``(p, q, T2')`` with ``T1 / T2' = p / q`` exactly and ``T2' ~ T2``.
+
+    A closed form of finitely many digammas exists only for a rational ratio
+    [explainer:eq:commensurate], so something has to give. What gives here is
+    the *second temperature*, not the answer: ``T2`` is moved to the nearest
+    value ``T2' = q T1 / p`` that makes the ratio rational within ``tolerance``,
+    and everything downstream is then **exact for ``T2'``** rather than
+    approximate for ``T2``.
+
+    That is worth insisting on. An approximate answer for the model you asked
+    for has an error you cannot bound without doing the calculation again; an
+    exact answer for a model a relative ``1e-6`` away has an error you can
+    reason about from the physics, because ``M`` is a smooth function of the
+    temperature. Callers are told ``T2'`` so they can see what was solved.
+
+    ``tolerance`` is a relative error on the ratio. The cost is ``p + q`` ladder
+    sites and continued-fraction convergents -- which is what
+    ``Fraction.limit_denominator`` returns, and they are optimal -- give an
+    error of order ``1 / q^2``, so the cost grows as the inverse square root of
+    the tolerance. A ratio the user typed as a simple fraction snaps exactly and
+    costs nothing.
     """
     if first <= 0.0 or second <= 0.0:
         raise ValueError("temperatures must be positive")
-    ratio = Fraction(first / second).limit_denominator(denominator_limit)
-    return ratio.numerator, ratio.denominator
+    if tolerance <= 0.0:
+        raise ValueError("the ratio tolerance must be positive")
+    ratio = first / second
+    limit = 1
+    while True:
+        candidate = Fraction(ratio).limit_denominator(limit)
+        p, q = candidate.numerator, candidate.denominator
+        if abs(float(candidate) - ratio) <= tolerance * ratio:
+            if p + q > cost_limit:
+                raise CommensurateError(
+                    f"T1/T2 = {ratio!r} needs {p}/{q}, i.e. {p + q} ladder "
+                    f"sites, to reach a relative tolerance of {tolerance:.1e}; "
+                    f"the limit is {cost_limit}. Either loosen the tolerance "
+                    "or raise cost_limit and accept the cost -- the work grows "
+                    "as one over the square root of the tolerance."
+                )
+            return p, q, first * q / p
+        if p + q > cost_limit:
+            raise CommensurateError(
+                f"T1/T2 = {ratio!r} reached {p}/{q}, i.e. {p + q} ladder "
+                f"sites, without meeting a relative tolerance of "
+                f"{tolerance:.1e}; the limit is {cost_limit}. Either loosen "
+                "the tolerance or raise cost_limit and accept the cost -- the "
+                "work grows as one over the square root of the tolerance."
+            )
+        limit *= 2
 
 
 def _ladder_weight(w: complex, a1: complex, a3: complex, period: complex):
@@ -169,15 +299,16 @@ def _ladder_weight(w: complex, a1: complex, a3: complex, period: complex):
 def two_fermi(
     a1: complex, a2: complex, a3: complex,
     mu1: float, t1: float, mu2: float, t2: float,
-    *, denominator_limit: int = DENOMINATOR_LIMIT,
+    *, tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
 ) -> complex:
     """``P`` of [explainer:eq:Pclosed]: the piece the two periods obstruct.
 
     Closing upward, the poles form two ladders that repeat with the common
     period, so the residues differ between periods only through the rational
-    factor and the sum over periods is a digamma difference.
+    factor and the sum over periods is a digamma difference. Evaluated at the
+    snapped ``T2`` of :func:`commensurate`, so the common period is exact.
     """
-    p, q = commensurate(t1, t2, denominator_limit=denominator_limit)
+    p, q, t2 = commensurate(t1, t2, tolerance=tolerance, cost_limit=cost_limit)
     period = 2j * math.pi * q * t1
     total = 0.0 + 0.0j
     for k in range(q):
@@ -257,7 +388,8 @@ def resolvent_pair(
 def master(
     a1: complex, a2: complex, a3: complex,
     mu1: float, t1: float, mu2: float, t2: float,
-    *, denominator_limit: int = DENOMINATOR_LIMIT, terms: int = RESIDUE_TERMS,
+    *, tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+    terms: int = RESIDUE_TERMS,
 ) -> tuple[complex, complex]:
     """``(cutoff-free part of M, L)`` [explainer:eq:MQPL].
 
@@ -266,12 +398,16 @@ def master(
     between branch partners, and an assembly that adds these up should be able
     to assert that the ``L`` values cancel rather than trusting that they do.
     """
+    # Every piece is evaluated at the snapped temperature, so the result is the
+    # exact master integral for (T1, T2') rather than an approximation for
+    # (T1, T2). Mixing the two would be the worst of both.
+    _, _, t2 = commensurate(t1, t2, tolerance=tolerance, cost_limit=cost_limit)
     left = resolvent_pair(a1, a3, mu1, t1)
     value = (
         residue_sum(a1, a2, a3, mu1, t1, mu2, t2, terms=terms)
         + 2j * math.pi * two_fermi(
             a1, a2, a3, mu1, t1, mu2, t2,
-            denominator_limit=denominator_limit,
+            tolerance=tolerance, cost_limit=cost_limit,
         )
         - 1j * math.pi / 2 * left
     )
