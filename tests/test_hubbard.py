@@ -159,12 +159,14 @@ def test_the_dark_mode_is_orthogonal_to_the_coupling_it_names():
     assert eigenvalues.min() > -1e-12
     assert eigenvalues.max() == pytest.approx(2.0, abs=1e-12)
     # The dark mode annihilates whatever the lead's own combination creates:
-    # one electron in the bright mode has zero dark occupation.
+    # one electron in the bright mode has zero dark occupation. The lead
+    # couples through ``sum_i g_i d^dag_i`` [qmeqng.system], so the bright
+    # creation operator carries ``g`` unconjugated.
     empty = np.zeros(space.dim, dtype=complex)
     empty[0] = 1.0
     norm = np.sqrt(sum(abs(value) ** 2 for value in coupling.values()))
     bright = sum(
-        np.conj(coupling[site]) * space.cdag(f"{site}.up").matrix
+        coupling[site] * space.cdag(f"{site}.up").matrix
         for site in ("1", "2")
     ) / norm
     occupied = bright @ empty

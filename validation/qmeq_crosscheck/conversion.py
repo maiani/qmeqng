@@ -43,15 +43,19 @@ def builder_parameters(
         for second in (dqd_model.I2U, dqd_model.I2D):
             coulomb[(first, second, second, first)] = device.U12
 
+    # ``g`` is the coefficient of ``d^dag`` here and QmeQ's ``tleads`` entry is
+    # the coefficient of ``d^dag`` there, so this is a relabelling, not a
+    # conjugation. ``hsingle`` above still transposes, because QmeQ's
+    # ``construct_ham_hopping`` reads its key in the opposite order.
     tleads = {
-        (0, dqd_model.I1U): np.conj(g_left[0]),
-        (0, dqd_model.I2U): np.conj(g_left[1]),
-        (1, dqd_model.I1U): np.conj(g_right[0]),
-        (1, dqd_model.I2U): np.conj(g_right[1]),
-        (2, dqd_model.I1D): np.conj(g_left[0]),
-        (2, dqd_model.I2D): np.conj(g_left[1]),
-        (3, dqd_model.I1D): np.conj(g_right[0]),
-        (3, dqd_model.I2D): np.conj(g_right[1]),
+        (0, dqd_model.I1U): g_left[0],
+        (0, dqd_model.I2U): g_left[1],
+        (1, dqd_model.I1U): g_right[0],
+        (1, dqd_model.I2U): g_right[1],
+        (2, dqd_model.I1D): g_left[0],
+        (2, dqd_model.I2D): g_left[1],
+        (3, dqd_model.I1D): g_right[0],
+        (3, dqd_model.I2D): g_right[1],
     }
     temperatures = point.temperatures
     return {

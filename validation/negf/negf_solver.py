@@ -15,10 +15,11 @@ Conventions, fixed here and pinned by ``test_noninteracting_negf_solver.py``:
 
 * :math:`e=\\hbar=k_B=1`.
 * The tunnelling Hamiltonian is
-  :math:`H_T=\\sum_{c j}(g_{cj}\\,\\gamma_c^\\dagger d_j + \\mathrm{h.c.})` with
-  :math:`2\\pi` absorbed into :math:`g`, so the level-width matrix of channel
-  :math:`c` is :math:`\\Gamma_c=u_cu_c^\\dagger` with
-  :math:`(u_c)_j=g_{cj}^{\\ast}` -- the *conjugate* amplitude; see
+  :math:`H_T=\\sum_{c j}(g_{cj}\\,d_j^\\dagger\\gamma_c + \\mathrm{h.c.})` with
+  :math:`2\\pi` absorbed into :math:`g`, so :math:`g` is the coefficient of
+  :math:`d^\\dagger` and the level-width matrix of channel :math:`c` is
+  :math:`\\Gamma_c=u_cu_c^\\dagger` with :math:`(u_c)_j=g_{cj}` -- the amplitude
+  itself, unconjugated; see
   :meth:`NoninteractingModel.amplitude_matrix`. The conversion from QmeQ's
   ``tleads`` is :math:`g=\\sqrt{2\\pi}\\,t`, normalisation only and **no**
   conjugation; ``model_from_qmeq`` says why, and
@@ -108,22 +109,26 @@ class NoninteractingModel:
         return int(np.max(self.lead_of_channel)) + 1
 
     def amplitude_matrix(self):
-        """``A`` with ``Gamma_c = outer(A[:, c], conj(A[:, c]))``, i.e. ``conj(g)``.
+        """``A`` with ``Gamma_c = outer(A[:, c], conj(A[:, c]))``, i.e. ``g``.
 
         Contracting the reservoir in
-        ``H_T = sum_{cj} (g_{cj} gamma_c^dagger d_j + h.c.)`` gives a self-energy
-        proportional to ``conj(g_{cj}) g_{ck}``, so the vector that enters the
-        level-width matrix is the **conjugate** of the tunnelling amplitude.
+        ``H_T = sum_{cj} (g_{cj} d_j^dagger gamma_c + h.c.)`` gives a self-energy
+        proportional to ``g_{cj} conj(g_{ck})``, so the vector that enters the
+        level-width matrix is the tunnelling amplitude itself: ``g`` is already
+        the coefficient of ``d^dagger``.
 
-        This is not cosmetic. With ``A = g`` instead, the combination that
-        survives in an observable is ``a_{alpha 1} - a_{12} - a_{alpha 2}``,
-        which is *not* invariant under rephasing the dot states, so the answer
-        depends on an unphysical phase choice. With ``A = conj(g)`` it is
-        ``-(a_{alpha 1} + a_{12} - a_{alpha 2})``, minus the oriented plaquette
-        flux, which is invariant. ``test_gauge_invariance_of_observables`` pins
-        this.
+        This is not cosmetic, but neither choice is *non*-covariant -- both
+        rephase consistently under a gauge transformation of the dot states.
+        They differ by conjugating every amplitude, which is the **time
+        reversed** model: same spectrum, same ``|g|^2``, same golden-rule rates,
+        opposite plaquette flux. So a gauge-invariance check cannot separate
+        them, and neither can any observable that is even in the flux -- the
+        two-terminal non-interacting current included, at first order.
+        ``test_gauge_invariance_of_observables`` pins covariance;
+        ``tests/test_negf_orders.py`` pins the orientation, by requiring the
+        approximate kernels to converge to this solver on a fluxed model.
         """
-        return np.conj(np.asarray(self.couplings, dtype=complex))
+        return np.asarray(self.couplings, dtype=complex)
 
     def width_matrix(self):
         """Total level-width matrix ``sum_c Gamma_c = A A^dagger``."""
@@ -244,9 +249,14 @@ def model_from_qmeq(nsingle, hsingle=None, coulomb=None, nleads=0,
             interaction_values = (entry[-1] for entry in coulomb)
         if any(value != 0 for value in interaction_values):
             raise ValueError("NEGF is exact only for coulomb=0.")
-    hamiltonian = _qmeq_matrix(
+    # QmeQ's construct_ham_hopping removes an electron at the first index of
+    # hsingle and adds one at the second, so the entry is the coefficient of
+    # d^dag_j d_i -- the transpose of what its docstring suggests.
+    # _qmeq_matrix fills the naive orientation; for a Hermitian matrix the
+    # transpose is the conjugate.
+    hamiltonian = np.conj(_qmeq_matrix(
         hsingle, nsingle, nsingle, "hsingle", hermitian=herm_hs
-    )
+    ))
     if not np.allclose(hamiltonian, hamiltonian.conj().T, atol=1e-12, rtol=0.0):
         raise ValueError("hsingle must define a Hermitian Hamiltonian.")
     # QmeQ indexes tleads as (lead, state).  The conversion is normalisation

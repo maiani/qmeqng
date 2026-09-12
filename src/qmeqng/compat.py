@@ -24,15 +24,26 @@ by normalisation only:
 QmeQ's golden-rule rate is ``2 pi |t|^2 f`` and this package's is ``|g|^2 f``,
 so a QmeQ model written with ``t0 = sqrt(gam / 2 pi)`` has ``g = sqrt(gam)``.
 
-**No conjugation.** That is worth stating because it is easy to argue otherwise
-and the argument is wrong: the inherited exact-reference adapter in
-``validation/negf/`` did conjugate, and this package's first draft copied it.
-The mistake is invisible for real amplitudes *and* for any model where each lead
-couples to a single mode -- only a lead reaching two modes with complex
-amplitudes closes a loop whose phase can be got backwards. Pinned by
-``tests/test_qmeq_crosscheck.py``, where the conjugated form disagrees with
-QmeQ's own Pauli current by 6% on such a model and the plain one agrees to
-6e-16.
+**No conjugation.** Both packages put the amplitude on the operator that
+*creates* a dot electron: QmeQ's ``construct_Tba`` adds ``t`` to the matrix
+element that adds an electron, and this package's ``g`` is the coefficient of
+``d^dag`` [qmeqng.system]. The conventions agree, so the conversion is the
+normalisation alone.
+
+There is still a transpose, and it is in ``hsingle`` rather than here; see
+:func:`hamiltonian_from_qmeq`.
+
+Getting either wrong is unusually hard to notice. Conjugating every amplitude
+maps a model to its **time reverse**: same spectrum, same ``|M|^2``, and
+therefore the same golden-rule rates, so every Pauli and first-order current
+still agrees to machine precision. It shows up only in an observable that feels
+a loop phase no gauge can remove -- which needs a closed loop of complex
+amplitudes (two modes with complex ``hsingle``, or two leads each reaching both
+modes) *and* a method that keeps coherences. A model with real amplitudes, or
+with each lead on a single mode, cannot see it at all, which is why a fluxed
+comparison against QmeQ's Pauli current once looked clean while both conversions
+were wrong. ``tests/test_qmeq_crosscheck.py`` pins them against QmeQ's
+nonsecular Lindblad on a fluxed model, since no rate-level check can.
 
 ## What is deliberately not converted
 
@@ -154,12 +165,18 @@ def hamiltonian_from_qmeq(
 
     hamiltonian = space.zero
     for (first, second), value in single.items():
+        # QmeQ's ``construct_ham_hopping`` reads ``hsingle[(j2, j3)]`` and
+        # *removes* an electron from ``j2`` to *add* one at ``j3``, so the
+        # entry multiplies ``d^dag_second d_first`` -- the transpose of the
+        # ``h_ij d^dag_i d_j`` its own docstring suggests. For a Hermitian
+        # single-particle matrix the two readings are conjugates, so only a
+        # model with a closed loop of complex amplitudes can tell them apart.
         hamiltonian = hamiltonian + value * space.transfer(
-            modes[first], modes[second]
+            modes[second], modes[first]
         )
         if herm_hs and first != second:
             hamiltonian = hamiltonian + np.conj(value) * space.transfer(
-                modes[second], modes[first]
+                modes[first], modes[second]
             )
 
     for key, value in interaction.items():

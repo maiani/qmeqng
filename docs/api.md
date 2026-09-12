@@ -146,7 +146,7 @@ allocating 2.6 GB.
 species. `coupling` maps mode name to complex amplitude `g_p`; the many-body
 tunnelling amplitude is then
 
-    M^c_{ba} = sum_p conj(g_{c,p}) <b| d†_p |a>,     N_b = N_a + 1
+    M^c_{ba} = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
 
 Temperatures are per channel, so a thermal bias costs nothing at first order.
 Nothing in the core knows the word "spin": `Lead` supplies that.

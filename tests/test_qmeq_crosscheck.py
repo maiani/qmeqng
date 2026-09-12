@@ -88,9 +88,16 @@ def qmeq_current(model, kerntype: str) -> np.ndarray:
     ``itype=1`` is QmeQ's infinite-band digamma convention, which is the one
     these kernels use; comparing against a finite ``dband`` would compare two
     different physical models.
+
+    ``principal_part`` is stated rather than left to QmeQ's default. It happens
+    to agree with ``itype=1`` today, but a default that moves on QmeQ's side
+    would otherwise silently change what this comparison means -- which is how
+    a pinned comparison drifts without any test going red.
     """
+    approach = kerntype[2:] if kerntype.startswith("py") else kerntype
     builder = qmeq.Builder(
-        **model, dband=1.0e6, kerntype=kerntype, itype=1
+        **model, dband=1.0e6, kerntype=kerntype, itype=1,
+        principal_part="omit" if approach == "Pauli" else "digamma",
     )
     builder.solve()
     return np.asarray(builder.current, dtype=float)
@@ -282,18 +289,25 @@ def test_unsupported_qmeq_arguments_are_refused_with_a_reason():
 # with different index conventions, different integral representations and no
 # shared line of code, produce the same number.
 
-def _two_level(scale: float, *, phases: bool) -> dict:
+def _two_level(scale: float, *, phases: bool, conjugate: bool = False) -> dict:
     """A non-interacting two-level model at tunnel amplitude ``sqrt(scale)``.
 
     Non-interacting so the exact reference applies; two levels so coherences
     exist; and ``phases`` switches on a flux, which is the only case where the
     imaginary part of a four-vertex diagram contributes at all.
+
+    ``conjugate`` conjugates every amplitude, which is the time-reversed device
+    rather than a gauge choice: it leaves the spectrum and every ``|M|^2``
+    alone, so it is invisible to any rate-level comparison.
     """
     hop = 0.18 + (0.11j if phases else 0.0)
     amplitude = np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex)
     if phases:
         amplitude[0, 1] *= np.exp(0.7j)
         amplitude[1, 0] *= np.exp(-0.4j)
+    if conjugate:
+        hop = np.conj(hop)
+        amplitude = np.conj(amplitude)
     amplitude = np.sqrt(scale) * amplitude / np.sqrt(2.0 * np.pi)
     return dict(
         nsingle=2,
@@ -328,26 +342,105 @@ def test_the_second_order_kernels_agree_to_machine_precision_when_real():
         )
 
 
-def test_the_second_order_kernels_differ_only_at_third_order_with_a_phase():
-    """With a flux the two disagree, and the disagreement must vanish as
-    ``Gamma^3``.
+def test_the_second_order_kernels_agree_to_machine_precision_with_a_flux():
+    """``RTD2`` and QmeQ's ``pyRTD`` on a model whose loop phase is physical.
 
-    Both kernels are complete through ``Gamma^2``, so they are entitled to
-    differ at ``Gamma^3`` and nowhere sooner -- which is a far sharper
-    statement than any tolerance, because a genuine defect in either would show
-    as a difference that does not shrink fast enough. Measured as a relative
-    difference, the exponent must be 2.
+    This is the same check as the real-amplitude one above, on the one class of
+    model that can tell a conjugation apart from its opposite. A closed loop of
+    complex amplitudes carries a phase no gauge removes, so a package that
+    builds the dot-side amplitude as ``conj(g) d^dag`` rather than ``g d^dag``
+    solves the **time-reversed** device: same spectrum, same ``|M|^2``, same
+    golden-rule rates, and therefore the same Pauli and first-order currents.
+    Nothing below this test's model sees the difference.
+
+    The agreement is to roundoff rather than to ``Gamma^3``. It was ``Gamma^3``
+    for as long as :mod:`qmeqng.compat` misread QmeQ's ``hsingle`` as
+    ``h_ij d^dag_i d_j`` -- its ``construct_ham_hopping`` removes from the first
+    index and adds at the second, so the entry multiplies ``d^dag_j d_i`` -- and
+    that transpose alone conjugates the loop. A third-order difference between
+    two kernels both complete at second order is exactly what an honest
+    convention mismatch looks like, which is why it survived: it is also what
+    correctness looks like.
     """
-    differences = []
     for scale in SECOND_ORDER_SCALES:
         model = _two_level(scale, phases=True)
         theirs = qmeq_current(model, "pyRTD")[0]
         mine = ours(model, ng.RTD(order=2))[0]
-        differences.append(abs(mine - theirs) / abs(theirs))
-    differences = np.array(differences)
-    scales = np.array(SECOND_ORDER_SCALES)
-    exponent = float(np.polyfit(np.log(scales), np.log(differences), 1)[0])
-    assert 1.7 < exponent < 2.3, f"exponent {exponent:.2f} from {differences}"
-    # ... and they must actually differ, or the test is vacuous and the phase
-    # is doing nothing.
-    assert differences[0] > 1e-6, differences
+        assert abs(mine - theirs) < 1e-11 * abs(theirs), (
+            f"scale {scale}: {mine!r} vs {theirs!r}"
+        )
+
+
+def test_only_the_second_order_current_can_see_the_time_reversed_device():
+    """Guards the test above against being vacuous, and explains the blind spot.
+
+    Conjugating every amplitude is the time-reversed device. For a *two
+    terminal* non-interacting model the transmission is even in the flux, so
+    the golden-rule current is even too: ``RTD1`` returns the same number to
+    roundoff. Only the four-vertex terms break the evenness, and they enter the
+    relative difference at ``Gamma^2``.
+
+    So the smallest model that can detect a conjugated amplitude convention
+    needs both a loop of complex amplitudes *and* a second-order kernel. Every
+    cheaper check -- occupations, Pauli rates, first-order currents, and any
+    model with real amplitudes or one mode per lead -- agrees exactly whichever
+    convention is used.
+    """
+    seen = []
+    for scale in SECOND_ORDER_SCALES:
+        forward = _two_level(scale, phases=True)
+        reversed_ = _two_level(scale, phases=True, conjugate=True)
+        first = [ours(model, ng.RTD(order=1))[0] for model in (forward, reversed_)]
+        assert abs(first[0] - first[1]) < 1e-12 * abs(first[0]), (scale, first)
+        second = [ours(model, ng.RTD(order=2))[0] for model in (forward, reversed_)]
+        seen.append(abs(second[0] - second[1]) / abs(second[0]))
+
+    assert seen[0] > 1e-4, seen
+    exponent = float(
+        np.polyfit(np.log(np.array(SECOND_ORDER_SCALES)), np.log(np.array(seen)), 1)[0]
+    )
+    assert 1.7 < exponent < 2.3, f"exponent {exponent:.2f} from {seen}"
+
+
+# QmeQ's Lindblad dissipator and mine are the same construction: the square
+# root of an occupation factor on each amplitude, one jump operator per lead
+# rather than one per Bohr frequency. QmeQ's principal_part selects how the
+# Lamb shift is evaluated, and mine selects which weight it carries, so the
+# pairs below are the same generator written twice.
+LINDBLAD_PAIRS = (
+    ("omit", "none"),
+    ("digamma", "ule"),
+)
+
+
+@pytest.mark.parametrize("name", list(MODELS))
+@pytest.mark.parametrize(("principal_part", "lamb_shift"), LINDBLAD_PAIRS)
+def test_the_lindblad_kernels_are_the_same_kernel(name, principal_part, lamb_shift):
+    """``ULE`` against QmeQ's ``pyLindblad``, shift included.
+
+    Both halves of the generator have to match, and the shift is the half that
+    is easy to get wrong: QmeQ paired this dissipator with the Bloch--Redfield
+    weight until 1.2.0.dev9, which is a different closure and disagrees off the
+    diagonal. Pinning ``digamma`` against ``lamb_shift="ule"`` is what keeps the
+    two packages from drifting apart again, and ``omit`` against ``"none"``
+    separates a dissipator disagreement from a shift disagreement.
+
+    ``complex_double_dot`` carries a loop phase no gauge removes, which is the
+    only case that can tell an amplitude convention from its conjugate.
+    """
+    model = MODELS[name]
+    builder = qmeq.Builder(
+        **model, dband=1.0e6, kerntype="pyLindblad", itype=1,
+        principal_part=principal_part,
+    )
+    builder.solve()
+    theirs = np.asarray(builder.current, dtype=float)
+    mine = ours(model, ng.ULE(lamb_shift=lamb_shift))
+
+    scale = np.abs(theirs).max()
+    if scale == 0.0:
+        assert np.abs(mine).max() < 1e-12, mine
+        return
+    assert np.abs(mine - theirs).max() < 1e-11 * scale, (
+        f"{name}/{principal_part}: {mine!r} vs {theirs!r}"
+    )

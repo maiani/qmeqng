@@ -10,7 +10,12 @@ import numpy as np
 
 import qmeq
 
-from .negf_solver import cumulants, current_analytic, model_from_qmeq
+from .negf_solver import (
+    cumulants,
+    current_analytic,
+    lead_weights,
+    model_from_qmeq,
+)
 
 
 def test_adapter_converts_qmeq_tunnelling_amplitudes_and_phases():
@@ -28,19 +33,17 @@ def test_adapter_converts_qmeq_tunnelling_amplitudes_and_phases():
     )
 
     # The conversion is normalisation only, g = sqrt(2*pi)*t, and the
-    # broadening vector is A = conj(g). This test restates the convention; what
+    # broadening vector is A = g. This test restates the convention; what
     # *fixes* it is agreement with QmeQ itself, in
     # test_qmeq_conversion_converges_to_the_golden_rule below -- an assertion
     # like this one cannot tell a convention from its conjugate, which is how
     # the conjugated version survived.
     expected_couplings = np.sqrt(2.0 * np.pi) * tleads.T
     np.testing.assert_allclose(model.couplings, expected_couplings)
-    np.testing.assert_allclose(
-        model.amplitude_matrix(), expected_couplings.conj()
-    )
+    np.testing.assert_allclose(model.amplitude_matrix(), expected_couplings)
     np.testing.assert_allclose(
         model.width_matrix(),
-        expected_couplings.conj() @ expected_couplings.conj().conj().T,
+        expected_couplings @ expected_couplings.conj().T,
     )
 
 
@@ -123,3 +126,54 @@ def test_adapter_negf_matches_qmeq_rtdnoise_for_a_resonant_level():
     np.testing.assert_allclose(
         system.current_noise[1].real, exact[2].real, rtol=1e-2, atol=0.0
     )
+
+
+def test_negf_orientation_pins_the_flux_sign():
+    """Grading against the time-reversed model costs exactly one order.
+
+    Conjugating every amplitude leaves the spectrum and every golden-rule rate
+    alone, so rate-level checks and gauge-invariance checks are both blind to
+    it; a two-terminal non-interacting current is even in the flux and cannot
+    see it either. Three leads make the current odd in the flux at
+    ``O(Gamma**2)``.
+
+    Hence an order, not a tolerance: RTD at second order is accurate to
+    ``O(Gamma**3)`` and this solver is exact, so the relative error must fall as
+    ``Gamma**2``; against the conjugated model it falls as ``Gamma``. This pins
+    ``hsingle``'s orientation and ``A = g`` together, since only their
+    combination is observable.
+    """
+    scales = (0.08, 0.04, 0.02, 0.01)
+
+    def model(scale):
+        amplitude = np.array(
+            [[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex
+        )
+        amplitude[0, 1] *= np.exp(0.7j)
+        amplitude[1, 0] *= np.exp(-0.4j)
+        amplitude[2, 1] *= np.exp(1.3j)
+        amplitude = np.sqrt(scale) * amplitude / np.sqrt(2.0 * np.pi)
+        return dict(
+            nsingle=2,
+            hsingle={(0, 0): 0.35, (1, 1): -0.22, (0, 1): 0.18 + 0.11j},
+            coulomb={},
+            nleads=3,
+            tleads={(lead, mode): amplitude[lead, mode]
+                    for lead in range(3) for mode in range(2)},
+            mulst={0: 0.6, 1: -0.6, 2: 0.15},
+            tlst={0: 0.5, 1: 0.5, 2: 0.5},
+        )
+
+    errors = []
+    for scale in scales:
+        parameters = model(scale)
+        builder = qmeq.Builder(**parameters, dband=1e6, kerntype='pyRTD',
+                               itype=1)
+        builder.solve()
+        exact_model = model_from_qmeq(**parameters)
+        exact = current_analytic(exact_model, lead_weights(exact_model, 0))
+        approximate = float(np.asarray(builder.current, dtype=float)[0])
+        errors.append(abs(approximate - exact) / abs(exact))
+
+    order = float(np.polyfit(np.log(scales), np.log(errors), 1)[0])
+    assert 1.7 < order < 2.3, f"relative order {order:.2f} from {errors}"

@@ -198,8 +198,15 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
     Returns the system, the drain coupling vector (for the dark-mode operator),
     and the amplitude scale. The device parameters are magnitudes plus a flux,
     which is the form the benchmark stated them in; the flux enters as the phase
-    of the second orbital's amplitude, so a closed loop of the four couplings
+    of the first orbital's amplitude, so a closed loop of the four couplings
     carries it and no gauge choice can remove it.
+
+    The benchmark states the flux as the oriented invariant of the loop
+    ``alpha -> 1 -> 2 -> alpha``, which in this package's amplitude convention
+    is ``arg(g_1 conj(t_c) conj(g_2))``. With a real inter-dot hopping that is
+    ``arg(g_1)``, so putting the whole phase on the first orbital realises the
+    stated flux directly. Putting it on the second instead would realise the
+    conjugate loop and describe the time-reversed device.
     """
     import math
 
@@ -209,8 +216,8 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
 
     def coupling(magnitudes, flux):
         return [
-            complex(magnitudes[0]),
-            magnitudes[1] * complex(math.cos(flux), math.sin(flux)),
+            magnitudes[0] * complex(math.cos(flux), math.sin(flux)),
+            complex(magnitudes[1]),
         ]
 
     left = coupling(device["gL_magnitudes"], device["flux_L"])

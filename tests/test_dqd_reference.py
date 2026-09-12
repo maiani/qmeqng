@@ -39,13 +39,17 @@ from reference_data import load_bundle, rows_of
 
 from systems import REFERENCE_COUNTERS, from_reference_row, observables_of
 
-# My method for each of the fixture's kernel names. The inherited "Lindblad" is
-# the universal-Lindblad dissipator paired with the Bloch-Redfield Lamb shift,
-# which is a legitimate second-order generator and is what that code built.
+# My method for each of the fixture's kernel names. "Lindblad" is the universal
+# Lindblad equation carrying its *own* Lamb shift, which is what the benchmark
+# specification asks for. It paired that dissipator with the Bloch-Redfield
+# shift until the specification was made self-consistent: both are legitimate
+# second-order generators, they agree on every diagonal element and differ off
+# it, so the choice is part of the definition rather than an approximation
+# either way.
 METHODS = {
     "RTD1": ng.RTD(order=1),
     "RTD2": ng.RTD(order=2),
-    "Lindblad": ng.ULE(lamb_shift="arithmetic"),
+    "Lindblad": ng.ULE(lamb_shift="ule"),
 }
 
 CURRENTS = ("I_L", "I_R", "I_L_spin", "I_R_spin")

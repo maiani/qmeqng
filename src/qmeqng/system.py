@@ -20,10 +20,17 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
 * **Amplitude normalisation.** ``System.amplitudes`` holds the *physical*
   amplitude ``M``, defined by
 
-      M^c_{ba} = sum_p conj(g_{c,p}) <b| d^dag_p |a>,    N_b = N_a + 1
+      M^c_{ba} = sum_p g_{c,p} <b| d^dag_p |a>,    N_b = N_a + 1
 
   and its Hermitian partner ``M^c_{ab} = conj(M^c_{ba})`` for the reverse
-  transition, so ``amplitudes[c]`` is a Hermitian matrix. The kernels work
+  transition, so ``amplitudes[c]`` is a Hermitian matrix. **No conjugation**: a
+  channel's ``coupling`` entry ``g`` is the amplitude for an electron to enter
+  the dot, so it is the coefficient of ``d^dag`` and the tunnelling Hamiltonian
+  it belongs to is ``sum_p conj(g_p) c^dag_c d_p + h.c.``. Writing ``g`` on the
+  lead operator instead conjugates every amplitude, which maps the model to its
+  **time reverse** -- same spectrum, same ``|M|^2``, same golden-rule rates,
+  opposite flux -- so the choice is invisible until an observable feels a loop
+  phase. It is the convention QmeQ's ``tleads`` uses. The kernels work
   internally with ``t = M / sqrt(2 pi)``, which is the normalisation the
   published diagram rules are written in [explainer:eq:trescale]; the
   conversion happens once, where the diagrams are evaluated, and never here.
@@ -300,7 +307,7 @@ class System:
         for index, channel in enumerate(channels):
             weights = channel.amplitude_vector(space)
             block = sum(
-                np.conj(weight) * creation[mode]
+                weight * creation[mode]
                 for mode, weight in enumerate(weights)
                 if weight != 0.0
             )

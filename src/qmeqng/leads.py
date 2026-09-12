@@ -133,7 +133,12 @@ def dark_mode_number(
     """Occupation of the site combination a lead does **not** couple to.
 
     With coupling ``{a: g1, b: g2}`` the dark combination is
-    ``(-conj(g2) d_a + conj(g1) d_b) / |g|``, summed over spin. It is not
+    ``(-g2 d_a + g1 d_b) / |g|``, summed over spin. The lead couples to the dot
+    through ``sum_i g_i d^dag_i`` [qmeqng.system], so the bright annihilation
+    operator is ``sum_i conj(g_i) d_i`` and this is its orthogonal complement.
+    Conjugating the coefficients here instead would build the complement of the
+    *time-reversed* coupling vector, which coincides with the right one exactly
+    when the coupling is real. It is not
     diagonal in the energy eigenbasis, so it reads the same-charge coherences --
     which is exactly why it discriminates between the methods
     [explainer:eq:darkorbital]. A population-only kernel cannot produce it, and
@@ -160,8 +165,8 @@ def dark_mode_number(
             return f"{site}.{spin}" if spin else site
 
         dark = (
-            -np.conj(second) * space.c(mode(sites[0]))
-            + np.conj(first) * space.c(mode(sites[1]))
+            -second * space.c(mode(sites[0]))
+            + first * space.c(mode(sites[1]))
         ) * (1.0 / norm)
         total = total + dark.dag() * dark
     return total
