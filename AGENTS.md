@@ -56,67 +56,109 @@ prefer pure functions that take an eigensystem plus channel data and return an
 array. If a block cannot be computed and printed on its own, it cannot be
 tested on its own, and the design is wrong.
 
-**The performance target is QmeQ's pure-Python path, and it is measured.**
-On the reference second-order point (16 states, 4 channels, 22 016 diagrams),
-all three timed in one process so the ratios are meaningful:
+**The performance target is QmeQ, and it is measured against both of its
+backends.** `scripts/benchmark.py` builds one model in QmeQ's own vocabulary,
+converts it with `qmeqng.compat` so both solvers see the same eigensystem,
+refuses to quote a timing unless the two currents agree, and times them in one
+process. The reference point is two spinful orbitals: 16 states, 4 channels,
+22 016 diagram rows, coherences eliminated on both sides.
 
-| | seconds |
-|---|---|
-| QmeQ `pyRTD`, order 2, current only | 8.8 |
-| QmeQ `pyRTDnoise`, order 2, with counting | 16.4 |
-| qmeq-ng, full point including noise | 29.0 |
+QmeQ's pure-Python path is the like-for-like comparison, since this package has
+no compiled backend. Its Cython path is what a QmeQ user actually runs, and is
+the honest bar. Quote both; quoting only the first is flattering.
 
-So on noise -- the quantity this code actually computes -- we are **1.8x**
-above the bar, and on current only we are about 2x above it. Absolute numbers
-drift with machine load; quote ratios measured in one process.
-
-The marginal cost of counting is where the two differ most:
-
-| | current only | with noise | factor |
+| | qmeq-ng | QmeQ pure Python | QmeQ Cython |
 |---|---|---|---|
-| QmeQ pure Python | 8.8 s | 16.4 s | 1.9x |
-| qmeq-ng | 16.2 s | 16.7 s | 1.03x |
+| real amplitudes, current only | 0.18 s | `pyRTD` 0.28 s | `RTD` **0.01 s** |
+| real amplitudes, with counting | 2.66 s | `pyRTDnoise` 24.3 s | `RTDnoise` 19.3 s |
+| flux, current only | 1.02 s | `pyRTD` 5.6 s | `RTD` 1.8 s |
+| flux, with counting | 2.54 s | `pyRTDnoise` 20.7 s | `RTDnoise` 16.6 s |
 
-That 1.03x is not virtue, it is dead work: the second-order assembly computes
-the counting integrals unconditionally and discards them when counting is off,
-so the current-only path subsidises a noise calculation nobody asked for. The
-marginal architecture is right; the fix is subtraction.
+Against pure Python the bar is met or beaten everywhere. Against Cython there is
+**one** hole and three wins: the cheap quadrant is ~20x slower (on ~10 ms, so
+read the ratio loosely), and the other three are 1.7-7.3x faster than compiled
+QmeQ. Where the two differ by *language* the compiler wins; where they differ by
+*algorithm* -- the closed form for `Im J`, and skipping it when it is multiplied
+by zero -- the algorithm wins by more than the compiler is worth. That is the
+order to keep working in. Note also that QmeQ's own compiler buys it 20x on the
+cheap quadrant and only 1.2x on noise, so its noise cost is not in its compiled
+loops either.
 
-Route to the target, in order of payoff: skip the counting integrals when
-counting is off (current-only lands near parity); batch the evaluation over
-diagrams, recovering the per-call overhead quantified below (3-4x on both
-paths); replace the finite-difference Laplace derivative with the analytic one
-so the 1.03x marginal factor survives the speedup. Compiled backends -- Cython
-as QmeQ does it, or something newer -- come after that, not instead of it: a
-structural factor should not be paid for with a compiler.
+Two structural changes got here, and neither was a compiler. The diagram set
+became a table evaluated over columns, which recovered the per-call overhead
+that used to be 83% of a pole-sum call. And `Im J` acquired a closed form
+[explainer:eq:imagpart], which replaced the Ozaki expansion on every path that
+wants it; `rtd/pole_integrals.py` is now kept only as the independent
+evaluation that grades that closed form.
 
-**Performance matters in exactly one place, and the numbers are known.**
-Measured on a real second-order point:
+The marginal cost of counting is no longer near 1.0, and that is the fix
+rather than a regression: the current-only path used to compute the counting
+integrals and discard them.
 
-| | cost | share |
+| | current only | with counting | factor |
+|---|---|---|---|
+| QmeQ Cython | 0.01 s | 19.3 s | ~1900x |
+| qmeq-ng, real amplitudes | 0.18 s | 2.66 s | 15x |
+| qmeq-ng, with a flux | 1.02 s | 2.54 s | 2.5x |
+
+**Where the time goes now, and what the floor is.** The old profile --- Ozaki
+pole sums ~80%, closed forms ~20%, first-order assembly 1.3% --- describes code
+that no longer exists. Re-measured on the same point:
+
+| quadrant | wall | second order | reduction | first order |
+|---|---|---|---|---|
+| real, current only | 0.18 s | 64% | 30% | 4% |
+| flux, current only | 1.02 s | 94% | 5% | 1% |
+| real, with counting | 2.66 s | 97% | 2% | 0% |
+
+Inside "second order" the ladder sum of [explainer:eq:Qsum] is 77% of the flux
+quadrant and 86% of the counting one; in the cheap quadrant it is not evaluated
+at all and what is left is row building and the closed forms.
+
+And the ladder sum is now **throughput bound, not overhead bound**, which is the
+statement the table above used to contradict. The flux/current point evaluates
+7.80 M complex `psi`; at the 7.22 M/s that `scipy.special.psi` sustains on one
+large array, that is 1.08 s of arithmetic inside a 1.07 s wall. There is no
+call overhead left to recover. With counting it also evaluates 7.85 M
+`polygamma_complex` at 10.9 M/s, so the special-function floor is ~1.8 s of a
+2.6 s point and the remaining third is dual-number arithmetic.
+
+So the way through the floor is **fewer evaluations, not faster ones**, and the
+one knob that changes the count is the ladder length `RESIDUE_TERMS`. Its cost
+and its accuracy on the reference point, against a converged `terms=4096`:
+
+| terms | seconds | relative error |
 |---|---|---|
-| Ozaki pole sums (66 048 calls) | ~20 s | ~80% |
-| closed-form integrals | ~5 s | ~20% |
-| entire first-order assembly | 0.23 s | 1.3% |
+| 8 | 0.45 | 1.4e-6 |
+| 32 | 0.51 | 4.3e-9 |
+| 64 | 0.58 | 1.6e-10 |
+| 128 | 0.73 | 5.9e-12 |
+| **256** (shipped) | 1.02 | 3.4e-13 |
 
-And inside one pole-sum call (365 us): 62 us is the 197 `psi` evaluations,
-303 us -- **83%** -- is Python-side per-call overhead. So the dominant cost is
-not the special functions; it is the scalar-at-a-time call structure around
-them. `psi` runs at ~3.2 M/s whether called on 197 elements or 12 million, so
-batching does not make the mathematics faster: it deletes the overhead.
+The shipped value sits just past the knee and close to the accuracy floor:
+halving it buys 1.4x and gives up seventeen-fold accuracy, which would put the
+kernel above the 1e-11 the QmeQ cross-check asserts. **This corrects a claim in
+WP6**, which measured the same knob on a two-level thermally biased model,
+found the kernel insensitive to a thirty-two-fold cut, and concluded that 256
+"buys almost nothing in a kernel". The branch-odd cancellation behind that is
+real and partial, and how much of the truncation error it removes is model
+dependent -- on the reference point, four orders of magnitude survive. Treat
+the sum length as a genuine convergence parameter.
 
-Two consequences for how to write this code. Write the assembly so that the
-diagram set is *data* -- a table with one row per diagram -- and evaluate the
-integrals over whole columns; that recovers the 83% and is a prerequisite for
-ever recovering it. Do not hand-optimise scalar inner loops: that is how the
-inherited code became unreadable, and it is the option that buys least, since
-the scalar path is already paying most of its time to overhead.
+Real reductions from here would be structural: a closed form for the ladder
+tail (the Euler--Maclaurin remainder is currently summed), or reusing `psi`
+evaluations between the value and its Laplace derivative, which presently
+duplicate their arguments. Compiled backends come after those, not instead of
+them: a structural factor should not be paid for with a compiler.
 
-Past that, the floor is `psi` throughput (~4 s for the current three-scale
-Richardson scheme), and the way through a floor is fewer evaluations, not
-faster ones: analytic Laplace derivatives instead of finite differences remove
-two thirds of the calls, and the closed forms remove the Richardson
-extrapolation entirely where they apply.
+**Keep the diagram set as data and evaluate over columns.** This is the
+standing instruction the numbers above came from, and it stays whatever they
+say next: a table with one row per diagram, integrals evaluated over whole
+arrays. Batching does not make the mathematics faster -- `psi` sustains the
+same rate on 200 elements as on 12 million -- it deletes the Python-side
+overhead around it, which is what made a scalar inner loop cost four times its
+own arithmetic. Do not hand-optimise those loops instead; that is how the
+inherited code became unreadable, and it is the option that buys least.
 
 **Blocks are physics; elimination is linear algebra.** Keep them in separate
 modules. Schur complements compose, so one block assembly must serve every
@@ -130,8 +172,9 @@ not in comments. The ones that have already caught real errors here:
 - the first-order population block reproduces the golden rule;
 - the coherence diagonal equals half the sum of the two states' outflow rates;
 - different reductions of the same block set agree;
-- the unequal-temperature forms reproduce the equal-temperature ones as
-  `ΔT → 0`;
+- the unequal-temperature path reproduces the equal-temperature *kernel*, both
+  as `ΔT → 0` at a measured rate and outright when forced onto an unbiased
+  system, and still converges at `Γ³` against the exact reference at a bias;
 - enlarging the retained coherence set changes nothing at the retained order.
 
 **Never adjust a reference value to make a test pass.** If arrays must change,

@@ -18,7 +18,7 @@ depends on what you are doing with the answer.
 |---|---|---|---|---|---|
 | `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2`, noise `Gamma^2` |
 | `Redfield` | 1 | all retained | not guaranteed | **yes**, exactly | same order as `RTD1` |
-| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **no** — raises | current `Gamma^3`, noise `Gamma^3` |
+| `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **yes**, by a second integral path | current `Gamma^3`, noise `Gamma^3` |
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
 | `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
 
@@ -101,10 +101,16 @@ test asserts they do. At `0` it reduces to `"eliminate"` exactly. `"eliminate"`
 on a near-degenerate spectrum is the documented way to get a wrong answer, and
 `result.diagnostics` reports it.
 
-**Unequal temperatures raise.** The closed forms rest on a Bose identity that
-needs the two occupations to share an exponential scale. The replacement is
-derived in the note and not implemented ([ROADMAP.md](../ROADMAP.md), WP6), so
-this raises rather than quietly using one lead's temperature for both.
+**Unequal temperatures take a different integral path.** The equal-temperature
+closed forms rest on a Bose identity that needs the two occupations to share an
+exponential scale, so a thermal bias is evaluated through
+`qmeqng.rtd.unequal_integrals` instead — a single closed form supplying both
+halves of a diagram, in place of the `phi` functions *and* the pole expansion.
+Nothing else about the assembly changes, and the temperature ratio may be
+anything: a common period is needed only for the branch a kernel does not use.
+The bias costs about what one temperature costs, and the accuracy is the same:
+the current and the noise both still converge as `Gamma^3` against the exact
+non-interacting reference, which is itself exact at unequal lead temperatures.
 
 **Counting statistics are third order too.** The current and the second
 cumulant both converge as `Gamma^3` against an exact non-interacting solution,

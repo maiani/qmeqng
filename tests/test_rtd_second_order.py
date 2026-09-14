@@ -7,6 +7,9 @@ can be checked without an external reference.
 """
 from __future__ import annotations
 
+import functools
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
@@ -87,23 +90,47 @@ def test_the_amplitude_floor_is_a_convergence_parameter(system):
     assert np.abs(coarse - reference).max() < 1e-10 * scale
 
 
-def test_the_contour_reach_is_a_convergence_parameter(system):
-    """``Im J`` carries the bandwidth logarithm, which cancels only in the
-    assembled kernel -- so contour independence is a statement about the kernel
-    and cannot be tested on one integral."""
-    from qmeqng.rtd import pole_integrals
+def test_the_ladder_length_is_a_convergence_parameter_at_one_temperature(system):
+    """``Im J`` is evaluated by the ladder sum of [explainer:eq:Qsum] whenever
+    it is wanted at all -- including at one temperature, where a flux or
+    counting asks for it. Its truncation is branch odd and cancels between
+    branch partners, so a thirty-two-fold change in the sum length must not
+    move the assembled kernel. ``tests/test_rtd_unequal.py`` asserts the same
+    thing under a thermal bias and states why; this is the equal-temperature
+    companion, which the dispatch in ``second_order._evaluate`` made
+    reachable."""
+    from qmeqng.rtd import unequal_integrals
 
     basis = PairBasis.from_charges(system.charges)
-    saved = pole_integrals.CONTOUR_SCALE
-    try:
-        values = []
-        for reach in (2500.0, 5000.0):
-            pole_integrals.CONTOUR_SCALE = reach
-            values.append(second_order_kernel(system, basis, counting=False).total)
-        scale = np.abs(values[0]).max()
-        assert np.abs(values[1] - values[0]).max() < 1e-6 * scale
-    finally:
-        pole_integrals.CONTOUR_SCALE = saved
+    reference = second_order_kernel(system, basis, counting=True).total
+    short = functools.partial(
+        unequal_integrals.diagram_integrals_with_shift, terms=8
+    )
+    with patch(
+        "qmeqng.rtd.second_order.unequal_integrals.diagram_integrals_with_shift",
+        short,
+    ):
+        coarse = second_order_kernel(system, basis, counting=True).total
+    scale = np.abs(reference).max()
+    assert np.abs(coarse - reference).max() < 1e-12 * scale
+
+
+def test_the_pole_expansion_is_off_the_production_path(system):
+    """``pole_integrals`` is kept as the independent evaluation of ``Im J``
+    that grades [explainer:eq:imagpart] up to [explainer:eq:polecutoff], not as
+    a way to compute a kernel. Nothing may reach it while assembling one, in
+    any of the four quadrants."""
+    basis = PairBasis.from_charges(system.charges)
+    for counting in (False, True):
+        with patch(
+            "qmeqng.rtd.pole_integrals.imaginary_part",
+            side_effect=AssertionError("pole expansion on the production path"),
+        ), patch(
+            "qmeqng.rtd.pole_integrals.imaginary_part_with_shift",
+            side_effect=AssertionError("pole expansion on the production path"),
+        ):
+            kernel = second_order_kernel(system, basis, counting=counting)
+        assert np.all(np.isfinite(kernel.total))
 
 
 def test_counting_off_gives_the_same_value_and_no_derivative(system):
@@ -119,23 +146,27 @@ def test_counting_off_gives_the_same_value_and_no_derivative(system):
 @pytest.mark.parametrize(
     ("phases", "expected_calls"), [(False, 0), (True, 2)]
 )
-def test_only_a_physical_phase_pays_for_the_pole_expansion(
+def test_only_a_physical_phase_pays_for_the_imaginary_half(
     monkeypatch, phases, expected_calls
 ):
-    """``Im A`` is roundoff for a real Hamiltonian and physics for a flux. The
-    expensive part is skipped in the first case, not merely unused."""
+    """``Im A`` is roundoff for a real Hamiltonian and physics for a flux, and
+    it multiplies ``Im J``. With no counting the first case must therefore
+    never *form* ``Im J``, not merely not use it -- which is the whole reason
+    the equal-temperature closed forms stay on the production path. One call
+    per topology when it is physics."""
+    from qmeqng.rtd import unequal_integrals
+
     system = two_levels(phases=phases).at(0.4)
     basis = PairBasis.from_charges(system.charges)
-    from qmeqng.rtd import pole_integrals
 
     calls = []
-    real_call = pole_integrals.imaginary_part
+    real_call = unequal_integrals.diagram_integrals
 
     def spy(*args, **kwargs):
         calls.append(1)
         return real_call(*args, **kwargs)
 
-    monkeypatch.setattr(pole_integrals, "imaginary_part", spy)
+    monkeypatch.setattr(unequal_integrals, "diagram_integrals", spy)
     second_order_kernel(system, basis, counting=False)
     assert len(calls) == expected_calls
 
@@ -165,10 +196,17 @@ def test_a_roundoff_scale_phase_does_not_change_the_kernel():
     assert np.abs(noisy - clean).max() < 1e-12 * scale
 
 
-def test_unequal_temperatures_are_refused_with_a_pointer():
-    """The closed forms rest on the Bose identity, which needs a shared
-    exponential scale [explainer:sec:reduction]. Refusing beats silently
-    using one lead's temperature for both."""
+def test_unequal_temperatures_take_the_other_integral_path():
+    """A thermal bias is assembled, not refused, and by different mathematics.
+
+    The equal-temperature closed forms rest on the Bose identity, which needs a
+    shared exponential scale [explainer:sec:dTbreaks];
+    :mod:`qmeqng.rtd.unequal_integrals` replaces them. Everything else about the
+    assembly is blind to the bias [explainer:sec:dTsafe], so what this asserts
+    is that the right module was called and the kernel it produced is a kernel:
+    ``tests/test_rtd_unequal.py`` grades the numbers.
+    """
+
     from qmeqng.fockspace import FockSpace
 
     space = FockSpace(["a"])
@@ -179,8 +217,15 @@ def test_unequal_temperatures_are_refused_with_a_pointer():
             Channel("R", mu=-0.3, temperature=0.04, coupling={"a": 0.15}),
         ],
     )
-    with pytest.raises(ValueError, match="equal-temperature"):
-        second_order_kernel(system)
+    module = "qmeqng.rtd.pole_integrals.imaginary_part"
+    with patch(module, side_effect=AssertionError("equal-temperature path")):
+        kernel = second_order_kernel(system, counting=False)
+    assert np.all(np.isfinite(kernel.total))
+    # Trace preservation is structural and holds at any bias, so a path that
+    # broke the insertion rather than the integrals would show up here.
+    assert np.abs(kernel.total.sum(axis=0)).max() < 1e-12 * np.abs(
+        kernel.total
+    ).max()
 
 
 def test_an_interacting_dot_produces_cotunnelling(monkeypatch):
@@ -240,7 +285,8 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
                 family = diagrams._build_family(2, matching, branch, (+1,) + rest)
                 for channels in product(range(system.n_channels), repeat=2):
                     built = second_order._rows_for(
-                        family, system, channels, system.charge_sectors, floor
+                        family, system, channels, system.charge_sectors, floor,
+                        float(system.temperature[0]),
                     )
                     if built is not None:
                         rows.append(built)
@@ -332,7 +378,8 @@ def _paths_taken(system) -> set[str]:
         for family in families:
             for channels in product(range(system.n_channels), repeat=2):
                 rows = second_order._rows_for(
-                    family, system, channels, system.charge_sectors, floor
+                    family, system, channels, system.charge_sectors, floor,
+                    float(system.temperature[0]),
                 )
                 if rows is None:
                     continue

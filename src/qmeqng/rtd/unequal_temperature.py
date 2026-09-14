@@ -42,7 +42,14 @@ the branch partner reproduces identically. So it cancels in the pair at any
 together with ``L`` so an assembly can *check* the cancellation rather than
 assume it.
 
-## The one price: commensurate temperatures
+## The one price: commensurate temperatures -- which a kernel does not pay
+
+Read the next two sections with this in front of them: **none of it applies to a
+transport calculation.** A kernel needs only the other branch, ``M^-``, and the
+piece that forces a rational ratio is exactly the branch difference, so ``M^-``
+is free of it [explainer:eq:Mminusclosed]. :mod:`qmeqng.rtd.unequal_integrals`
+is that path and never calls anything below. What follows is the price of ``M``
+itself, which is wanted only for checking the reduction against quadrature.
 
 ``f_1`` has imaginary period ``2 pi i T1`` and ``f_2`` has ``2 pi i T2``, so
 their product is periodic only when ``T1 / T2`` is rational, and a closed form
@@ -77,8 +84,14 @@ than general.
 
 Scalar in the cut constants, where the rest of the second-order assembly is
 written to evaluate whole columns (``AGENTS.md``, on where the time goes). That
-is a deliberate first cut: this is the correctness layer, and the equal
-temperature path is untouched and still takes the fast route.
+is deliberate, and it is what this module is *for*: it is the correctness layer,
+written to be read against the note one equation at a time.
+
+The kernel path is :mod:`qmeqng.rtd.unequal_integrals` -- the same mathematics
+vectorised over rows, differentiated with :mod:`qmeqng.dual`, and restricted to
+``M^-``, which is why it needs no snap. The two are checked against each other
+in ``tests/test_rtd_unequal.py``, with this module's longer sums and adaptive
+tail as the reference.
 """
 from __future__ import annotations
 

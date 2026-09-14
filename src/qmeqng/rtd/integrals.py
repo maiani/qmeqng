@@ -13,11 +13,11 @@ dimensionless, and ``s`` the middle branch index ``p_2``. The closed forms are
 [explainer:eq:directclosed] and [explainer:eq:exchangeclosed].
 
 Both are equal-temperature forms, and exactly one step needs that: the Bose
-identity requires the two occupations to share an exponential scale. What
-replaces them when the leads differ is derived in the note
-[explainer:sec:unequalT] and **not implemented**; ``second_order_kernel``
-refuses unequal temperatures rather than quietly using one of them
-(``ROADMAP.md``, WP6).
+identity requires the two occupations to share an exponential scale
+[explainer:sec:dTbreaks]. When the leads differ,
+:func:`~qmeqng.rtd.second_order.second_order_kernel` routes to
+:mod:`qmeqng.rtd.unequal_integrals` instead, which replaces this module and
+:mod:`qmeqng.rtd.pole_integrals` together.
 
 ## Degenerate limits are masks, not branches
 

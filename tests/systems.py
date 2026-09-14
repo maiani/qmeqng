@@ -53,7 +53,21 @@ class Noninteracting:
         return np.sqrt(scale) * self.coupling
 
 
-def single_level(*, bias: float = 1.2, temperature: float = 0.5) -> Noninteracting:
+def _lead_temperatures(temperature) -> np.ndarray:
+    """One value per lead, from a scalar or an explicit pair.
+
+    A pair makes the system thermally biased, which is what selects
+    :mod:`qmeqng.rtd.unequal_integrals` over the equal-temperature closed forms.
+    """
+    values = np.atleast_1d(np.asarray(temperature, dtype=float))
+    if values.size == 1:
+        return np.array([float(values[0])] * 2)
+    if values.size != 2:
+        raise ValueError("two leads, so one or two temperatures")
+    return values
+
+
+def single_level(*, bias: float = 1.2, temperature=0.5) -> Noninteracting:
     """One spinless level: no coherences at all, so it isolates ``W^(2)_dd``."""
     space = FockSpace(["a"])
     energy = 0.25
@@ -63,12 +77,12 @@ def single_level(*, bias: float = 1.2, temperature: float = 0.5) -> Noninteracti
         single_particle=np.array([[energy + 0j]]),
         coupling=np.array([[0.8], [0.6]], dtype=complex),
         mu=np.array([0.5 * bias, -0.5 * bias]),
-        temperature=np.array([temperature, temperature]),
+        temperature=_lead_temperatures(temperature),
     )
 
 
 def two_levels(
-    *, phases: bool = False, bias: float = 1.2, temperature: float = 0.5
+    *, phases: bool = False, bias: float = 1.2, temperature=0.5
 ) -> Noninteracting:
     """Two hybridised spinless levels: one coherence pair, and with ``phases``
     a flux, which is what makes ``Im A`` nonzero and the pole expansion matter."""
@@ -93,7 +107,57 @@ def two_levels(
         ),
         coupling=coupling,
         mu=np.array([0.5 * bias, -0.5 * bias]),
-        temperature=np.array([temperature, temperature]),
+        temperature=_lead_temperatures(temperature),
+    )
+
+
+def three_leads(
+    *, phases: bool = True, temperature=(0.40, 0.65, 0.95),
+) -> Noninteracting:
+    """Two levels, three leads, three temperatures, complex amplitudes.
+
+    Two leads cannot exercise the ordered line pairs. A four-vertex diagram's
+    two lines carry independent channels, and the unequal-temperature map is
+    *not* symmetric under exchanging them once ``T_1 != T_2``: line 1 supplies
+    the outer resolvents and line 2 the inner half-line integral. With two leads
+    every pair is one of ``(a,a)``, ``(a,b)``, ``(b,a)``, ``(b,b)`` and the two
+    mixed ones are each other's mirror; with three, the pair ``(T_0, T_2)``
+    appears against ``(T_1, T_2)`` as well, so a map that had the two lines the
+    wrong way round could no longer be absorbed into a relabelling.
+
+    Three leads are also what makes the current odd in the flux, so this is the
+    fixture that would see a conjugation error as well.
+    """
+    space = FockSpace(["a", "b"])
+    energies = np.array([0.35, -0.22])
+    hop = 0.18 + (0.11j if phases else 0.0)
+    coupling = np.array(
+        [[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex
+    )
+    if phases:
+        coupling[0, 1] *= np.exp(0.7j)
+        coupling[1, 0] *= np.exp(-0.4j)
+        coupling[2, 1] *= np.exp(1.3j)
+    hamiltonian = (
+        energies[0] * space.n("a")
+        + energies[1] * space.n("b")
+        + hop * space.transfer("a", "b")
+        + np.conj(hop) * space.transfer("b", "a")
+    )
+    values = np.asarray(temperature, dtype=float)
+    if values.size == 1:
+        values = np.repeat(values, 3)
+    if values.size != 3:
+        raise ValueError("three leads, so one or three temperatures")
+    return Noninteracting(
+        space=space,
+        hamiltonian=hamiltonian,
+        single_particle=np.array(
+            [[energies[0], hop], [np.conj(hop), energies[1]]], dtype=complex
+        ),
+        coupling=coupling,
+        mu=np.array([0.6, -0.6, 0.15]),
+        temperature=values,
     )
 
 

@@ -148,7 +148,9 @@ tunnelling amplitude is then
 
     M^c_{ba} = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
 
-Temperatures are per channel, so a thermal bias costs nothing at first order.
+Temperatures are per channel and may differ freely: a thermal bias costs
+nothing at first order and a second integral path at second order, with no
+restriction on the ratio.
 Nothing in the core knows the word "spin": `Lead` supplies that.
 
 **`System`** — what every kernel consumes, and the only thing they consume. Two

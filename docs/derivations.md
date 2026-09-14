@@ -215,15 +215,88 @@ order, over all three reduction modes and with and without a tunnel phase. That
 is the cheapest guard against this class of bug returning, because a
 trace-preserving kernel error is the only thing that separates them.
 
-### 4.2 A closed form for `Im J`
+### 4.2 A closed form for `Im J` · *found and adopted*
 
-Would remove the dominant cost of a second-order point — historically ~80% of it
-— and the only convergence parameter left in the equal-temperature kernel.
+Historically ~80% of a second-order point, and the only convergence parameter
+left in the equal-temperature kernel. [explainer:eq:imagpart] is a cutoff-free
+closed form for it, derived for the thermal-bias path and valid at one
+temperature as well.
+
+It is now what a kernel uses, at either temperature. The dispatch in
+`rtd/second_order.py::_evaluate` is on whether `Im J` is *wanted*, not on
+whether the leads are biased, because that is what the measurement says the
+question is. `Im J` is multiplied by `Im A` and enters the Laplace derivative
+only when counting, so one quadrant --- real amplitudes, current only --- never
+forms it, and the equal-temperature closed forms serve that quadrant alone. The
+other three take `M^-`, which supplies both halves of a diagram from one
+evaluation.
+
+Measured on the reference point (16 states, 4 channels, 22 016 diagram rows,
+`scripts/benchmark.py`), the quadrant that skips `Im J` runs about eight times
+faster than routing it through `M^-` would, and the three that want it run
+1.2--1.4 times faster through `M^-` than through the pole expansion. Both ways
+round, the dispatch is the right shape; a straight replacement in either
+direction would have cost a factor somewhere.
+
+`rtd/pole_integrals.py` is therefore off the production path. It is kept, and
+`tests/test_rtd_second_order.py::test_the_pole_expansion_is_off_the_production_path`
+asserts that nothing reaches it while assembling a kernel, because it is the
+*independent* evaluation of `Im J` that grades [explainer:eq:imagpart] up to the
+regularisation constant of [explainer:eq:polecutoff] --- the same role
+`rtd/integrals.py` keeps for the real half once the leads are biased. Deleting
+either would leave the specialisation rule graded only against itself.
+
+What this did not remove is the ladder sum, which is now 77--86% of any point
+that wants `Im J` and is throughput bound rather than overhead bound. See
+`AGENTS.md` for the profile and for the accuracy/cost curve of its one knob.
 
 ### 4.3 Unequal temperatures above first order
 
 Order 1 handles a thermal bias exactly and for free, because each vertex reads
-its own lead's Fermi function and nothing couples two channels. Order 2 refuses
-it, because the closed forms rest on the Bose identity, which needs the two
-occupations to share an exponential scale. The replacement is derived and
-verified in the note ([explainer:sec:unequalT]) and not implemented here.
+its own lead's Fermi function and nothing couples two channels. Order 2 cannot:
+its closed forms rest on the Bose identity, which needs the two occupations to
+share an exponential scale. `rtd/unequal_integrals.py` is what replaces them,
+and three things about it are worth recording because none was obvious.
+
+**The map was the whole difficulty, and it is not a proportionality.** Which
+master integral a diagram *is* [explainer:eq:specialisation] resisted being
+guessed: the equal-temperature forms are the **real part** of a diagram while
+the three resolvents contribute `(-i)^3 = +i`, so the real part rides on the
+**imaginary** part of the master integral, and every attempt to match them
+compared the wrong halves. Measuring `M / D` over random cut energies returns no
+constant, which is what says the rule had to be derived rather than fitted.
+
+**The branch placement is invisible to the obvious test.** All three cut
+constants sit at `0^-` [explainer:eq:branchplace]. Of the eight sign
+assignments the nested family admits four — it cannot see `Im a_2` at all, and
+reversing all three conjugates the integral, which `Im` absorbs — while the
+crossed family admits exactly one. So the topology that has no closed form of
+its own until [explainer:eq:crossedreduction] supplies one is the topology that
+fixes the branch.
+
+**The rational temperature snap is not a cost of a kernel.** `P`, the
+two-ladder sum, is the only piece needing a common period, and it is exactly the
+branch difference [explainer:eq:branchjump], so the branch a diagram calls for
+does not contain it [explainer:eq:Mminusclosed]. An irrational ratio costs what a
+rational one costs; `commensurate_temperatures` serves `M` itself, and a test
+patches it to raise so that nothing in the kernel path can start using it.
+
+**The truncation error cancels the way the bandwidth does.** The tail of the
+ladder sum is asymptotically independent of the cut constants, so truncating it
+adds the same number to every diagram, which the map turns into `s x constant` —
+branch-odd, and removed by the branch partner. Measured: a kernel with 8 terms
+and one with 4096 agree to 2e-15. This is worth knowing in both directions. It
+means the sum length is cheap; it also means a kernel-level comparison cannot
+certify the ladder sum, which is why `tests/test_rtd_unequal.py` compares
+diagrams against the equal-temperature closed forms directly.
+
+**And QmeQ is a second oracle at a thermal bias.** Its RTD takes the
+finite-cutoff Ozaki route where this takes the wide-band closed form, and the two
+agree to 1e-15 independently of QmeQ's cutoff. Unlike `validation/negf` it keeps
+working when `U != 0`, which is the only independent check available there.
+
+A by-product: [explainer:eq:imagpart] is a cutoff-free closed form for the half
+of a diagram that §4.2 records as having none, and it holds at equal
+temperatures too. The equal-temperature path still uses the pole expansion,
+because switching it is a performance question and not a correctness one, and
+the two agree on observables to the expansion's own accuracy.

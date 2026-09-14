@@ -91,7 +91,7 @@ import numpy as np
 
 from ..kernel import Kernel, PairBasis
 from ..system import System
-from . import diagrams, integrals, pole_integrals
+from . import diagrams, integrals, unequal_integrals
 
 # Amplitude products below this are dropped. It is a convergence parameter, not
 # a convention: `tests/test_rtd_second_order.py` asserts that lowering it does
@@ -126,6 +126,7 @@ class DiagramRows:
     y: np.ndarray
     cut_energies: np.ndarray    # (3, n_rows) raw cut energies
     signed_mu: np.ndarray       # (2, n_rows) each line's mu times its eta
+    line_temperature: np.ndarray  # (2, n_rows) each line's lead temperature
 
     @property
     def size(self) -> int:
@@ -153,9 +154,15 @@ def _rows_for(
     channels: tuple[int, ...],
     sectors: dict[int, np.ndarray],
     amplitude_floor: float,
+    temperature: float,
     pinned: dict[int, int] | None = None,
 ) -> DiagramRows | None:
     """Build one family's table rows for one channel assignment.
+
+    ``temperature`` scales the dimensionless cut arguments ``x, g, y``, which
+    only the equal-temperature closed forms consume. At a thermal bias those
+    arguments have no meaning and the unequal-temperature path reads the raw
+    cut energies and the per-line temperatures instead.
 
     ``pinned`` fixes some labels to a single state instead of summing them over
     their whole charge sector. The coherence-indexed blocks use it to pin their
@@ -166,7 +173,6 @@ def _rows_for(
     """
     amplitudes = system.scaled_amplitudes
     energies = system.energies
-    temperature = float(system.temperature[0])
 
     grids: list[np.ndarray] = []
     for charge in sorted(sectors):
@@ -228,6 +234,12 @@ def _rows_for(
         family.electron_hole[family.matching[line][0]] * potentials[line]
         for line in range(len(family.matching))
     ])
+    # Each line's own lead temperature. Equal to `temperature` for every line
+    # unless the leads are thermally biased, which is the whole difference
+    # between the two integral paths in `_evaluate`.
+    line_temperature = np.array([
+        system.temperature[channel] for channel in channels
+    ])
 
     return DiagramRows(
         family=family,
@@ -243,33 +255,70 @@ def _rows_for(
         signed_mu=np.broadcast_to(
             line_mu[:, None], (len(line_mu), states.shape[1])
         ).copy(),
+        line_temperature=np.broadcast_to(
+            line_temperature[:, None], (len(line_temperature), states.shape[1])
+        ).copy(),
     )
 
 
-def _evaluate(rows: Sequence[DiagramRows], temperature: float, counting: bool):
+def _evaluate(
+    rows: Sequence[DiagramRows], temperature: float, counting: bool,
+    unequal: bool = False,
+):
     """Evaluate every row's diagram value and Laplace derivative.
 
-    A diagram enters the kernel as ``2 Re{s A J}``, so with ``J = Re J + i Im J``
+    A diagram enters the kernel as ``2 Re{s A J}``, so with
+    ``J = J' + i J''``
 
-        value = 2 s [ Re(A) Re(J) - Im(A) Im(J) ]
-        dvalue/dz = -2i s [ Re(A) d(Im J)/dE + Im(A) d(Re J)/dE ]
+        value = 2 s [ Re(A) J' - Im(A) J'' ]
+        dvalue/dz = -2i s [ Re(A) dJ''/dE + Im(A) dJ'/dE ]
 
-    ``Re J`` is the cutoff-free closed form; ``Im J`` needs the pole expansion.
-    Two consequences for what gets computed:
+    ``J''`` is multiplied by ``Im(A)``, which is exactly zero for a real
+    Hamiltonian, and ``dJ''/dE`` is needed only when counting. So one of the
+    four quadrants does not want ``J''`` at all, and the dispatch is that
+    quadrant against the other three.
 
-    * ``Im(A)`` vanishes identically for real tunnelling amplitudes, so the
-      current-only path with real amplitudes never touches the pole expansion --
-      which is ~80% of a second-order point.
-    * the derivative needs ``d(Im J)/dE`` whatever the amplitudes are, so
-      counting always pays for it. Asking for counting when you only want a
-      current is the one expensive mistake available here, and
-      ``counting=False`` is how not to make it.
+    **It is not wanted** -- real amplitudes, no counting -- the
+    equal-temperature closed forms of :mod:`qmeqng.rtd.integrals` evaluate
+    ``J'`` alone and ``J''`` is never formed.
+
+    **It is wanted** -- a flux, or counting, or a thermal bias --
+    :mod:`qmeqng.rtd.unequal_integrals` supplies both halves from one
+    evaluation of ``M^-`` [explainer:eq:specialisation,
+    explainer:eq:imagpart], cutoff free. At a thermal bias there is no choice;
+    at one temperature it is simply the cheaper of the two, because the
+    alternative is to evaluate ``J'`` and ``J''`` separately and the second of
+    those has no closed form outside this module.
+
+    Measured on a 16-state, 4-channel point (``scripts/benchmark.py``), the
+    quadrant that skips ``J''`` runs about eight times faster than routing it
+    through ``M^-`` would; the other three run 1.2-1.4 times faster through
+    ``M^-`` than through the pole expansion this dispatch replaced.
+
+    :mod:`qmeqng.rtd.pole_integrals` is therefore no longer on any production
+    path. It stays because it is the *independent* evaluation of ``J''`` that
+    grades [explainer:eq:imagpart] -- up to the regularisation constant of
+    [explainer:eq:polecutoff] -- in ``tests/test_rtd_unequal.py``, the same
+    role :mod:`qmeqng.rtd.integrals` keeps for ``J'`` at a thermal bias.
+
+    ## Where z enters, and why the derivative is imaginary
+
+    Each cut resolvent is ``1 / (z + i[dE_cut + sum eta omega])``. Factoring
+    out the ``i`` shows that ``z`` shifts every cut energy by ``-i z``, so the
+    shift is **uniform across all three cuts**, which is the tangent direction
+    the integrals are seeded with. Pairing the diagram with its index-inverted
+    partner, whose Laplace argument is ``-z*``, makes the second-order
+    contribution to ``dK/dz`` **purely imaginary**. That is a structural
+    property worth asserting rather than discovering: a real part in it means
+    the orientation of the Laplace derivative has been taken as ``d/dz`` where
+    the kernel wanted ``-i d/dz``, which is one of the three convention errors
+    this lineage has actually shipped (AGENTS.md, E7).
     """
     values: list[np.ndarray] = []
     derivatives: list[np.ndarray] = []
-    for topology, closed_form, closed_form_with_shift, exchange in (
-        (diagrams.DIRECT, integrals.direct, integrals.direct_with_shift, False),
-        (diagrams.EXCHANGE, integrals.exchange, integrals.exchange_with_shift, True),
+    for topology, closed_form, exchange in (
+        (diagrams.DIRECT, integrals.direct, False),
+        (diagrams.EXCHANGE, integrals.exchange, True),
     ):
         selected = [row for row in rows if row.family.topology == topology]
         if not selected:
@@ -281,7 +330,6 @@ def _evaluate(rows: Sequence[DiagramRows], temperature: float, counting: bool):
             return np.concatenate([getattr(row, name) for row in selected])
 
         branch = stack("branch_middle")
-        x, g, y = stack("x"), stack("g"), stack("y")
         signs = np.concatenate([
             np.full(row.size, float(row.family.sign)) for row in selected
         ])
@@ -291,7 +339,6 @@ def _evaluate(rows: Sequence[DiagramRows], temperature: float, counting: bool):
             [row.cut_energies for row in selected], axis=1
         )
         line_mu = np.concatenate([row.signed_mu for row in selected], axis=1)
-        scale = math.pi / temperature
 
         magnitude = np.abs(real).max(initial=0.0)
         phased = np.abs(imaginary).max(initial=0.0) > (
@@ -301,35 +348,42 @@ def _evaluate(rows: Sequence[DiagramRows], temperature: float, counting: bool):
             # Roundoff, not physics: drop it so the product below is exactly
             # the real-amplitude expression.
             imaginary = np.zeros_like(imaginary)
-        needs_poles = counting or phased
-        if counting:
-            closed, closed_shift = closed_form_with_shift(branch, x, g, y)
-            pole, pole_shift = pole_integrals.imaginary_part_with_shift(
-                exchange, branch, energies[0], energies[1], energies[2],
-                temperature, line_mu[0], line_mu[1],
-            )
-        else:
-            closed = closed_form(branch, x, g, y)
-            closed_shift = None
-            pole = (
-                pole_integrals.imaginary_part(
-                    exchange, branch, energies[0], energies[1], energies[2],
-                    temperature, line_mu[0], line_mu[1],
-                )
-                if needs_poles
-                else np.zeros_like(closed)
-            )
-            pole_shift = None
 
-        values.append(
-            2.0 * signs * (real * scale * closed - imaginary * pole)
-        )
+        # Which integral path. The thermal-bias closed form supplies J' and
+        # J'' from a single evaluation of M^- [explainer:eq:specialisation,
+        # explainer:eq:imagpart], so it is the cheaper route whenever J'' is
+        # wanted at all. The equal-temperature closed forms win only when it is
+        # not -- a real amplitude product and no counting -- and they win by a
+        # lot there, because then they never evaluate it rather than evaluating
+        # it and multiplying by zero. A thermal bias leaves no choice: the Bose
+        # identity the closed forms rest on needs one exponential scale
+        # [explainer:sec:dTbreaks].
+        if unequal or counting or phased:
+            line_t = np.concatenate(
+                [row.line_temperature for row in selected], axis=1
+            )
+            arguments = (
+                exchange, branch, energies[0], energies[1], energies[2],
+                line_mu[0], line_t[0], line_mu[1], line_t[1],
+            )
+            if counting:
+                first, first_shift, second, second_shift = (
+                    unequal_integrals.diagram_integrals_with_shift(*arguments)
+                )
+            else:
+                first, second = unequal_integrals.diagram_integrals(*arguments)
+                first_shift = second_shift = None
+        else:
+            first = (math.pi / temperature) * closed_form(
+                branch, stack("x"), stack("g"), stack("y")
+            )
+            second = np.zeros_like(first)
+            first_shift = second_shift = None
+
+        values.append(2.0 * signs * (real * first - imaginary * second))
         if counting:
             derivatives.append(
-                -2.0j * signs * (
-                    real * pole_shift
-                    + imaginary * scale * closed_shift / temperature
-                )
+                -2.0j * signs * (real * second_shift + imaginary * first_shift)
             )
         else:
             derivatives.append(np.zeros_like(values[-1]))
@@ -343,6 +397,7 @@ def population_block(
     counting: bool = True,
     amplitude_floor: float,
     temperature: float,
+    unequal: bool = False,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_dd``: four vertices, a population in and a population out.
 
@@ -360,12 +415,13 @@ def population_block(
     for family in diagrams.families(2):
         for channels in product(range(system.n_channels), repeat=2):
             built = _rows_for(
-                family, system, channels, sectors, amplitude_floor
+                family, system, channels, sectors, amplitude_floor,
+                temperature,
             )
             if built is not None:
                 rows.append(built)
 
-    values, derivatives = _evaluate(rows, temperature, counting)
+    values, derivatives = _evaluate(rows, temperature, counting, unequal)
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
     derivative_blocks: dict[tuple[int, ...], np.ndarray] = {}
@@ -430,6 +486,7 @@ def coherence_blocks(
     counting: bool = True,
     amplitude_floor: float,
     temperature: float,
+    unequal: bool = False,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and ``Sigma^(2)_ss``, together.
 
@@ -508,7 +565,7 @@ def coherence_blocks(
                 for channels in product(range(system.n_channels), repeat=2):
                     built = _rows_for(
                         family, system, channels, sectors, amplitude_floor,
-                        pinned,
+                        temperature, pinned,
                     )
                     if built is not None:
                         rows.append((built, row_pair, column_pair))
@@ -516,7 +573,9 @@ def coherence_blocks(
     if not rows:
         return blocks, derivative_blocks
 
-    values, derivatives = _evaluate([row for row, _, _ in rows], temperature, counting)
+    values, derivatives = _evaluate(
+        [row for row, _, _ in rows], temperature, counting, unequal
+    )
     slot = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 1}
     offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
     for topology in (diagrams.DIRECT, diagrams.EXCHANGE):
@@ -607,21 +666,22 @@ def second_order_kernel(
     ``retained`` -- the ones the reduction is going to keep as variables. Pass
     nothing and only ``dd`` is built.
 
-    Requires equal channel temperatures: the closed forms rest on the Bose
-    identity, which needs the two occupations to share an exponential scale
-    [explainer:sec:reduction]. The replacement is derived in the note
-    [explainer:sec:unequalT] and partly implemented in
-    :mod:`qmeqng.rtd.unequal_temperature`; ``ROADMAP.md`` WP6 owns the rest.
+    Unequal lead temperatures are allowed. They force the
+    :mod:`qmeqng.rtd.unequal_integrals` path, because the equal-temperature
+    closed forms rest on the Bose identity, which needs the two occupations to
+    share an exponential scale [explainer:sec:dTbreaks]. Counting and a
+    physical tunnel phase take the same path at one temperature, for the
+    reasons in :func:`_evaluate`.
+    Nothing else about the assembly changes: the enumeration, the cut energies,
+    the insertion and the bandwidth cancellation are all blind to a thermal bias
+    [explainer:sec:dTsafe].
     """
     if basis is None:
         basis = PairBasis.from_charges(system.charges)
-    if not system.equal_temperatures:
-        raise ValueError(
-            "the four-vertex closed forms are equal-temperature; channel "
-            f"temperatures are {system.temperature.tolist()}. Use "
-            "qmeqng.rtd.unequal_temperature for a thermal bias."
-        )
-    temperature = float(system.temperature[0])
+    unequal = not system.equal_temperatures
+    # The equal-temperature path's one scale. At a thermal bias it sets only
+    # the amplitude floor, and each line carries its own temperature instead.
+    temperature = float(np.min(system.temperature))
     if amplitude_floor is None:
         amplitude_floor = AMPLITUDE_FLOOR_SCALE * temperature**2
 
@@ -631,6 +691,7 @@ def second_order_kernel(
         counting=counting,
         amplitude_floor=amplitude_floor,
         temperature=temperature,
+        unequal=unequal,
     )
     if retained is not None and len(np.atleast_1d(retained)):
         extra, extra_derivatives = coherence_blocks(
@@ -639,6 +700,7 @@ def second_order_kernel(
             counting=counting,
             amplitude_floor=amplitude_floor,
             temperature=temperature,
+            unequal=unequal,
         )
         for store, source in (
             (blocks, extra), (derivative_blocks, extra_derivatives),

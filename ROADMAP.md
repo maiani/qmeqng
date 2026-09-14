@@ -122,45 +122,76 @@ complete kernel gives both cumulants the same order, so a mismatch is a
 diagnosis that the kernel is incomplete — and the kernel was. See
 `docs/derivations.md` §4.1 and §1.2.
 
-## WP6 — Unequal temperatures above first order · **partial**
+## WP6 — Unequal temperatures above first order · **done**
 
-**Done: the mathematics.** `rtd/unequal_temperature.py` evaluates the
-two-temperature master integral [explainer:eq:master] in the wide-band limit,
-with no bandwidth parameter and no two-dimensional quadrature — `L` cutoff-free,
-`P` as a finite sum of `p + q` digamma pairs, `Q` as an absolutely convergent
-residue sum, plus the derivatives and the one removable singularity. Every piece
-is checked against the integral it replaces, as a *law* rather than a tolerance:
-the residual falls as `1/D`, because the closed form is the infinite-band limit
-and a quadrature has to stop somewhere.
+`RTD2` and `RTDnoise` accept a thermal bias. `rtd/unequal_integrals.py` is the
+integral path a biased system takes, and it replaces *both* equal-temperature
+modules at once: `rtd/integrals.py`, whose closed forms rest on a Bose identity
+that needs one exponential scale, and `rtd/pole_integrals.py`, whose Ozaki
+expansion is used as quadrature for the imaginary part. Nothing else about the
+assembly changes — the enumeration, the cut energies, the insertion and the
+bandwidth cancellation are all blind to the bias [explainer:sec:dTsafe].
 
-Temperatures are snapped onto one grid for the whole device, because a closed
-form of finitely many digammas exists only for rational ratios
-[explainer:eq:commensurate] and an `N`-terminal device has `N^2` line pairs that
-must all be commensurate *simultaneously*. The caller passes a tolerance; the
-result is exact for the snapped temperatures rather than approximate for the
-requested ones, and the snapped values are reported.
+**The map.** [explainer:eq:specialisation] and [explainer:eq:imagpart] say which
+master integral a diagram is: `a_k = s E_k - i0` for all three cut constants,
+each line's chemical potential carrying its own electron--hole sign, and
 
-**Not done: the wiring, and it is blocked on a gap in the note.**
-[explainer:sec:masterint] asserts that every second-order diagram is a
-specialisation of the master integral and never carries it out — there is no
-unequal-temperature analogue of [explainer:eq:diagramvalue]. Four things are
-needed and none are stated: which line is 1 and which is 2; whether each line
-carries `f` or `1 - f`; the infinitesimal imaginary parts as a function of the
-middle branch; and the overall constant, whose `1/T` has no obvious meaning when
-the two lines disagree about `T`. Measuring `M / D` at equal temperatures over
-random cut energies gives no constant, so the map is not a proportionality and
-cannot be recovered from an example.
+    J'  =  s Im M^-        J'' = - Re M^-
 
-It is deliberately **not** guessed. Both silent errors this lineage has produced
-were of exactly that shape — a connecting rule asserted rather than written,
-supplied by guesswork, with the guess passing every structural check. Recorded
-upstream as an open item; the route is the one that fixed `Sigma_dn`: write the
-rule in components and check it against the equal-temperature forms in the
-`dT -> 0` limit, where both sides are known.
+It was derived rather than guessed, for the reason recorded below, and checked
+where both sides are known — at one temperature, against the quoted closed forms
+and against the pole expansion, for both topologies and both branches at
+`mu != 0` and `T != 1`, with the residual falling linearly in the infinitesimal.
+The branch placement is the part no obvious test can see: the nested family
+admits four of the eight sign assignments and the crossed family admits one, so
+the topology with no closed form of its own is what fixes it
+([explainer:sec:branchplace], `check_unequalT_specialisation.py` upstream).
 
-Acceptance, unchanged: the `dT -> 0` limit reproduces the equal-temperature
-kernel, and a thermal-bias point matches the exact reference — which
-`validation/negf` can supply, since it is exact at unequal lead temperatures.
+**What it removed.** `J''` had no cutoff-free closed form and was the dominant
+cost of a second-order point; [explainer:eq:imagpart] is one, and it holds at
+equal temperatures too. And the rational temperature snap turns out not to be a
+cost of a kernel at all: the only piece of [explainer:eq:MQPL] that needs a
+common period is `P`, `P` is exactly the branch difference
+[explainer:eq:branchjump], and the branch a diagram calls for is the one without
+it [explainer:eq:Mminusclosed]. `commensurate_temperatures` therefore serves
+`M` itself and nothing in the kernel path reaches it —
+`tests/test_rtd_unequal.py` asserts that by patching it to raise.
+
+A second economy came out of the same structure. The leading truncation error of
+`Q` is asymptotically independent of the cut constants, so it enters a diagram as
+`s x constant` — branch-odd, and cancelled by the branch partner exactly as the
+bandwidth logarithm is. A kernel built with 8 ladder terms agrees with one built
+with 4096 to 2e-15. The shipped 256 buys accuracy in a *diagram*, which is what
+the map tests compare, and almost nothing in a kernel.
+
+**Cost.** Not a penalty. On a benchmark-sized point with complex hopping the
+thermal-bias path is about three times *faster* than the equal-temperature one —
+14s against 43s for a current, 40s against 87s with counting — because the Ozaki
+expansion evaluates three contour scales per row and the ladder sum one. The
+exception is real amplitudes with no counting, where the equal-temperature path
+skips the imaginary part entirely and the closed form cannot, since it supplies
+both halves at once. See `docs/derivations.md` §4.2 for what that implies for
+the equal-temperature path.
+
+**A second oracle, and the stronger one.** QmeQ evaluates the same
+unequal-temperature integrals by the other route — the finite-cutoff Ozaki
+construction, with `dband` kept as a numerical regulator — so it is an
+independent implementation of the same physics and not a second copy of this
+derivation. On a fluxed two-level model at `T2/T1 = 1.6` and at `sqrt 2`, over
+four couplings and a thousandfold range of that regulator, the two currents
+agree to **1e-15**, cutoff-independently. Two unrelated algorithms cannot agree
+on a wrong map, so this grades the specialisation rule rather than either
+quadrature — and unlike `validation/negf` it keeps working for interacting
+systems. `tests/test_qmeq_crosscheck.py`.
+
+**Acceptance, as stated.** The `dT -> 0` limit reproduces the equal-temperature
+kernel — asserted as a *rate*, since a wrong term that happens to be small would
+pass a tolerance — and, more strongly, forcing the biased path onto an unbiased
+system reproduces its current to 1e-9 and its noise to the accuracy of the
+expansion it replaces. Graded against `validation/negf`, which is exact at
+unequal lead temperatures: the current converges at fitted order 2.99 (single
+level), 3.005 (two levels with a flux), 3.005 (`T2/T1 = sqrt 2`) and 2.98 (a
+purely thermal bias at zero voltage), and the noise at 3.00.
 
 ## WP-degeneracy — second order without the non-degeneracy assumption · **done**
 
@@ -210,14 +241,73 @@ The blocks are built only when the reduction actually keeps a coherence: they
 cost four times the diagram families, so the kernel is built to match the
 reduction rather than the other way round.
 
-## WP7 — Performance, re-measured · **partial**
+## WP7 — Performance, re-measured · **done**
 
-The table in `AGENTS.md` predates the rewrite and is now wrong in both
-directions: the second-order assembly got much faster (the table architecture),
-and the pole expansion was reinstated (it is needed for complex amplitudes).
-Acceptance: all three implementations timed in one process again, and the
-`Im J` closed form -- which would delete the dominant cost -- either found or
-recorded as out of reach.
+Both halves of the acceptance: the `Im J` closed form was **found and
+adopted**, and all three implementations are timed in one process again by
+`scripts/benchmark.py`, which converts one QmeQ argument dict through
+`qmeqng.compat` so both solvers see the same eigensystem and refuses to print a
+timing unless their currents agree.
+
+**The dispatch.** [explainer:eq:imagpart] is a cutoff-free closed form for the
+half of a diagram that the Ozaki expansion used to supply, and it holds at one
+temperature as well as at a bias. `rtd/second_order.py::_evaluate` now routes on
+whether that half is wanted at all rather than on the temperatures: `Im J` is
+multiplied by `Im A` and differentiated only when counting, so real amplitudes
+with no counting never form it, and everything else takes the closed form.
+`rtd/pole_integrals.py` left the production path and stays as the independent
+evaluation that grades [explainer:eq:imagpart] up to [explainer:eq:polecutoff]
+— the same role `rtd/integrals.py` keeps for the real half under a bias. Both
+equal-temperature modules are oracles now, and that is the reason neither was
+deleted.
+
+**The bar, on the reference point** (16 states, 4 channels, 22 016 diagram
+rows, one process), against *both* of QmeQ's backends — the pure-Python one is
+like for like, the Cython one is what a QmeQ user runs:
+
+| | qmeq-ng | QmeQ pure Python | QmeQ Cython |
+|---|---|---|---|
+| real amplitudes, current only | 0.18 s | `pyRTD` 0.28 s | `RTD` **0.01 s** |
+| real amplitudes, with counting | 2.66 s | `pyRTDnoise` 24.3 s | `RTDnoise` 19.3 s |
+| flux, current only | 1.02 s | `pyRTD` 5.6 s | `RTD` 1.8 s |
+| flux, with counting | 2.54 s | `pyRTDnoise` 20.7 s | `RTDnoise` 16.6 s |
+
+Against pure Python, `AGENTS.md`'s previous record of 1.8x *above* the bar on
+noise becomes 9x below it. Against Cython there is one hole — the cheap quadrant
+— and three wins of 1.7–7.3x. Where the two differ by language the compiler
+wins; where they differ by algorithm it does not, by more than the compiler is
+worth. The marginal cost of counting moved from 1.03x to 2.5–15x, which is the
+fix and not a regression: the current-only path used to compute the counting
+integrals and throw them away.
+
+**And the floor moved.** The old profile — Ozaki sums ~80%, and 83% of a
+pole-sum call being Python overhead — describes code that no longer exists. The
+ladder sum is now 77–86% of a point that wants `Im J`, and it is *throughput*
+bound: 7.80 M complex `psi` evaluations at the 7.22 M/s scipy sustains is 1.08 s
+of arithmetic inside a 1.07 s wall. Nothing is left to batch.
+
+**A stale share, and the file that told the next reader not to look.** The cheap
+quadrant turned out to be spending a third of itself in the *first-order*
+assembly: a scalar Python loop in `coherence_source`, called twice. Vectorising
+it took that stage from 0.090 s to 0.009 s and the quadrant from 0.22 s to
+0.18 s, checked against the scalar implementation to 7e-16 on seven models
+including a flux, a thermal bias and a quasi-degenerate pair. It had been left
+alone on the authority of `ARCHITECTURE.md` E3, which measured it at 1.3% of a
+29 s point; the stage never moved and the denominator fell by a hundredfold. E3
+is now struck through with that lesson attached, which is the more useful
+artefact than the speedup.
+
+What is left in that quadrant is 64% second-order row building and 30%
+`reduce_kernel`, and the reduction is the next thing to look at if it matters.
+
+**One claim above is corrected.** WP6 recorded that the shipped 256 ladder terms
+"buy accuracy in a diagram and almost nothing in a kernel", measured on a
+two-level thermally biased model where a thirty-two-fold cut moved the kernel by
+1e-15. On the reference point a cut to 8 terms moves the current by 1.4e-6, and
+the error falls as roughly `terms^-3.5` to a floor of 3e-13 at 256. The
+branch-odd cancellation is real and partial; how much survives is model
+dependent. `AGENTS.md` carries the curve, and the sum length is a convergence
+parameter to be chosen by measurement rather than assumed generous.
 
 ## WP8 — Order 3, and energy and heat counting · **open**
 
@@ -233,34 +323,10 @@ not claims.
 Ordered by what unblocks what. Each step names the check that ends it, because
 "done" for a kernel means an executable check passed.
 
-## 1. Finish WP6 — the specialisation rule · *blocks the stated objective*
+## 1. Regenerate the benchmark points
 
-Everything else about unequal temperatures is built and verified. What is
-missing is one derivation: the map from a diagram to the master integral's cut
-constants, which [explainer:sec:masterint] asserts and never carries out.
-
-1. **Derive it in components.** For each topology and branch word, put the
-   diagram's double integral into the form of [explainer:eq:master] and read
-   off the four unknowns: which line is 1 and which is 2, whether each carries
-   `f` or `1 - f`, the imaginary parts as a function of the middle branch, and
-   the overall constant.
-2. **Check it where both sides are known.** At `dT = 0` the answer must
-   reproduce the equal-temperature closed forms for every family and every
-   argument. That is a closed comparison, which is what makes this derivation
-   safe to do and the reason not to guess it — the same route that settled
-   `Sigma_dn`.
-3. **Wire it in,** with the bandwidth term's coefficient asserted to cancel
-   between branch partners rather than assumed to.
-4. **Grade it.** `validation/negf` is exact at unequal lead temperatures, so a
-   thermal-bias point has a real oracle.
-
-*Ends when*: `dT -> 0` reproduces the equal-temperature kernel to 1e-14, and a
-thermal-bias current converges at relative order 2 against the exact reference.
-
-## 2. Regenerate the benchmark points
-
-Depends on nothing but step 1 if thermal-bias points are wanted; the degenerate
-points can go first.
+Nothing blocks this now: WP6 landed, so thermal-bias points are available
+alongside the degenerate ones.
 
 1. **Choose the point set.** Existing points, plus degenerate ones — and those
    should be **non-interacting and weakly coupled**. Non-interacting because
@@ -286,7 +352,7 @@ points can go first.
 *Ends when*: every shipped point is either certified by an independent
 implementation or explicitly marked as not, and the spec names no mechanism.
 
-## 3. Make the trust argument strong enough to stand alone
+## 2. Make the trust argument strong enough to stand alone
 
 The three oracles stay in the authoring pipeline regardless — they cost nothing
 when they are not generating, and they are the only thing that has ever caught
@@ -303,10 +369,8 @@ a silent error here. What would let them be *relied on less*:
    "we believe the interacting degenerate corner" into "it runs nothing the
    graded corners do not".
 
-## 4. Then the remaining scope
+## 3. Then the remaining scope
 
-* **WP7**, performance, re-measured now that the second-order assembly has
-  changed twice and the coherence blocks cost four times the families.
 * **WP8**, order 3 and energy/heat counting. The enumeration is already order
   generic and the note has both sections; what is missing is the order-3
   integrals and the energy moments of the same diagrams.

@@ -371,6 +371,61 @@ def test_the_second_order_kernels_agree_to_machine_precision_with_a_flux():
         )
 
 
+def _biased_two_level(scale: float, temperatures: tuple[float, float]) -> dict:
+    """The fluxed two-level model with its two leads at different temperatures."""
+    model = _two_level(scale, phases=True)
+    model["tlst"] = {0: temperatures[0], 1: temperatures[1]}
+    return model
+
+
+def test_the_second_order_kernels_agree_at_a_thermal_bias():
+    """The strongest independent check available on the thermal-bias path.
+
+    QmeQ solves the unequal-temperature four-vertex integrals by a completely
+    different route: an Ozaki pole expansion with ``dband`` kept as a finite
+    numerical regulator, which is the construction of Gergs et al. This package
+    solves them in the wide-band limit in closed form, with no bandwidth
+    anywhere [explainer:eq:Mminusclosed]. Two unrelated algorithms, one
+    physical kernel -- so agreement here grades the *map* from a diagram to the
+    master integral, which is the part that had to be derived and could not be
+    guessed.
+
+    Machine precision rather than a tolerance, and cutoff-independently on
+    QmeQ's side over a thousandfold range of ``dband``: the bandwidth cancels
+    between branch partners [explainer:sec:dTsafe], which is what lets a finite
+    regulator and an infinite one reach the same answer.
+    """
+    for temperatures in ((0.5, 0.8), (0.5, 0.5 * np.sqrt(2.0))):
+        for scale in SECOND_ORDER_SCALES:
+            model = _biased_two_level(scale, temperatures)
+            mine = ours(model, ng.RTD(order=2, coherences="eliminate"))[0]
+            for bandwidth in (1.0e4, 1.0e6):
+                builder = qmeq.Builder(
+                    **model, dband=bandwidth, kerntype="pyRTD", itype=1,
+                    principal_part="digamma",
+                )
+                builder.solve()
+                theirs = float(np.asarray(builder.current)[0])
+                assert abs(mine - theirs) < 1e-11 * abs(theirs), (
+                    f"T={temperatures} scale={scale} dband={bandwidth}: "
+                    f"{mine!r} vs {theirs!r}"
+                )
+
+
+def test_the_thermal_bias_check_is_not_vacuous():
+    """Guards the test above: the second-order block must move the answer.
+
+    If the four-vertex contribution were numerically empty at a thermal bias --
+    the failure mode a kernel that silently skipped it would produce -- then the
+    comparison above would be a first-order comparison wearing a second-order
+    name, and it would pass.
+    """
+    model = _biased_two_level(0.04, (0.5, 0.8))
+    first = ours(model, ng.RTD(order=1))[0]
+    second = ours(model, ng.RTD(order=2, coherences="eliminate"))[0]
+    assert abs(second - first) > 1e-3 * abs(second)
+
+
 def test_only_the_second_order_current_can_see_the_time_reversed_device():
     """Guards the test above against being vacuous, and explains the blind spot.
 

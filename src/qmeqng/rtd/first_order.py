@@ -149,8 +149,21 @@ def coherence_source(
     Returns one matrix per transfer vector, shaped ``(n_states, n_coherences)``.
     """
     energies, charges = system.energies, system.charges
-    pairs = basis.pairs[basis.n_populations:]
-    n_states, n_coherences = system.n_states, len(pairs)
+    pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
+    n_states = system.n_states
+    ket_of, bra_of = pairs[:, 0], pairs[:, 1]
+    sector = charges[ket_of]
+
+    # Which (row, column) pairs each family reaches, as masks rather than as
+    # branches inside a loop. A sandwich term lands one charge sector away; a
+    # same-side term stays in the sector and survives only on the row that
+    # shares an index with the coherence.
+    rises = charges[:, None] == sector[None, :] + 1
+    falls = charges[:, None] == sector[None, :] - 1
+
+    raising = charges[:, None] == charges[None, :] + 1
+    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+
     blocks: dict[tuple[int, ...], np.ndarray] = {}
 
     def target(channel: int, transfer: int) -> np.ndarray:
@@ -158,69 +171,69 @@ def coherence_source(
         key[channel] = transfer
         key = tuple(key)
         if key not in blocks:
-            blocks[key] = np.zeros((n_states, n_coherences), dtype=complex)
+            blocks[key] = np.zeros((n_states, len(pairs)), dtype=complex)
         return blocks[key]
 
     for channel in range(system.n_channels):
-        amplitude = system.scaled_amplitudes[channel]
-        temperature = float(system.temperature[channel])
-        mu = float(system.mu[channel])
+        # Masked to the charge-raising pattern, so every sum over a virtual
+        # state below can run over *all* states: the wrong sectors carry a zero
+        # amplitude and drop out. That is what replaces the charge tests.
+        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        scaled = (transition - system.mu[channel]) / float(
+            system.temperature[channel]
+        )
+        # The four vertex weights, at every charge-raising transition at once.
+        ket_electron = vertex_weight(+1, +1, scaled)
+        bra_electron = vertex_weight(-1, +1, scaled)
+        ket_hole = vertex_weight(+1, -1, scaled)
+        bra_hole = vertex_weight(-1, -1, scaled)
 
-        def weight(raising_energy: float, hole: bool, phase: int) -> complex:
-            """``pi f + phase i phi`` at a charge-raising transition energy."""
-            x = (raising_energy - mu) / temperature
-            occupation = specfunc.fermi(-x) if hole else specfunc.fermi(x)
-            return PI * float(occupation) + phase * 1j * float(specfunc.phi(x))
+        # Sandwich terms [explainer:eq:Wdn_e], [eq:Wdn_h]: the arithmetic mean
+        # of the two Fermi functions and the difference of the two principal
+        # values, which is what the two branch signs produce.
+        electron = (
+            amplitude[:, ket_of] * np.conj(amplitude[:, bra_of])
+            * (ket_electron[:, ket_of] + bra_electron[:, bra_of])
+        )
+        target(channel, +1)[...] += np.where(rises, electron, 0.0)
 
-        for column, (ket, bra) in enumerate(pairs):
-            charge = int(charges[ket])
-            for row in range(n_states):
-                # Sandwich terms: both vertices on opposite sides of rho, so
-                # the pair lands on a population one sector away and the line
-                # completes a transfer [explainer:eq:Wdn_e], [eq:Wdn_h].
-                if charges[row] == charge + 1:
-                    pair = amplitude[row, ket] * np.conj(amplitude[row, bra])
-                    target(channel, +1)[row, column] += pair * (
-                        weight(energies[row] - energies[ket], False, +1)
-                        + weight(energies[row] - energies[bra], False, -1)
-                    )
-                elif charges[row] == charge - 1:
-                    pair = amplitude[bra, row] * np.conj(amplitude[ket, row])
-                    target(channel, -1)[row, column] += pair * (
-                        weight(energies[bra] - energies[row], True, -1)
-                        + weight(energies[ket] - energies[row], True, +1)
-                    )
-                # Same-side terms: both vertices on one side, through a virtual
-                # state, so the charge returns and nothing is transferred. They
-                # only survive when the row shares an index with the coherence
-                # [explainer:eq:Wdn_sameside].
-                elif charges[row] == charge:
-                    block = target(channel, 0)
-                    for virtual in range(n_states):
-                        if charges[virtual] == charge + 1:
-                            gap = energies[virtual] - energies[row]
-                            if bra == row:
-                                block[row, column] -= (
-                                    amplitude[virtual, ket]
-                                    * np.conj(amplitude[virtual, row])
-                                ) * weight(gap, False, -1)
-                            if ket == row:
-                                block[row, column] -= (
-                                    amplitude[virtual, row]
-                                    * np.conj(amplitude[virtual, bra])
-                                ) * weight(gap, False, +1)
-                        elif charges[virtual] == charge - 1:
-                            gap = energies[row] - energies[virtual]
-                            if bra == row:
-                                block[row, column] -= (
-                                    amplitude[row, virtual]
-                                    * np.conj(amplitude[ket, virtual])
-                                ) * weight(gap, True, -1)
-                            if ket == row:
-                                block[row, column] -= (
-                                    amplitude[bra, virtual]
-                                    * np.conj(amplitude[row, virtual])
-                                ) * weight(gap, True, +1)
+        hole = (
+            amplitude[bra_of, :].T * np.conj(amplitude[ket_of, :].T)
+            * (bra_hole[bra_of, :].T + ket_hole[ket_of, :].T)
+        )
+        target(channel, -1)[...] += np.where(falls, hole, 0.0)
+
+        # Same-side terms [explainer:eq:Wdn_sameside]: both vertices on one
+        # side of rho through a virtual state ``v``, so the charge returns and
+        # nothing is transferred. They survive only on the row that shares an
+        # index with the coherence, and the sum over ``v`` is a matrix product
+        # once the charge test is the amplitude mask above. Written with the
+        # index sum each product performs, because that is the only way to
+        # check one by reading:
+        #
+        #   on_bra[c, r] = sum_v  A[v, c] conj(A[v, r]) Phi^-(E_v - E_r)
+        #                + sum_v  A[r, v] conj(A[c, v]) Phi^-(E_r - E_v)
+        #   on_ket[r, b] = sum_v  A[v, r] conj(A[v, b]) Phi^+(E_v - E_r)
+        #                + sum_v  A[b, v] conj(A[r, v]) Phi^+(E_r - E_v)
+        #
+        # with the electron family carrying the first line of each and the hole
+        # family the second.
+        on_bra = (
+            amplitude.T @ (np.conj(amplitude) * bra_electron)
+            + ((amplitude * bra_hole) @ np.conj(amplitude).T).T
+        )
+        on_ket = (
+            (amplitude * ket_electron).T @ np.conj(amplitude)
+            + (np.conj(amplitude) * ket_hole) @ amplitude.T
+        )
+
+        # The row a same-side term lands on is the coherence's own bra (resp.
+        # ket), so each column contributes to exactly one row -- and to a
+        # *different* one for the two families, since a coherence has ket != bra.
+        same_side = target(channel, 0)
+        column = np.arange(len(pairs))
+        np.subtract.at(same_side, (bra_of, column), on_bra[ket_of, bra_of])
+        np.subtract.at(same_side, (ket_of, column), on_ket[ket_of, bra_of])
     return blocks
 
 
@@ -303,12 +316,13 @@ def first_order_kernel(
     # relative signs. Replace it rather than add to it.
     if basis.n_coherences:
         populations, coherences = basis.populations, basis.coherences
-        for key, block in coherence_source(system, basis).items():
+        source = coherence_source(system, basis)
+        for key in source:
             if key not in blocks:
                 blocks[key] = np.zeros((basis.size, basis.size), dtype=complex)
         for key in blocks:
             blocks[key][populations, coherences] = 0.0
-        for key, block in coherence_source(system, basis).items():
+        for key, block in source.items():
             blocks[key][populations, coherences] = block
 
     return Kernel(

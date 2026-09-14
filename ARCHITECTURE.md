@@ -19,9 +19,23 @@ takes 365 us, of which the 197 `psi` evaluations are 62 us. The remaining
 called on 197 elements or 12 million. Batching therefore buys nothing on the
 special functions themselves; it buys E1.
 
-**E3 — stage shares.** Ozaki pole sums ~80% of a point, closed-form integrals
+**E3 — stage shares.** ~~Ozaki pole sums ~80% of a point, closed-form integrals
 ~20%, and the *entire* first-order assembly 0.23 s = 1.3%. Optimising the
-first-order code is pointless; writing it for clarity is free.
+first-order code is pointless; writing it for clarity is free.~~
+
+**Superseded, and worth keeping as the failure mode.** Every number here was
+true, and the conclusion drawn from the last one stopped being true without any
+of them changing. The first-order assembly stayed at ~0.09 s while the point it
+was a share *of* went from 29 s to 0.2 s, so 1.3% became 31% — and `E3` sat in
+this file telling the next reader not to look there. It was a scalar Python loop
+over coherence columns, evaluating `fermi` and `phi` one element at a time,
+exactly the pattern `D1` removes from the second-order path; `coherence_source`
+was also being called twice. Vectorised, it is 0.009 s and 4%.
+
+A share is a property of a ratio, not of the code in the numerator. Record
+shares with the denominator that produced them, and re-measure before citing
+one. Current stage shares are in `AGENTS.md`, which `scripts/benchmark.py`
+regenerates.
 
 **E4 — the bar.** QmeQ pure Python on the same point, one process:
 `pyRTD` 8.8 s (current only), `pyRTDnoise` 16.4 s (with counting), against
