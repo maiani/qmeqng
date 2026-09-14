@@ -297,8 +297,29 @@ alone on the authority of `ARCHITECTURE.md` E3, which measured it at 1.3% of a
 is now struck through with that lesson attached, which is the more useful
 artefact than the speedup.
 
-What is left in that quadrant is 64% second-order row building and 30%
+What is left in that quadrant is 64% second-order row building and 29%
 `reduce_kernel`, and the reduction is the next thing to look at if it matters.
+
+**The algorithmic pass that followed.** The floor was `psi` throughput, so the
+lever was fewer evaluations, and there were two, both pure NumPy:
+`polygamma_complex` now shifts on a gathered subset (only ~5% of a kernel's
+arguments need it, and masking in place still paid a full pass per iteration)
+and evaluates its series by Horner in `1/z^2` rather than as seven complex
+powers; and the ladder head uses `psi(z+1) = psi(z) + 1/z`, whose sites are
+spaced by `T_1/T_2` and so by exactly 1 whenever the two lines share a
+temperature -- which the dispatch above made the common case. `psi` calls fell
+from 7.80 M to 2.19 M and `polygamma` from 7.85 M to 2.24 M, the three
+expensive quadrants got 2.1-2.2x faster, and against compiled QmeQ they now win
+by 3.1-14x rather than 1.7-7.3x. The first change leaves the answer unchanged
+to 1e-17; the second moves a current by 7.6e-13, which is the size of the
+truncation already present at 256 terms and comes from 13-ulp differences
+between two independently rounded `psi` evaluations, not from the walk --
+blocking it does not reduce it.
+
+A compiled backend is the next factor and a smaller one: ~3x on the expensive
+quadrants and nothing on the cheap one. `AGENTS.md` carries the measured
+comparison of `scipy`, JAX and numba, and why numba is the shape that fits if
+it is ever taken.
 
 **One claim above is corrected.** WP6 recorded that the shipped 256 ladder terms
 "buy accuracy in a diagram and almost nothing in a kernel", measured on a

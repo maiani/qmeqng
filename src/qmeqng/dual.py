@@ -145,6 +145,17 @@ def primal(value: Dual | np.ndarray | float) -> np.ndarray:
     return value.value if isinstance(value, Dual) else np.asarray(value)
 
 
+def cumulative_sum(
+    value: Dual | np.ndarray, axis: int = -1
+) -> Dual | np.ndarray:
+    """``np.cumsum`` that carries the tangent, which is linear so it just sums."""
+    if not isinstance(value, Dual):
+        return np.cumsum(value, axis=axis)
+    return Dual(
+        np.cumsum(value.value, axis=axis), np.cumsum(value.tangent, axis=axis)
+    )
+
+
 def where(
     mask: np.ndarray,
     when_true: Dual | np.ndarray,

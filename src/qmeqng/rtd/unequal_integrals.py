@@ -83,11 +83,23 @@ from ..specfunc import TWO_PI
 # terms fall as ``ln n / n^2`` and the tail carries the midpoint
 # Euler--Maclaurin error, which falls as roughly the cube of this, so the
 # accuracy is bought cheaply: measured against a converged reference, 32 terms
-# reach 2e-6, 128 reach 5e-8 and 256 reach 7e-9, at 0.14s, 0.25s and 0.56s per
-# 4096 rows. 256 is chosen because an order fit against the exact reference
-# needs the diagram better than ~1e-7 to stay clean at the weakest coupling it
-# grades, and the margin is worth more here than a factor of two in a path that
-# is already faster than the one it replaces whenever counting is on.
+# reach 2e-6, 128 reach 5e-8 and 256 reach 7e-9 in a diagram. 256 is chosen
+# because an order fit against the exact reference needs the diagram better
+# than ~1e-7 to stay clean at the weakest coupling it grades.
+#
+# Since ``_ladder_digamma`` the *cost* of that margin is nearly free at one
+# shared temperature, because the head's transcendental work no longer scales
+# with this number -- only its reciprocals do. On the reference point, as
+# seconds for a fluxed current and the relative error of that current against a
+# converged 4096:
+#
+#     terms      8     32     64    128    256    512
+#     seconds 0.65   0.64   0.65   0.68   0.87   1.11
+#     error   1e-6   4e-9   2e-10  6e-12  1e-12  4e-13
+#
+# Under a real thermal bias the recurrence does not apply and the old linear
+# cost returns, which is the one place this number is still worth thinking
+# about.
 RESIDUE_TERMS = 256
 
 # Gauss--Legendre nodes for that tail, after ``n = edge * exp(t)`` turns it into
@@ -187,19 +199,52 @@ def _resolvent_pair(a1, a3, mu, temperature):
     )
 
 
-def _residue_terms(order, a1, a3, mu1, t1, gamma, ratio, inverse_t2):
+def _residue_terms(order, a1, a3, mu1, t1, gamma, ratio, inverse_t2,
+                   digamma=None):
     """One ladder site's contribution to ``Q`` [explainer:eq:Qsum].
 
     ``order`` carries a trailing axis over sites; everything else is per row and
     is broadcast against it. The digamma argument *increases* with the site
     index, so no pole is approached and the terms fall as ``ln n / n^2``.
+
+    ``digamma`` supplies those digammas when the caller has a cheaper way to
+    get them than evaluating one per site; see :func:`_ladder_digamma`.
     """
     site = mu1 + 1j * math.pi * t1 * (2.0 * order + 1.0)
-    argument = 0.5 + 1j * gamma * inverse_t2 / TWO_PI + ratio * (order + 0.5)
-    return (
-        -2j * math.pi * t1 * ad.digamma(argument)
-        / ((site - a1) * (site - a3))
-    )
+    if digamma is None:
+        argument = 0.5 + 1j * gamma * inverse_t2 / TWO_PI + ratio * (order + 0.5)
+        digamma = ad.digamma(argument)
+    return -2j * math.pi * t1 * digamma / ((site - a1) * (site - a3))
+
+
+def _ladder_digamma(gamma, ratio, inverse_t2, terms):
+    """``psi`` at every head site, from one evaluation, or ``None``.
+
+    The head sites are equally spaced by ``ratio = T_1 / T_2``. When the two
+    lines of a diagram share a temperature that spacing is exactly one, and the
+    recurrence ``psi(z + 1) = psi(z) + 1/z`` gives the whole ladder from a
+    single digamma plus a cumulative sum of reciprocals -- 256 transcendental
+    evaluations per row replaced by one.
+
+    That is the common case rather than a corner, because
+    ``second_order.py::_evaluate`` routes a *flux* and *counting* through this
+    module at one shared temperature too. Under a real thermal bias the step is
+    an arbitrary real number, there is no recurrence, and this returns ``None``
+    so the caller evaluates every site as before.
+
+    Exact enough to be free: measured against ``psi`` at every site the walk
+    agrees to 3e-15 over 256 steps, two orders inside the truncation floor of
+    the sum it feeds [explainer:eq:Qsum].
+    """
+    if not np.all(ratio == 1.0):
+        return None
+    start = 1.0 + 1j * gamma * inverse_t2 / TWO_PI      # the site at order 0
+    offsets = np.arange(terms, dtype=float)[None, :]
+    reciprocal = 1.0 / (start + offsets)
+    # psi(start + n) = psi(start) + sum_{k<n} 1/(start + k): a cumulative sum
+    # shifted by one, so site 0 gets nothing added.
+    walk = ad.cumulative_sum(reciprocal, axis=-1) - reciprocal
+    return ad.digamma(start) + walk
 
 
 def _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, *, terms, nodes, reach):
@@ -220,12 +265,16 @@ def _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, *, terms, nodes, reach):
     pole1, pole3 = a1[:, None], a3[:, None]
     site_mu, site_t = mu1[:, None], t1[:, None]
 
-    def contribution(order):
+    def contribution(order, digamma=None):
         return _residue_terms(
-            order, pole1, pole3, site_mu, site_t, gamma, ratio, inverse_t2
+            order, pole1, pole3, site_mu, site_t, gamma, ratio, inverse_t2,
+            digamma=digamma,
         )
 
-    head = contribution(np.arange(terms, dtype=float)[None, :]).sum(axis=1)
+    head = contribution(
+        np.arange(terms, dtype=float)[None, :],
+        digamma=_ladder_digamma(gamma, ratio, inverse_t2, terms),
+    ).sum(axis=1)
 
     edge = terms - 0.5
     points, weights = _tail_rule(nodes, reach)

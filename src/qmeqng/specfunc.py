@@ -26,6 +26,7 @@ into one formula in ``rtd/first_order.py``.
 """
 from __future__ import annotations
 
+import functools
 import math
 
 import numpy as np
@@ -96,6 +97,33 @@ def diff2_phi(x: np.ndarray | float) -> np.ndarray:
     ) / (TWO_PI * TWO_PI)
 
 
+@functools.lru_cache(maxsize=8)
+def _series_coefficients(order: int) -> tuple[float, ...]:
+    """Horner coefficients of the asymptotic series, highest power first.
+
+    ``sum_k B_2k (2k+n-1)!/(2k)! / z^(2k+n)`` plus the leading ``(n-1)!/z^n``,
+    written as ``(1/z^n) * P(1/z^2)`` with ``P`` in Horner order. The ``n!/(2
+    z^(n+1))`` term carries an odd power and is added separately.
+    """
+    terms = [
+        bernoulli
+        * math.factorial(2 * (index + 1) + order - 1)
+        / math.factorial(2 * (index + 1))
+        for index, bernoulli in enumerate(_BERNOULLI)
+    ]
+    return tuple(reversed([float(math.factorial(order - 1))] + terms))
+
+
+class _SeriesTable:
+    """``_SERIES_COEFFICIENTS[order]``, memoised, so a call builds nothing."""
+
+    def __getitem__(self, order: int) -> tuple[float, ...]:
+        return _series_coefficients(order)
+
+
+_SERIES_COEFFICIENTS = _SeriesTable()
+
+
 def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
     """``psi^(order)(z)`` for complex ``z`` and ``order >= 1``, over arrays.
 
@@ -121,9 +149,21 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
         psi^(n)(z) ~ (-1)^(n-1) [ (n-1)!/z^n + n!/(2 z^(n+1))
                                   + sum_k B_2k (2k+n-1)! / ((2k)! z^(2k+n)) ].
 
-    The shift loop runs over the whole array at once, masking the elements that
-    still need shifting, so a single large-argument element does not force the
-    rest through extra iterations.
+    Two things about how that is arranged, both of which are worth a factor.
+
+    **The shift loop runs on a compressed copy.** On the arguments a kernel
+    produces only ~5% of elements have ``|z| < _SHIFT_THRESHOLD``; masking in
+    place still costs a full-array ``abs``, ``where`` and allocation per
+    iteration, so the loop used to move ~10 GB to do work on a twentieth of it.
+    Gathering the small elements once and looping over *those* leaves one full
+    pass and a cache-resident remainder.
+
+    **The series is Horner in ``1/z^2``.** Written term by term it asks for
+    ``z ** (2k + order)`` -- a complex power with a runtime exponent, which is
+    an ``exp(log)`` rather than a multiply -- and at the largest arguments a
+    kernel reaches (``|z| ~ 1e17``) the last of those is ``1e289``, one term
+    short of overflow. Horner needs neither: seven multiply-adds, and the
+    largest intermediate is ``1/z^2``.
     """
     if order < 1:
         raise ValueError(
@@ -131,35 +171,46 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
         )
     argument = np.array(z, dtype=complex, copy=True, ndmin=0)
     scalar_input = argument.ndim == 0
-    argument = np.atleast_1d(argument)
+    # Flat throughout: the gather below indexes elements, not rows, and callers
+    # pass transition matrices as often as columns.
+    shape = np.atleast_1d(argument).shape
+    argument = np.atleast_1d(argument).reshape(-1)
     accumulated = np.zeros_like(argument)
     factorial = float(math.factorial(order))
 
-    # Elements whose modulus is small are shifted up together. The loop count is
-    # bounded by _SHIFT_THRESHOLD plus the largest starting modulus.
-    for _ in range(int(_SHIFT_THRESHOLD) + 2):
-        small = np.abs(argument) < _SHIFT_THRESHOLD
-        if not small.any():
-            break
-        accumulated[small] -= (
-            (-1.0) ** order * factorial / argument[small] ** (order + 1)
-        )
-        argument = np.where(small, argument + 1.0, argument)
+    # Shift the small arguments up, on a gathered copy of just those. The loop
+    # count is bounded by _SHIFT_THRESHOLD plus the largest starting modulus,
+    # and each iteration compresses again, so an element leaves the work as
+    # soon as it is large enough.
+    position = np.flatnonzero(np.abs(argument) < _SHIFT_THRESHOLD)
+    if position.size:
+        small = argument[position]
+        gathered = np.zeros_like(small)
+        active = np.arange(small.size)
+        for _ in range(int(_SHIFT_THRESHOLD) + 2):
+            values = small[active]
+            gathered[active] -= (
+                (-1.0) ** order * factorial / values ** (order + 1)
+            )
+            values = values + 1.0
+            small[active] = values
+            active = active[np.abs(values) < _SHIFT_THRESHOLD]
+            if not active.size:
+                break
+        accumulated[position] = gathered
+        argument[position] = small
 
-    series = (
-        math.factorial(order - 1) / argument**order
-        + factorial / (2.0 * argument ** (order + 1))
-    )
-    for index, bernoulli in enumerate(_BERNOULLI):
-        power = 2 * (index + 1)
-        series += (
-            bernoulli
-            * math.factorial(power + order - 1)
-            / math.factorial(power)
-            / argument ** (power + order)
-        )
+    # The asymptotic series, as a polynomial in 1/z^2 evaluated by Horner.
+    inverse = 1.0 / argument
+    square = inverse * inverse
+    series = _SERIES_COEFFICIENTS[order][0]
+    for coefficient in _SERIES_COEFFICIENTS[order][1:]:
+        series = series * square + coefficient
+    series *= inverse ** order
+    series += factorial * 0.5 * inverse ** (order + 1)
+
     result = accumulated + (-1.0) ** (order - 1) * series
-    return result[0] if scalar_input else result
+    return result[0] if scalar_input else result.reshape(shape)
 
 
 def ozaki_poles_and_residues(contour_scale: float) -> np.ndarray:

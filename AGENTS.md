@@ -69,20 +69,18 @@ the honest bar. Quote both; quoting only the first is flattering.
 
 | | qmeq-ng | QmeQ pure Python | QmeQ Cython |
 |---|---|---|---|
-| real amplitudes, current only | 0.18 s | `pyRTD` 0.28 s | `RTD` **0.01 s** |
-| real amplitudes, with counting | 2.66 s | `pyRTDnoise` 24.3 s | `RTDnoise` 19.3 s |
-| flux, current only | 1.02 s | `pyRTD` 5.6 s | `RTD` 1.8 s |
-| flux, with counting | 2.54 s | `pyRTDnoise` 20.7 s | `RTDnoise` 16.6 s |
+| real amplitudes, current only | 0.30 s | `pyRTD` 0.43 s | `RTD` **0.02 s** |
+| real amplitudes, with counting | 2.11 s | `pyRTDnoise` 37.8 s | `RTDnoise` 29.6 s |
+| flux, current only | 0.96 s | `pyRTD` 9.5 s | `RTD` 3.0 s |
+| flux, with counting | 2.12 s | `pyRTDnoise` 36.8 s | `RTDnoise` 30.2 s |
 
-Against pure Python the bar is met or beaten everywhere. Against Cython there is
-**one** hole and three wins: the cheap quadrant is ~20x slower (on ~10 ms, so
-read the ratio loosely), and the other three are 1.7-7.3x faster than compiled
-QmeQ. Where the two differ by *language* the compiler wins; where they differ by
-*algorithm* -- the closed form for `Im J`, and skipping it when it is multiplied
-by zero -- the algorithm wins by more than the compiler is worth. That is the
-order to keep working in. Note also that QmeQ's own compiler buys it 20x on the
-cheap quadrant and only 1.2x on noise, so its noise cost is not in its compiled
-loops either.
+One run, one process; the absolute numbers drift several tens of per cent with
+machine state, which is why the ratios are the claim and the script prints
+them. Against pure Python the bar is beaten by 1.4x to 18x. Against Cython
+there is **one** hole and three wins: the cheap quadrant is ~15x slower (on
+~20 ms, so read that loosely), and the other three are 3.1x to 14x faster than
+compiled QmeQ. Where the two differ by *language* the compiler wins; where they
+differ by *algorithm* the algorithm wins by more than the compiler is worth.
 
 Two structural changes got here, and neither was a compiler. The diagram set
 became a table evaluated over columns, which recovered the per-call overhead
@@ -97,68 +95,82 @@ integrals and discard them.
 
 | | current only | with counting | factor |
 |---|---|---|---|
-| QmeQ Cython | 0.01 s | 19.3 s | ~1900x |
-| qmeq-ng, real amplitudes | 0.18 s | 2.66 s | 15x |
-| qmeq-ng, with a flux | 1.02 s | 2.54 s | 2.5x |
+| QmeQ Cython | 0.02 s | 29.6 s | ~1500x |
+| qmeq-ng, real amplitudes | 0.30 s | 2.11 s | 7.0x |
+| qmeq-ng, with a flux | 0.96 s | 2.12 s | 2.2x |
 
-**Where the time goes now, and what the floor is.** The old profile --- Ozaki
-pole sums ~80%, closed forms ~20%, first-order assembly 1.3% --- describes code
-that no longer exists. Re-measured on the same point:
+**Where the time goes now, and what the floor is.** Re-measured on the same
+point after the special-function pass:
 
 | quadrant | wall | second order | reduction | first order |
 |---|---|---|---|---|
-| real, current only | 0.18 s | 64% | 30% | 4% |
-| flux, current only | 1.02 s | 94% | 5% | 1% |
-| real, with counting | 2.66 s | 97% | 2% | 0% |
+| real, current only | 0.35 s | 64% | 29% | 4% |
+| flux, current only | 1.01 s | 86% | 11% | 1% |
+| real, with counting | 2.21 s | 93% | 5% | 1% |
 
-Inside "second order" the ladder sum of [explainer:eq:Qsum] is 77% of the flux
-quadrant and 86% of the counting one; in the cheap quadrant it is not evaluated
-at all and what is left is row building and the closed forms.
+The floor used to be `psi` throughput, and the way through a floor is fewer
+evaluations rather than faster ones. Two changes took it, both pure NumPy, both
+leaving the answer bit-identical or inside the sum's own truncation:
 
-And the ladder sum is now **throughput bound, not overhead bound**, which is the
-statement the table above used to contradict. The flux/current point evaluates
-7.80 M complex `psi`; at the 7.22 M/s that `scipy.special.psi` sustains on one
-large array, that is 1.08 s of arithmetic inside a 1.07 s wall. There is no
-call overhead left to recover. With counting it also evaluates 7.85 M
-`polygamma_complex` at 10.9 M/s, so the special-function floor is ~1.8 s of a
-2.6 s point and the remaining third is dual-number arithmetic.
+* **`polygamma_complex` shifts on a gathered subset and Horners its series.**
+  Only ~5% of a kernel's arguments have `|z| < 16`, but masking in place still
+  costs a full `abs`, `where` and allocation per iteration -- ~10 GB of traffic
+  to do work on a twentieth of the data. And the series asked for `z ** (2k+n)`,
+  a complex power with a runtime exponent, reaching `1e289` at the largest
+  arguments a kernel produces. 2.4x on its own, output unchanged to 1e-17.
+* **The ladder head uses the digamma recurrence.** Its sites are spaced by
+  `T_1 / T_2`, which is exactly 1 whenever the two lines share a temperature --
+  the common case, since the dispatch above sends a flux and counting here at
+  one temperature too. `psi(z+1) = psi(z) + 1/z` then gives 256 sites from one
+  digamma and a cumulative sum of reciprocals.
 
-So the way through the floor is **fewer evaluations, not faster ones**, and the
-one knob that changes the count is the ladder length `RESIDUE_TERMS`. Its cost
-and its accuracy on the reference point, against a converged `terms=4096`:
+Together: **`psi` calls fell from 7.80 M to 2.19 M and `polygamma` from 7.85 M
+to 2.24 M**, and the three expensive quadrants got 2.1-2.2x faster. The cheap
+one did not move, because it barely touches either function -- it is 64% row
+building and 29% `reduce_kernel`, and that is where the remaining work is.
 
-| terms | seconds | relative error |
-|---|---|---|
-| 8 | 0.45 | 1.4e-6 |
-| 32 | 0.51 | 4.3e-9 |
-| 64 | 0.58 | 1.6e-10 |
-| 128 | 0.73 | 5.9e-12 |
-| **256** (shipped) | 1.02 | 3.4e-13 |
+The one convergence parameter in that path, the ladder length
+`RESIDUE_TERMS`, is now nearly free up to ~128 terms because the head's
+transcendental work no longer scales with it; the cost and accuracy curve is
+recorded next to the constant. It is still a real convergence parameter -- WP6
+recorded it as buying "almost nothing in a kernel", measured on one model, and
+on the reference point a cut to 8 terms moves the current by 1.4e-6. Choose it
+by measurement, and note the recurrence does not apply under a real thermal
+bias, where the old linear cost returns.
 
-The shipped value sits just past the knee and close to the accuracy floor:
-halving it buys 1.4x and gives up seventeen-fold accuracy, which would put the
-kernel above the 1e-11 the QmeQ cross-check asserts. **This corrects a claim in
-WP6**, which measured the same knob on a two-level thermally biased model,
-found the kernel insensitive to a thirty-two-fold cut, and concluded that 256
-"buys almost nothing in a kernel". The branch-odd cancellation behind that is
-real and partial, and how much of the truncation error it removes is model
-dependent -- on the reference point, four orders of magnitude survive. Treat
-the sum length as a genuine convergence parameter.
+What is left in the special functions is now ~1.1 s of `psi` per counting
+point, still `scipy`'s compiled Cephes. Measured alternatives, on 7.85 M
+complex arguments, all agreeing with their reference to 4-7e-16:
 
-Real reductions from here would be structural: a closed form for the ladder
-tail (the Euler--Maclaurin remainder is currently summed), or reusing `psi`
-evaluations between the value and its Laplace derivative, which presently
-duplicate their arguments. Compiled backends come after those, not instead of
-them: a structural factor should not be paid for with a compiler.
+| | M args/s |
+|---|---|
+| `scipy.special.psi` | 3.45 |
+| JAX, jit, CPU | 5.73 |
+| numba, fused, 1 thread | 6.66 |
+| numba, fused, 20 threads | 57.0 |
+
+So a compiled backend is worth ~3x more on the expensive quadrants and nothing
+on the cheap one, and `numba` is the shape that fits: no build step, no
+generated sources, no `.pyx` twin to keep consistent, and `prange` where QmeQ
+needs an OpenMP shim. JAX ties it single-threaded and loses badly threaded,
+because the shift loop is data-dependent *per element* and XLA has no
+per-element control flow -- `lax.while_loop` carries the whole array until the
+worst element finishes, which is the multi-pass structure just removed.
+Decided against for now: it is a dependency and an optional second
+implementation, for a factor smaller than the two algorithmic ones already
+taken.
 
 **Keep the diagram set as data and evaluate over columns.** This is the
 standing instruction the numbers above came from, and it stays whatever they
 say next: a table with one row per diagram, integrals evaluated over whole
-arrays. Batching does not make the mathematics faster -- `psi` sustains the
-same rate on 200 elements as on 12 million -- it deletes the Python-side
-overhead around it, which is what made a scalar inner loop cost four times its
-own arithmetic. Do not hand-optimise those loops instead; that is how the
-inherited code became unreadable, and it is the option that buys least.
+arrays. What batching buys is the Python-side overhead around the mathematics,
+which is what made a scalar inner loop cost four times its own arithmetic; it
+does not make `psi` itself faster. But *how* the batch is written matters
+separately, as `polygamma_complex` showed: an array large enough to leave cache
+pays for every extra pass over it, so the arrangement to aim for is one pass
+over the data, not merely one call. Do not hand-optimise scalar loops instead;
+that is how the inherited code became unreadable, and it is the option that
+buys least.
 
 **Blocks are physics; elimination is linear algebra.** Keep them in separate
 modules. Schur complements compose, so one block assembly must serve every

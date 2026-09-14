@@ -246,9 +246,13 @@ regularisation constant of [explainer:eq:polecutoff] --- the same role
 `rtd/integrals.py` keeps for the real half once the leads are biased. Deleting
 either would leave the specialisation rule graded only against itself.
 
-What this did not remove is the ladder sum, which is now 77--86% of any point
-that wants `Im J` and is throughput bound rather than overhead bound. See
-`AGENTS.md` for the profile and for the accuracy/cost curve of its one knob.
+What this did not remove is the ladder sum, which is now most of any point that
+wants `Im J`. It was throughput bound on `psi` rather than overhead bound, so
+the lever was fewer evaluations: its head sites are spaced by `T_1/T_2`, which
+is exactly 1 whenever the two lines share a temperature, and the digamma
+recurrence then gives 256 sites from one evaluation. See `AGENTS.md` for the
+profile, and `rtd/unequal_integrals.py` for what that did to the cost of the
+one knob.
 
 ### 4.3 Unequal temperatures above first order
 
