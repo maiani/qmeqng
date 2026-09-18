@@ -23,19 +23,42 @@ That makes it the anchor for three things the explainer note lists as open:
 
 ## `qmeq_crosscheck/` -- comparison against QmeQ
 
-Maps an operating point onto QmeQ's builder and compares assembled
-observables. Author-side: needs QmeQ installed, and is skipped otherwise.
+Maps an operating point onto QmeQ's builder and compares assembled observables.
+Author-side: needs QmeQ installed, and is skipped otherwise.
 
-## `from-qmeq/` -- ported, and gone
+It carries its own `contracts.py` (the packet schema) and `dqd_model.py` (the
+Fock-space operators), which import nothing from `src/`. That is deliberate. A
+cross-check that reconstructs the density matrix with the operators of the code
+it is checking cannot detect an error in those operators, and `dqd_model.py` is
+an elementary construction anyone can read against the definitions.
+`tests/test_crosscheck_model.py` pins it.
 
-It held QmeQ's own structural test set for the RTD noise kernel -- column sums,
-current conservation, counted versus ordinary current, equilibrium, covariance
-symmetry, aggregate versus lead-resolved -- kept as something to port rather
-than rewrite. That is done: they are `tests/test_invariants.py`, restated for
-this package's interface and run against *every* method rather than one, with
-positivity and a cross-correlation check added. Its fixture loader was
-superseded by `tests/reference_data.py`.
+## Removed, and why
 
-Deleting it cost nothing and clarified something: those tests imported `qmeq`
-and asserted things about QmeQ, so they passed in this repository without
-exercising a single line of this package.
+Two things that lived here were never independent checks. Recording that is the
+point of this section: the directory's whole claim is independence, and the
+cheapest way to lose it is to keep comparing code against its own ancestry.
+
+`from-qmeq/` held QmeQ's own structural test set for the RTD noise kernel --
+column sums, current conservation, counted versus ordinary current,
+equilibrium, covariance symmetry, aggregate versus lead-resolved. Those are now
+`tests/test_invariants.py`, restated for this package's interface and run
+against *every* method rather than one, with positivity and a cross-correlation
+check added. The originals imported `qmeq` and asserted things about QmeQ, so
+they passed here without exercising a single line of this package.
+
+`reference/` held the inherited pre-rewrite solver. It shares its lineage and
+its derivations with `src/`, so agreement between the two established nothing.
+The nonsecular Lindblad Lamb shift is the worked example: the same spectrum was
+attached to the wrong intermediate charge sector in both, and in the benchmark
+oracle they were both descended from. Agreement between those implementations
+could not detect that common Lindblad error; it did not imply an error in their
+RTD results. What found it was a derivation from the
+source equations, and what pins it now is `tests/test_lindblad.py`, which
+integrates the two spectral principal values directly rather than comparing one
+implementation with another. Its packet schema and Fock-space operators moved
+to `qmeq_crosscheck/`, which is the only thing that still needed them.
+
+The frozen `tests/data/baseline.npz` went with `scripts/freeze_baseline.py`,
+which built it from that solver. It was a characterisation fixture -- what the
+inherited code did on the day the rewrite started -- and no test read it.

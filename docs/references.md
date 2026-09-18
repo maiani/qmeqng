@@ -59,6 +59,19 @@ reservoirs. What they supply is the finite-cutoff contour route that survives
 `T_L != T_R`, which is the route the note takes in
 [explainer:sec:unequalT].
 
+### `NathanRudner2020` and `NathanRudner2021Erratum`
+
+F. Nathan and M. S. Rudner, *Physical Review B* **102**, 115109 (2020),
+[DOI](https://doi.org/10.1103/PhysRevB.102.115109), and erratum,
+*Physical Review B* **104**, 119901 (2021),
+[DOI](https://doi.org/10.1103/PhysRevB.104.119901).
+
+For the ULE shift use D7 with corrected D8, erratum Eq. (6):
+`p=E_k-E_b, q=E_b'-E_k`. Both original restatements are misprinted.
+`lindblad.py` contracts the empty lead spectrum for a lower intermediate
+and the occupied spectrum for an upper one; direct-integral tests fix
+this mapping independently of equal-argument and Hermiticity checks.
+
 ## Special functions
 
 ### `Ozaki2007`
@@ -117,7 +130,7 @@ than given a row each, since some files define dozens of them.
 | `06_closures.tex` | Second-order generators | Closing the generator: GKLS form, Davies, and the ULE (`sec:closures`) | `sec:closures`, `sec:gkls`, `sec:davies`, `sec:redfieldclosure`, `sec:geo`, `sec:ule`, `sec:threelamb`, `sec:sidebyside`; eq: `eq:gklsform`, `eq:davies`, `eq:geom`, `eq:Jin`, `eq:Jout`, `eq:ule`, `eq:uleparams`, `eq:lambdavies`, `eq:lambredfield`, `eq:lambule`, `eq:lamuleclosed` |
 | `07_lindblad.tex` | Second-order generators | The kernel implemented here (`sec:lindblad`) | `sec:lindblad`, `sec:hybrid`, `sec:lindbladcount`, `sec:whatthiskernelis`; eq: `eq:gksl`, `eq:lindbladstat`, `eq:tiltedgksl` |
 | `08_rtd_rules.tex` | The real-time diagrammatic kernel | Real-time diagrammatics: the expansion and its rules (`sec:rtdrules`) | `sec:rtdrules`, `fig:contour`, `sec:rules`, `sec:outerflip`; eq: `eq:geoseries`, `eq:Sigseries`, `eq:resolvent`, `eq:cutsdirect`, `eq:cutsexchange`, `eq:fourpartners` |
-| `09_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`, `sec:Wnn`, `sec:firstoperator`; eq: `eq:blockone`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside`, `eq:Wnn`, `eq:firstoperator`, `eq:vertexz`, `eq:vertexdz` |
+| `09_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`, `sec:Wnn`, `sec:firstoperator`, `sec:dnexception`; eq: `eq:blockone`, `eq:cutweight`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside`, `eq:Wnn`, `eq:firstoperator`, `eq:vertexz`, `eq:vertexdz` |
 | `10_rtd_second.tex` | The real-time diagrammatic kernel | Second order: four vertices (`sec:rtdsecond`) | `sec:rtdsecond`, `fig:topologies`, `sec:reduction`, `sec:W2def`; eq: `eq:doubleint`, `eq:labelset`, `eq:cutenergies`, `eq:cutlabels`, `eq:Adir`, `eq:Aexc`, `eq:diagramvalue`, `eq:diagramimag`, `eq:W2insert`, `eq:rowlabels`, `eq:processID`, `eq:Wfinal`, `eq:linetransfer2` |
 | `11_coherences.tex` | The real-time diagrammatic kernel | The coherence block (`sec:coherences`) | `sec:coherences`, `sec:cohdz`; eq: `eq:bareres`, `eq:rhonimpl`, `eq:cohterm`, `eq:gapcondition`, `eq:obs_rtd`, `eq:cohdz`, `eq:blockdz` |
 | `12_rtdcount.tex` | The real-time diagrammatic kernel | Counting fields in the diagrammatic kernel (`sec:rtdcount`) | `sec:rtdcount`; eq: `eq:linetransfer`, `eq:zorientation`, `eq:noiseimpl`, `eq:Icheck` |

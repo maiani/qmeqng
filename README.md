@@ -46,8 +46,26 @@ the `qmeq-explainer` note.
       models/dqd.py      the double quantum dot, as one model among many
     tests/               physics tests carried over from the benchmark's QA set
     validation/
-      qmeq_crosscheck/   independent comparison against QmeQ, author-side
+      negf/              exact non-interacting scattering/NEGF reference, the
+                         one anchor not descended from the code it certifies
+      qmeq_crosscheck/   comparison against QmeQ, author-side, with its own
+                         packet schema and Fock-space operators
     benchmark-attic/     benchmark-specific drivers, kept for reference
+
+## Lindblad shift validation
+
+The ULE uses Nathan--Rudner D7 with corrected D8 from the
+[2021 erratum, Eq. (6)](https://doi.org/10.1103/PhysRevB.104.119901).
+For lower and upper intermediate charge sectors the corrections are
+`delta_f(-x1,-x2)` and `delta_f(y1,y2)`, respectively. Direct geometric
+principal-value tests cover each family separately, its assembly, diagonal
+perturbation theory, and the common bandwidth logarithm. Agreement with QmeQ
+or the benchmark is an additional consistency check, not independent proof.
+
+The vendored benchmark bundle remains an immutable historical characterization;
+its superseded Lindblad rows are not current correctness targets. The live
+benchmark's regenerated keys are checked by its author-side qmeq-ng verifier.
+See [the derivation notes](docs/derivations.md) for energy conventions.
 
 ## Next steps
 

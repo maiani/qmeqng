@@ -4,28 +4,51 @@ A first-order diagram has two vertices, one line and one cut, so every
 contribution is built from a single scalar [explainer:eq:blockone]. Written on
 the full ``(d, n)`` pair basis the entire kernel is eight superoperator terms per
 channel -- four for the electron line, four for the hole line -- and the four
-blocks that solvers usually assemble separately (``W_dd``, ``W_dn``, ``W_nd``,
-``W_nn``) are submatrices of the result. The coherence-to-coherence block is not
-extra work here; it is what the other three were slices of all along.
+blocks that solvers usually assemble separately are three submatrices of the
+result plus one exception: ``W_dd``, ``W_nd`` and ``W_nn`` are slices of it,
+``W_dn`` is not, and :func:`coherence_source` says why. The
+coherence-to-coherence block is not extra work here; it is what ``W_dd`` and
+``W_nd`` were slices of all along.
 
 ## The vertex weight
 
-One formula covers all four vertex types. A vertex on branch ``p = +1`` (acting
-from the left of ``rho``, the ket side) or ``p = -1`` (from the right, the bra
-side), on an electron line ``eta = +1`` or a hole line ``eta = -1``, contributes
+One formula covers all four vertex types. On an electron line ``eta = +1`` or a
+hole line ``eta = -1``, a vertex contributes
 
-    Phi(p, eta; u, z) = pi f(x) + p i phi(x),     x = eta u + p z / T
+    Phi(s, eta; u, zeta) = pi f(x) + s i phi(x),     x = eta u + s zeta / T
 
 with ``u = (E_upper - E_lower - mu) / T`` the *charge-raising* transition energy
-of that vertex over its own channel's temperature, always measured in the same
-direction whether the line is an electron or a hole. Its Laplace derivative is
+over the channel's own temperature, measured in the same direction whether the
+line is an electron or a hole, and ``zeta = 1j z`` the energy-like continuation
+of the Laplace variable (see :func:`vertex_weight_dz`). Its derivative is
 
-    dPhi/dz = [ p pi f'(x) + i phi'(x) ] / T  at  z = 0, x = eta u
+    dPhi/dzeta = [ s pi f'(x) + i phi'(x) ] / T   at  zeta = 0, x = eta u
 
-both signs of which matter: the ``p`` on the Fermi derivative and its absence on
+both signs of which matter: the ``s`` on the Fermi derivative and its absence on
 the principal-value derivative is the shape that makes trace preservation exact
 rather than approximate. The four cases collapse into one only because ``phi``
 is even and ``f(-x) = 1 - f(x)``; see ``specfunc.py``.
+
+``s`` is not a free convention, and it is **not** the Keldysh branch: it is
+minus it. At the single cut of a two-vertex diagram rule (R3) gives the
+resolvent ``[z + 1j(dE_cut + eta_l w)]^-1`` with ``eta_l = eta * p`` the line's
+contour direction and ``p = +1`` the branch of the vertex standing before the
+cut (ket side). Integrating the line against its occupation ``F`` gives
+
+    pi F(-eta_l dE_cut) - p i phi(u),    u = -eta_l dE_cut   (mu-shifted, /T)
+
+so ``s = -p``: **a vertex acting on the ket carries ``-i phi``**
+[explainer:eq:cutweight]. Two consequences are used below. The principal value
+sees the branch only -- it is blind to ``eta``, because ``phi`` is even and the
+electron and hole principal values differ by exactly the sign ``eta_l = eta p``
+puts back ([LeijnseWegewijs2008], below Eq. (C4)). And ``u`` is the *cut's*
+energy, which need not be the transition energy of the vertex whose amplitude
+carries the weight; the two coincide in every block except ``W_dn``.
+
+The local names ``ket_*``/``bra_*`` below therefore say which density-matrix
+index supplies the weight's argument, not which side of ``rho`` the vertex acts
+from. Those differ, and conflating them is the sign error this module is
+arranged to make impossible to write.
 
 Two checks fix the convention and are worth doing before trusting any of it
 [explainer:sec:rtdfirst]:
@@ -34,10 +57,11 @@ Two checks fix the convention and are worth doing before trusting any of it
   principal values cancel and **rates never see the Lamb shift**
   [explainer:eq:etasum];
 * differencing them on a coherence element leaves ``i[phi(u_1) - phi(u_2)]``,
-  which is the ``(b_1, b_2)`` element of ``-i[H_LS, rho]``. Putting ``p = +1``
-  on the bra side instead flips the Lamb shift's sign -- invisible in every
-  population and every current at this order, visible only in coherences, and
-  the most common sign error in the subject.
+  which is the ``(b_1, b_2)`` element of ``-i[H_LS, rho]`` with the ``H_LS``
+  that second-order Rayleigh-Schrodinger perturbation theory fixes without
+  reference to any master equation [explainer:sec:HLScheck]. Exchanging the two
+  signs inverts the Lamb shift -- invisible in every population and every
+  current at this order, visible only in coherences.
 
 ## The generator
 
@@ -82,7 +106,13 @@ PI = math.pi
 
 
 def vertex_weight(branch: int, electron_hole: int, scaled: np.ndarray) -> np.ndarray:
-    """``pi f(x) + p i phi(x)`` with ``x = eta * scaled``, at ``z = 0``."""
+    """``pi f(x) + s i phi(x)`` with ``x = eta * scaled``, at ``zeta = 0``.
+
+    ``branch`` is the ``s`` of the module docstring: the sign of the
+    principal-value channel, which is *minus* the Keldysh branch of the vertex
+    standing before the cut. ``branch = -1`` is the weight of a vertex acting on
+    the ket.
+    """
     argument = electron_hole * scaled
     return PI * specfunc.fermi(argument) + branch * 1j * specfunc.phi(argument)
 
@@ -90,11 +120,15 @@ def vertex_weight(branch: int, electron_hole: int, scaled: np.ndarray) -> np.nda
 def vertex_weight_dz(
     branch: int, electron_hole: int, scaled: np.ndarray, temperature: float
 ) -> np.ndarray:
-    """``d/dz`` of :func:`vertex_weight` at ``z = 0``.
+    """``d/dzeta`` of :func:`vertex_weight` at ``zeta = 0``.
 
-    ``[p pi f'(x) + i phi'(x)] / T``. The branch sign rides on the Fermi
-    derivative only; the principal-value derivative carries none, because the
-    ``p`` in the weight and the ``p`` in the Laplace shift multiply to one.
+    ``[s pi f'(x) + i phi'(x)] / T``. The derivative is taken in the
+    energy-like variable ``zeta = 1j z``, in which the cut energy is displaced
+    by ``-zeta`` and the weight's argument by ``u -> u + s zeta / T``; a
+    derivative with respect to the Laplace variable ``z`` itself differs from
+    this by a factor ``1j``. The sign ``s`` rides on the Fermi derivative only:
+    the principal-value derivative carries none, because the ``s`` in the weight
+    and the ``s`` in the shift multiply to one.
     """
     argument = electron_hole * scaled
     return (
@@ -104,16 +138,21 @@ def vertex_weight_dz(
 
 
 def _dressed(amplitude: np.ndarray, weight: np.ndarray) -> np.ndarray:
-    """``Xi[b, a] = A[b, a] * W[b, a]``: a ket-side dressed vertex."""
+    """``Xi[b, a] = A[b, a] * W[b, a]``: dressed on its row index.
+
+    The row index is a ket label, which is what "ket-side" means here -- not
+    that the factor multiplies ``rho`` from the left. Which weight it should
+    carry is a separate question, answered by the caller.
+    """
     return amplitude * weight
 
 
 def _dressed_dagger(amplitude: np.ndarray, weight: np.ndarray) -> np.ndarray:
-    """``Xi'[a, b] = conj(A[b, a]) * W[b, a]``: a bra-side dressed vertex.
+    """``Xi'[a, b] = conj(A[b, a]) * W[b, a]``: dressed on its column index.
 
     Not ``(A * W).conj().T``, which would conjugate the weight as well. The
-    distinction is invisible at ``z = 0``, where the bra weight *is* the
-    conjugate of the ket weight, and is the whole content of ``dK/dz``.
+    distinction is invisible at ``zeta = 0``, where the two weights *are*
+    complex conjugates, and is the whole content of ``dK/dzeta``.
     """
     return (np.conj(amplitude) * weight).T
 

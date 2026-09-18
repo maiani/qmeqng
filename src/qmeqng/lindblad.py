@@ -37,8 +37,8 @@ direction** rather than one per transition [explainer:eq:Jin]:
 
 Using one jump per channel rather than one per transition is what keeps the
 nonsecular terms at all. The two means agree exactly whenever the two transition
-energies coincide, so both methods share every golden-rule rate and every
-population; they differ only in the nonsecular sector, at relative order
+energies coincide, so both methods share every golden-rule rate. They differ
+in the nonsecular sector, at relative order
 ``Gamma tau``.
 
 ## The three Lamb shifts, and the one derived here
@@ -52,27 +52,28 @@ principal value:
 |---|---|
 | Davies / secular | ``S(x1)`` if ``x1 == x2``, else 0 |
 | Bloch--Redfield | ``[S(x1) + S(x2)] / 2`` |
-| ULE | ``[S(x1) + S(x2)] / 2 + dw(x1, x2)`` |
+| ULE, lower intermediate | ``[S(x1) + S(x2)] / 2 + delta_f(-x1, -x2)`` |
+| ULE, upper intermediate | ``[S(y1) + S(y2)] / 2 + delta_f(y1, y2)`` |
 
 All three agree on the diagonal, where the level shift is ordinary second-order
 perturbation theory and is not a matter of choice. Off the diagonal the shift is
 *not determined at this order*: the closures differ there by ``O(Gamma tau)``,
 which is the error bar of any second-order Markovian generator.
 
-The ULE correction ``dw`` has a closed form which this module derives rather
-than quoting, because the note's [explainer:eq:lambule] gives the two-argument
-weight with an argument sign that does not reproduce ``S`` on the diagonal.
-Requiring that it does fixes the structure to
-``w(x1, x2) = -P int dv sqrt(J(x1 - v) J(x2 - v)) / v``, and subtracting the
-same object at coincident arguments -- which cancels the bandwidth logarithm
-exactly -- leaves
+The correction is fixed by Nathan--Rudner D7 and the **corrected** D8 in
+PRB 104, 119901 (2021), Eq. (6), not by imposing the diagonal alone:
 
-    dw(x1, x2) = (1/2) P int dv [ sqrt(J(x1 - v)) - sqrt(J(x2 - v)) ]^2 / v
+    delta_f(u,v) = (1/2) P int dz [sqrt(f(u-z))-sqrt(f(v-z))]^2/z
+    lower intermediate: mean(S(x1), S(x2)) + delta_f(-x1, -x2)
+    upper intermediate: mean(S(y1), S(y2)) + delta_f(y1, y2)
 
-with ``J = f`` on the electron family and ``J = 1 - f`` on the hole family. It
-is cutoff-free, vanishes identically on the diagonal, and is manifestly second
-order in the energy mismatch -- the same order at which the two means differ.
-``tests/test_lindblad.py`` checks all three properties.
+Here x_i=(E_bi-E_a-mu)/T and y_i=(E_c-E_bi-mu)/T. The first path
+emits into an empty bath state, the second absorbs an occupied one. Reversing
+the lower path's integration variable reverses both scaled arguments,
+including mu. S is even; delta_f is not. Both logarithmic bandwidth terms
+have the same negative sign and sum to the fermionic anticommutator.
+See [explainer:eq:lamuleclosed] and the direct-integral tests. Shared oracle
+lineage is a consistency check, not independent evidence for this formula.
 
 ## Counting
 
@@ -90,6 +91,7 @@ from functools import lru_cache
 
 import numpy as np
 from scipy.integrate import quad
+from scipy.special import expit
 
 from . import observables, reduce, specfunc
 from .kernel import Kernel, PairBasis
@@ -103,39 +105,37 @@ TWO_PI = 2.0 * math.pi
 # this is a modelling choice and it is exposed rather than hidden.
 BOHR_TOLERANCE = 1.0e-8
 
-# Quadrature reach for the ULE correction, in units of temperature. The
-# integrand decays exponentially, so this is convergence, not a bandwidth.
-ULE_QUADRATURE_REACH = 400.0
-ULE_QUADRATURE_FLOOR = 1.0e-13
-
 
 @lru_cache(maxsize=4096)
-def ule_shift_correction(first: float, second: float, hole: bool) -> float:
-    """``dw(x1, x2)``: the ULE weight minus the arithmetic mean.
+def ule_shift_correction(first: float, second: float) -> float:
+    """Fermi correction delta_f, with no particle/hole branch.
 
-    Zero when the arguments coincide, so a cache miss on the diagonal is cheap
-    and the diagonal is exact rather than nearly so.
+    delta_f(x,y) = (1/2) P int dv [sqrt(f(x-v))-sqrt(f(y-v))]^2/v.
+    Nathan & Rudner, PRB 102, 115109 (2020), D7, with D8 corrected
+    by PRB 104, 119901 (2021), Eq. (6): p=E_k-E_b, q=E_b'-E_k.
+    For a lower intermediate use (E_a-E_b+mu)/T and (E_a-E_b'+mu)/T;
+    for an upper intermediate use (E_c-E_b-mu)/T and (E_c-E_b'-mu)/T.
+    Both corrections ADD to the arithmetic digamma mean. The lower path
+    emits into an empty lead state, giving +P int sqrt(h*h)/v; reversing
+    v turns its correction into delta_f(-x,-y). The upper path absorbs
+    an occupied lead electron, giving -P int sqrt(f*f)/v directly.
+    Equal arguments erase either correction and cannot validate this mapping.
+    The return is dimensionless; assembly supplies M*M.conj()/(2*pi).
+    See the direct principal-value tests; shared implementations are not proof.
     """
     if first == second:
         return 0.0
-    occupation = (
-        (lambda x: specfunc.fermi(-x)) if hole else specfunc.fermi
-    )
 
     def numerator(value: float) -> float:
-        return 0.5 * (
-            math.sqrt(float(occupation(first - value)))
-            - math.sqrt(float(occupation(second - value)))
-        ) ** 2
+        return 0.5 * (math.sqrt(float(expit(value-first)))
+                      - math.sqrt(float(expit(value-second)))) ** 2
 
-    integrand = lambda value: (numerator(value) - numerator(-value)) / value
+    reach = max(400.0, abs(first)+80.0, abs(second)+80.0)
     result, _ = quad(
-        integrand,
-        ULE_QUADRATURE_FLOOR,
-        ULE_QUADRATURE_REACH,
-        limit=400,
-        epsabs=1.0e-13,
-        epsrel=1.0e-11,
+        lambda value: (numerator(value)-numerator(-value))/value,
+        1.0e-13, reach,
+        points=sorted({abs(x) for x in (first, second) if abs(x) > 1e-13}),
+        limit=400, epsabs=1.0e-13, epsrel=1.0e-11,
     )
     return float(result)
 
@@ -225,7 +225,7 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
         mu = float(system.mu[channel])
         temperature = float(system.temperature[channel])
 
-        def combine(first: float, second: float, hole: bool) -> float:
+        def combine(first: float, second: float, lower: bool) -> float:
             """``w(x1, x2)`` for this channel's scaled arguments."""
             # S = -phi is the wide-band single-argument principal value,
             # i.e. 2 pi Lambda in the note's normalisation
@@ -242,7 +242,8 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
             mean = -0.5 * float(specfunc.phi(first) + specfunc.phi(second))
             if weight == "arithmetic":
                 return mean
-            return mean + ule_shift_correction(first, second, hole)
+            return mean + (ule_shift_correction(-first, -second) if lower
+                           else ule_shift_correction(first, second))
 
         for charge, states in sectors.items():
             lower = sectors.get(charge - 1, np.empty(0, dtype=int))
@@ -251,7 +252,7 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
                 for column in states[position:]:
                     value = 0.0j
                     for middle in lower:
-                        # Electron family: the dot rises out of |middle>.
+                        # Lower intermediate emits into an empty lead: delta_f(-x).
                         first = (energies[row] - energies[middle] - mu) / temperature
                         second = (
                             energies[column] - energies[middle] - mu
@@ -259,11 +260,10 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
                         value += (
                             amplitude[row, middle]
                             * np.conj(amplitude[column, middle])
-                            * combine(first, second, hole=False)
+                            * combine(first, second, lower=True)
                         )
                     for middle in upper:
-                        # Hole family: the dot falls out of |middle>, so the
-                        # scaled argument is measured the other way.
+                        # Upper intermediate absorbs an occupied lead: delta_f(y).
                         first = (energies[middle] - energies[row] - mu) / temperature
                         second = (
                             energies[middle] - energies[column] - mu
@@ -271,7 +271,7 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
                         value += (
                             np.conj(amplitude[middle, row])
                             * amplitude[middle, column]
-                            * combine(first, second, hole=True)
+                            * combine(first, second, lower=False)
                         )
                     shift[row, column] += value / TWO_PI
                     if row != column:

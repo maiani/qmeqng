@@ -19,7 +19,7 @@ so this needs no eigenvectors) -- the two must agree.
 """
 from __future__ import annotations
 import numpy as np
-from validation.reference import dqd_model as m
+from . import dqd_model as m
 
 
 def _qmeq_perm(si):

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from validation.reference import contracts
-from validation.reference import dqd_model
+from . import contracts
+from . import dqd_model
 
 
 def builder_parameters(

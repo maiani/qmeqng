@@ -1,7 +1,7 @@
 """Unit tests for the independent Fock-space DQD model."""
 import numpy as np
 
-from validation.reference import dqd_model as m
+from validation.qmeq_crosscheck import dqd_model as m
 
 
 def test_anticommutation():

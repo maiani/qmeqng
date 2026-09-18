@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 
-from qmeq_reference.limits import (  # noqa: E402
+from .limits import (  # noqa: E402
     AGREEMENT_ABS_TOL,
     AGREEMENT_REL_TOL,
     DIAGNOSTIC_LIMITS,
@@ -176,7 +176,7 @@ def main() -> int:
     if missing:
         for path in missing:
             print(
-                f"missing QmeQ cross-check {path} -- run ./generate_qmeq_reference.sh",
+                f"missing QmeQ cross-check {path} -- supply a cache for this packet",
                 file=sys.stderr,
             )
         return 1

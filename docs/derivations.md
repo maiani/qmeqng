@@ -139,7 +139,7 @@ and because the *class* of error matters more than the instances.
 | `eq:Wdn_sameside` | both same-side terms printed with the same `i phi` sign; they are conjugate halves of one anticommutator | Hermiticity of the generator fails outright |
 | `eq:Ddeg3` | `f(x) phi'(x)` printed with a minus; sending `g -> 0` in `eq:Ddeg1` gives a plus | continuity: the generic form at `x-y = g = 1e-4` gives −0.184790655, the plus sign −0.184790655, the minus sign −0.004241219 |
 | `eq:cutenergies` | `E_k = E_nu_k - E_i` boxed as general; it holds only while the bra index has not moved, and 8 of the 12 order-2 blocks violate it | regenerating the block table from the rules |
-| `eq:lambule` | argument signs that do not reproduce `S(omega)` on the diagonal — the property the next paragraph requires | evaluating the diagonal: 7% off at `omega = -2`, 12% at `omega = 3` |
+| `eq:lambule`, `eq:lamuleclosed` | both intermediate-charge spectra and the original D8 indices were misidentified; diagonal agreement did not fix the off-diagonal weight | direct geometric principal values for both families using corrected D8, NR erratum Eq. (6) |
 | appendix B | the triple limit of `X` (`g = 0` and `y = -x` together) was missing, and is reached whenever a resonance meets zero bias | continuity again |
 
 A sixth, in the note's own verification suite rather than in the note: one
@@ -165,10 +165,14 @@ everything downstream assumes.
 * **The order-2 row labels and charge sectors are consequences**, not data: the
   single product `p_k eta_k` and [explainer:eq:rowlabels] reproduce the whole
   twelve-row table, which is therefore a test.
-* **The ULE Lamb-shift correction has a closed form**, the arithmetic mean plus
-  half the principal value of a squared difference — cutoff free, zero on the
-  diagonal, manifestly second order in the mismatch
-  [explainer:eq:lamuleclosed].
+* **The ULE shift uses one Fermi correction in two orientations**:
+  lower intermediate `mean(S)+delta_f(-x1,-x2)`, upper intermediate
+  `mean(S)+delta_f(y1,y2)`, with x=(E_b-E_a-mu)/T and y=(E_c-E_b-mu)/T.
+  This follows from D7 and corrected D8 in the
+  [Nathan--Rudner erratum, Eq. (6)](https://doi.org/10.1103/PhysRevB.104.119901).
+  Empty versus occupied lead spectra fix the signs. Equal-argument and
+  Hermiticity checks alone cannot do so. Direct-integral regressions cover
+  both the scalar correction and its assembly [explainer:eq:lamuleclosed].
 * **`L_0` is not optional** once coherences are retained. Omitting it gives a
   stationary state *independent of* `Gamma`, because the self-energy is
   homogeneous of degree one and its null space does not move — rather than an

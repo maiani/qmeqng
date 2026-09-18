@@ -3,8 +3,8 @@
 The dissipators are unambiguous; the Hamiltonian shift is not, off the diagonal,
 and cannot be at this order [explainer:sec:threelamb]. So what is tested here is
 (a) that both generators are genuinely of GKLS form, (b) that they share every
-golden-rule rate, and (c) the three properties that pin the ULE correction:
-zero on the diagonal, cutoff free, and second order in the energy mismatch.
+golden-rule rate, and (c) direct spectral principal values for both charge families, plus
+the necessary checks: zero on the diagonal, cutoff free, and quadratic in mismatch.
 """
 from __future__ import annotations
 
@@ -150,8 +150,7 @@ def test_the_three_weights_differ_off_the_diagonal(system):
 
 def test_the_ule_correction_vanishes_on_the_diagonal():
     for argument in (-2.0, 0.0, 1.3):
-        for hole in (False, True):
-            assert lindblad.ule_shift_correction(argument, argument, hole) == 0.0
+        assert lindblad.ule_shift_correction(argument, argument) == 0.0
 
 
 def test_the_ule_correction_is_second_order_in_the_mismatch():
@@ -159,7 +158,7 @@ def test_the_ule_correction_is_second_order_in_the_mismatch():
     mismatch must quarter it [see the module docstring]."""
     centre = 0.4
     values = [
-        abs(lindblad.ule_shift_correction(centre + gap, centre - gap, False))
+        abs(lindblad.ule_shift_correction(centre + gap, centre - gap))
         for gap in (0.08, 0.04, 0.02)
     ]
     ratios = [values[0] / values[1], values[1] / values[2]]
@@ -168,12 +167,8 @@ def test_the_ule_correction_is_second_order_in_the_mismatch():
 
 def test_the_ule_correction_is_symmetric_in_its_arguments():
     first, second = -0.7, 1.9
-    for hole in (False, True):
-        assert lindblad.ule_shift_correction(
-            first, second, hole
-        ) == pytest.approx(
-            lindblad.ule_shift_correction(second, first, hole), rel=1e-9
-        )
+    assert lindblad.ule_shift_correction(first, second) == pytest.approx(
+        lindblad.ule_shift_correction(second, first), rel=1e-9)
 
 
 def test_unknown_lamb_shift_weights_are_refused(system):
@@ -204,3 +199,146 @@ def test_lindblad_conserves_current_on_an_interacting_dot():
         )
         total = result.current["L"] + result.current["R"]
         assert abs(total) < 1e-12 * abs(result.current["L"])
+
+def direct_ule_weight(first, second, lower):
+    """Independent renormalized geometric PV integral from corrected NR D8.
+
+    No digamma or squared-difference decomposition here. The paired numerator
+    tends to -1 for BOTH families. Subtract that asymptote beyond |v|=1,
+    then subtract log(2*pi), which fixes the same bandwidth convention as S.
+    """
+    from scipy.integrate import quad
+    from scipy.special import expit
+
+    def product(v):
+        z = np.array([first-v, second-v])
+        occupations = expit(z) if lower else expit(-z)
+        return np.sqrt(occupations.prod())
+
+    def odd(v):
+        return (1 if lower else -1)*(product(v)-product(-v))
+
+    reach = max(abs(first), abs(second))+80.0
+    breaks = sorted({1.0, reach} | {abs(x) for x in (first, second)
+                                   if 1.0 < abs(x) < reach})
+    result = quad(lambda v: odd(v)/v, 0.0, 1.0, epsabs=1e-12)[0]
+    result += sum(quad(lambda v: (odd(v)+1)/v, a, b, epsabs=1e-12)[0]
+                  for a, b in zip(breaks, breaks[1:]))
+    return result-np.log(2*np.pi)
+
+@pytest.mark.parametrize('first,second', [(2,2), (-2,3), (1,8), (-8,-1),
+                                        (-12,2), (2,15), (-20,30), (450,470)])
+@pytest.mark.parametrize('lower', [True,False])
+def test_ule_weights_use_the_physical_spectrum(first, second, lower):
+    from qmeqng import specfunc
+    mean = -.5*float(specfunc.phi(first)+specfunc.phi(second))
+    args = (-first,-second) if lower else (first,second)
+    assert mean+lindblad.ule_shift_correction(*args) == pytest.approx(
+        direct_ule_weight(first,second,lower), abs=2e-10)
+
+
+def test_ule_assembly_against_direct_spectral_integrals(system):
+    expected = np.zeros((system.n_states,system.n_states),complex)
+    for channel in range(system.n_channels):
+        M=system.amplitudes[channel]
+        mu,T=system.mu[channel],system.temperature[channel]
+        E=system.energies
+        for b in range(system.n_states):
+            for bp in range(system.n_states):
+                if system.charges[b] != system.charges[bp]:
+                    continue
+                for k in range(system.n_states):
+                    if system.charges[k] == system.charges[b]-1:
+                        x,y=(E[b]-E[k]-mu)/T,(E[bp]-E[k]-mu)/T
+                        expected[b,bp]+=M[b,k]*M[bp,k].conjugate()*direct_ule_weight(x,y,True)/(2*np.pi)
+                    elif system.charges[k] == system.charges[b]+1:
+                        x,y=(E[k]-E[b]-mu)/T,(E[k]-E[bp]-mu)/T
+                        expected[b,bp]+=M[k,b].conjugate()*M[k,bp]*direct_ule_weight(x,y,False)/(2*np.pi)
+    np.testing.assert_allclose(lindblad.lamb_shift(system,'ule'),expected,atol=2e-11,rtol=1e-10)
+
+
+@pytest.mark.parametrize('gap', [-4.1, .7, 1.5, 7.3])
+@pytest.mark.parametrize('lower', [True, False])
+def test_diagonal_has_the_rayleigh_schrodinger_energy_denominator(gap, lower):
+    """Independent second-order perturbation theory, with a physical band.
+
+    Emission costs gap-epsilon, absorption epsilon-gap. QAWC integrates the
+    actual lead energy (not the production correction's scaled variable).
+    Analytic flat-tail terms remove the exact shifted integration endpoints.
+    """
+    from scipy.integrate import quad
+    from scipy.special import expit
+    mu,T,D=.7,.4,100.
+    def occupation(epsilon):
+        return expit((epsilon-mu)/T) if lower else expit(-(epsilon-mu)/T)
+    integral=quad(occupation,-D,D,weight='cauchy',wvar=gap,epsabs=1e-12)[0]
+    integral*= -1 if lower else 1
+    tail=(D-gap if lower else D+gap)/(2*np.pi*T)
+    assert integral+np.log(tail) == pytest.approx(
+        direct_ule_weight((gap-mu)/T,(gap-mu)/T,lower),abs=2e-11)
+
+
+def test_both_charge_families_have_the_same_bandwidth_logarithm():
+    # Both *direct* integrals have the same -log(D) asymptote, including
+    # off-diagonal pairs. This fixes the common logarithm, not which bath
+    # spectrum belongs to which intermediate; direct assembly tests fix that.
+    from scipy.integrate import quad
+    from scipy.special import expit
+    for lower in (True,False):
+        def finite(cut):
+            def numerator(v):
+                args=np.array([1-v,8-v])
+                return (1 if lower else -1)*np.sqrt(
+                    (expit(args) if lower else expit(-args)).prod())
+            return quad(lambda v:(numerator(v)-numerator(-v))/v,
+                        0,cut,points=[1,8,40],epsabs=1e-11)[0]
+        assert finite(200)-finite(100) == pytest.approx(-np.log(2),abs=2e-11)
+
+
+@pytest.mark.parametrize("lower", [True, False])
+def test_each_intermediate_family_in_isolation(lower):
+    """Prevent cancellation between two wrong family assignments.
+
+    Synthetic matrix elements isolate one path in a charge-conserving model;
+    nonzero mu and complex phases test the energy direction and conjugation.
+    This is an assembly test, not a canonical anticommutator test.
+    """
+    from types import SimpleNamespace
+
+    energies = np.array([-0.6, 0.1, 2.0, 4.3])
+    charges = np.array([0, 1, 1, 2])
+    amplitude = np.zeros((4, 4), dtype=complex)
+    if lower:
+        amplitude[1, 0], amplitude[2, 0] = 0.12+0.03j, -0.07+0.11j
+    else:
+        amplitude[3, 1], amplitude[3, 2] = 0.12+0.03j, -0.07+0.11j
+    mu, temperature = 0.7, 0.4
+    system = SimpleNamespace(
+        energies=energies, charges=charges, amplitudes=[amplitude],
+        n_states=4, n_channels=1, mu=[mu], temperature=[temperature],
+        charge_sectors={n: np.flatnonzero(charges == n) for n in range(3)},
+    )
+    shift = lindblad.lamb_shift(system, "ule")
+    for b in (1, 2):
+        for bp in (1, 2):
+            if lower:
+                gaps = energies[[b, bp]]-energies[0]
+                product = amplitude[b, 0]*amplitude[bp, 0].conjugate()
+            else:
+                gaps = energies[3]-energies[[b, bp]]
+                product = amplitude[3, b].conjugate()*amplitude[3, bp]
+            x, y = (gaps-mu)/temperature
+            expected = product*direct_ule_weight(x, y, lower)/(2*np.pi)
+            assert shift[b, bp] == pytest.approx(expected, abs=2e-12)
+    np.testing.assert_allclose(shift, shift.conj().T, atol=1e-14)
+    assert np.max(np.abs(shift[charges[:, None] != charges[None, :]])) == 0
+
+
+def test_common_bandwidth_term_is_a_fermionic_anticommutator(system):
+    """Physical canonical channels, separate from synthetic path isolation."""
+    for amplitude in system.amplitudes:
+        anticommutator = amplitude@amplitude.conj().T + amplitude.conj().T@amplitude
+        scalar = np.trace(anticommutator)/system.n_states
+        np.testing.assert_allclose(
+            anticommutator, scalar*np.eye(system.n_states), atol=1e-14,
+        )

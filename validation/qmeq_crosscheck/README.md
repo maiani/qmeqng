@@ -1,20 +1,32 @@
 # QmeQ cross-check
 
-This author-only code solves both packets with QmeQ into the ignored `cache/` directory.
-It neither writes the answer keys under `tests/` nor runs in a task image.
-The [task README](../../../README.md#reference-solution) describes the comparison's
-coverage and limits.
+Author-side adapters for comparing QmeQ with qmeq-ng. `contracts.py` parses
+transport packets, `conversion.py` builds QmeQ inputs, and `observables.py`
+extracts currents, cumulants and occupations using the independent Fock-space
+operators in `dqd_model.py`. These modules do not depend on the removed
+`validation/reference/` solver.
 
-From the task root:
+Run the live comparison tests from the qmeq-ng repository root with the
+intended QmeQ checkout on `PYTHONPATH`:
 
 ```bash
-# Generate the QmeQ cache (slow; defaults to QmeQ 1.2.0.dev8 and MKL).
-authoring/generate_qmeq_reference.sh
-# Compare existing caches with the oracle-authored keys (read-only).
-authoring/compare_reference.sh
+PYTHONPATH=src:/path/to/qmeq QMEQ_BACKEND=cython pytest tests/test_qmeq_crosscheck.py -q
 ```
 
-The generator constrains Python, NumPy, and SciPy versions and selects MKL through pixi;
-it is not a fully locked environment. `QMEQ_SPEC` overrides the QmeQ version and
-`QMEQ_REFERENCE_JOBS` controls worker count. Regenerate only when the packets, oracle,
-or QmeQ comparison implementation change, and review the resulting differences.
+`compare_reference.py` is a read-only comparator for externally generated
+QmeQ caches and answer keys; it does not generate either. Invoke it as a module:
+
+```bash
+python -m validation.qmeq_crosscheck.compare_reference \
+  --cache-dir /path/to/qmeq-cache --reference-dir /path/to/answer-keys
+```
+
+It compares matching packet files and screens any recorded diagnostics.
+RTD2 `N_D` is excluded because this adapter does not reconstruct eliminated
+coherences. The benchmark's generators and hidden data remain in its own
+repository. Its `authoring/verify_with_qmeqng.sh` checks the current answer
+keys against qmeq-ng's public API without vendoring another solver here.
+
+Cross-implementation agreement checks consistency; the shared Lindblad
+lineage cannot establish correctness. Direct spectral principal-value tests
+in `tests/test_lindblad.py` validate the corrected shift independently.
