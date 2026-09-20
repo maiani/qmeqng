@@ -40,19 +40,28 @@ Settled by `tests/test_negf_orders.py`; written up as
 [explainer:sec:firstoperator], which replaces the four block formulas with one
 operator expression so the ambiguity cannot recur.
 
-### 1.2 `Sigma_dn` is not a slice of the operator form
+### 1.2 `Sigma_dn` and `Sigma_nn` need the cut's energy, not the vertex's
 
-The first-order kernel is built as one superoperator expression
-[explainer:eq:firstoperator], which assigns the bra-side weight to whichever
-factor multiplies `rho` from the right. That fixes the relative sign of the two
-principal values in every block at once, and **the two mixed blocks need
-opposite relative signs**. Reading the sandwich pair for `Sigma_nd` gives the
-right answer; reading it for `Sigma_dn` gives that block's complex conjugate.
-Swapping which weight rides on which factor repairs `Sigma_dn` and breaks
-`Sigma_nd` by the same amount. One superoperator cannot carry both, and
-`rtd/first_order.py` now builds `Sigma_dn` from the component formulas
-[explainer:eq:Wdn_e], [explainer:eq:Wdn_h], [explainer:eq:Wdn_sameside]
-instead.
+A two-vertex cut stands as `|m><n|` with one index moved by the vertex that
+acted and one untouched, so the weight's argument takes one index from each
+[explainer:eq:cutdiag]. Dressing each amplitude elementwise at *its own*
+transition energy — the `A (.) w` form the kernel used to be built from — can
+only see the moving one. The two agree wherever the untouched index is a
+population label, which is `W_dd` and `W_nd` exactly, and differ on the two
+blocks with a coherent column: on `Sigma_dn` the bracket comes out conjugated,
+and on `Sigma_nn` the argument itself is misplaced.
+
+Both are single superoperators on the full `(d, n)` space and neither is a
+corrupted form of the other: the cut placement is real-time diagrammatics
+[LeijnseWegewijs2008] and QmeQ's `RTD`, the vertex placement is Born-Markov and
+QmeQ's `Redfield`. They differ by the splitting of the untouched pair, so the
+gap is `O(dE_coh / T)` and vanishes at degeneracy
+[explainer:sec:cutplacement]. What is not defensible is *mixing* them, which
+this package did: `Sigma_dn` was built at the cut while `Sigma_nn` and every
+Laplace derivative came from the operator expression. `rtd/first_order.py` now
+builds all four blocks and their derivatives at the cut, and the operator
+expression supplies only the columns whose source pair is a population, where
+the two placements coincide.
 
 **This one was wrong in this package for its entire life, and every check
 passed.** The conjugated block is trace preserving and Hermiticity preserving
@@ -73,7 +82,7 @@ was never sufficient for the mixed blocks. The measured cost:
 |---|---|---|
 | benchmark RTD2 currents | 3.6e-2 | **1.1e-11** |
 | benchmark RTD2 `N`, `N_D` | 1.0e-4 | **2.4e-13** |
-| benchmark RTD2 noise | 1.1e-1 | **1.8e-6** |
+| benchmark RTD2 noise | 1.1e-1 | **6.3e-6** |
 | QmeQ `pyRTD`, real amplitudes, any `U` | `Gamma^2` error | **machine precision** |
 
 It was found by comparing against QmeQ and against the implementation this
@@ -84,9 +93,12 @@ to 1.6e-19), the degenerate-limit branches (continuous to 1e-9), the closed-form
 integrals (match the oracle to 1e-14), and the bandwidth logarithm (flat across
 `dband` from 1e2 to 1e8).
 
-The methodological lesson is the one [explainer:sec:orderleak] states: an
-operator identity that reproduces three blocks out of four passes every
-structural check, and the fourth is the one that needs an external reference.
+The methodological lesson is the one [explainer:sec:orderleak] states: a
+kernel carrying two legitimate weight placements at once passes every
+structural check — trace, Hermiticity, the golden rule, the coherence-diagonal
+rule and every degenerate limit — because the blocks that disagree are exactly
+the ones no sum rule constrains. Only an external reference at an interacting,
+split operating point sees it.
 `test_negf_orders.py` grades against an exact solution that exists **only at
 `U = 0`**, so the interacting case had no external check above first order.
 `tests/test_qmeq_crosscheck.py` is now that check.
@@ -94,7 +106,9 @@ structural check, and the fourth is the one that needs an external reference.
 ### 1.3 A four-vertex diagram needs `Im J`
 
 The note presents the closed forms `D` and `X` as the diagram value. They are
-its **real part**. Since a diagram enters the kernel as `2 Re{s A J}`,
+its **real part**. Since a diagram enters the *population* kernel as
+`2 Re{s A J}` -- the general rule, which the coherence-indexed blocks need, is
+[explainer:eq:inversionpartner] --
 
     v = 2 s [ Re(A) Re(J) - Im(A) Im(J) ]
 
@@ -128,9 +142,9 @@ factor of ten in the RTD2 noise residual and nothing else.
 
 ---
 
-## 2. Five errors found in the note
+## 2. Six errors found in the note
 
-All five are now corrected upstream, with a verification script each. Listed
+All six are now corrected upstream, with a verification script each. Listed
 here because the code still has to be read alongside a printed copy of the note,
 and because the *class* of error matters more than the instances.
 
@@ -141,8 +155,9 @@ and because the *class* of error matters more than the instances.
 | `eq:cutenergies` | `E_k = E_nu_k - E_i` boxed as general; it holds only while the bra index has not moved, and 8 of the 12 order-2 blocks violate it | regenerating the block table from the rules |
 | `eq:lambule`, `eq:lamuleclosed` | both intermediate-charge spectra and the original D8 indices were misidentified; diagonal agreement did not fix the off-diagonal weight | direct geometric principal values for both families using corrected D8, NR erratum Eq. (6) |
 | appendix B | the triple limit of `X` (`g = 0` and `y = -x` together) was missing, and is reached whenever a resonance meets zero bias | continuity again |
+| `eq:labelset` | "the omitted half is recovered by taking twice the real part" stated as general. Index inversion transposes the outer pairs, so it collapses to `2 Re v` only when both are diagonal; the coherence-indexed blocks of `sec:partial` need `K_(ba)(dc) += conj(v)` as it stands, now [explainer:eq:inversionpartner] | Hermiticity of the generator fails outright. Independently: at a *degenerate* spectrum with a tunnel phase the non-interacting exponent falls from 3.0 to 2.5, and the current stops being invariant under a rotation of the degenerate subspace |
 
-A sixth, in the note's own verification suite rather than in the note: one
+A further one, in the note's own verification suite rather than in the note: one
 script's degenerate branch had never executed. It called
 `scipy.special.polygamma` at a complex argument, which scipy does not support
 and never has — `polygamma(n, x)` is evaluated as
@@ -153,9 +168,12 @@ file's first commit. Worth recording because the failure mode looks exactly like
 a scipy regression and is not one; the three private copies of a complex
 polygamma in that suite are now one shared module.
 
-Two of these are more than typographical: `eq:cutenergies` sends an implementer
-to the wrong cut energy in most blocks, and `eq:Wdn_sameside` breaks a property
-everything downstream assumes.
+Three of these are more than typographical: `eq:cutenergies` sends an
+implementer to the wrong cut energy in most blocks, and `eq:Wdn_sameside` and
+`eq:labelset` each break a property everything downstream assumes. The last is
+the one this package actually shipped: the collapsed form is correct on
+`Sigma^(2)_dd`, which is the only block the note writes out, so it reads as a
+statement about diagrams when it is a statement about entries.
 
 ## 3. Four things the note gained from being implemented
 
@@ -180,7 +198,7 @@ everything downstream assumes.
 
 ---
 
-## 4. Open items
+## 4. Items that were open, and what closed them
 
 ### 4.1 The RTD2 noise — closed, and it was never the noise
 

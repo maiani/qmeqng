@@ -4,11 +4,13 @@ A first-order diagram has two vertices, one line and one cut, so every
 contribution is built from a single scalar [explainer:eq:blockone]. Written on
 the full ``(d, n)`` pair basis the entire kernel is eight superoperator terms per
 channel -- four for the electron line, four for the hole line -- and the four
-blocks that solvers usually assemble separately are three submatrices of the
-result plus one exception: ``W_dd``, ``W_nd`` and ``W_nn`` are slices of it,
-``W_dn`` is not, and :func:`coherence_source` says why. The
-coherence-to-coherence block is not extra work here; it is what ``W_dd`` and
-``W_nd`` were slices of all along.
+blocks that solvers usually assemble separately are submatrices of one object.
+Two of them need a placement the operator expression cannot carry: it dresses
+each amplitude at its own transition energy, which is exact wherever the index
+the cut leaves untouched is a population label -- ``W_dd`` and ``W_nd`` -- and
+is the Born-Markov placement otherwise. ``W_dn`` and ``W_nn``, the blocks with
+a coherent column, are built in components at the cut's energy by
+:func:`coherence_source` and :func:`coherence_block`.
 
 ## The vertex weight
 
@@ -43,7 +45,8 @@ sees the branch only -- it is blind to ``eta``, because ``phi`` is even and the
 electron and hole principal values differ by exactly the sign ``eta_l = eta p``
 puts back ([LeijnseWegewijs2008], below Eq. (C4)). And ``u`` is the *cut's*
 energy, which need not be the transition energy of the vertex whose amplitude
-carries the weight; the two coincide in every block except ``W_dn``.
+carries the weight; the two coincide wherever the untouched index is a
+population label, and part company in ``W_dn`` and ``W_nn``.
 
 The local names ``ket_*``/``bra_*`` below therefore say which density-matrix
 index supplies the weight's argument, not which side of ``rho`` the vertex acts
@@ -157,24 +160,34 @@ def _dressed_dagger(amplitude: np.ndarray, weight: np.ndarray) -> np.ndarray:
     return (np.conj(amplitude) * weight).T
 
 
+def _weight_function(derivative: bool, temperature: float):
+    """:func:`vertex_weight`, or its Laplace derivative, bound to a channel."""
+    if not derivative:
+        return lambda branch, line, scaled: vertex_weight(branch, line, scaled)
+    warm = float(temperature)
+    return lambda branch, line, scaled: vertex_weight_dz(
+        branch, line, scaled, warm
+    )
+
+
 def coherence_source(
-    system: System, basis: PairBasis
+    system: System, basis: PairBasis, derivative: bool = False
 ) -> dict[tuple[int, ...], np.ndarray]:
     """``Sigma_dn``: the population-row, coherence-column block, per transfer.
 
     Built from the component formulas [explainer:eq:Wdn_e], [eq:Wdn_h] and
     [eq:Wdn_sameside] rather than as a slice of the operator expression
-    [explainer:eq:firstoperator], **because that expression cannot produce
-    it**. The operator form assigns the bra-side weight to whichever factor
-    acts from the right, which fixes the relative sign of the two principal
-    values once and for all; ``Sigma_nd`` needs one relative sign and
-    ``Sigma_dn`` needs the other. One superoperator cannot have both, and the
-    note asserts that it can.
+    [explainer:eq:firstoperator], because that expression dresses each
+    amplitude at its own transition energy and this block needs the cut's. The
+    two differ here by the sign of both principal values -- the bracket is
+    conjugated -- because the column is the coherence, so the index the cut
+    leaves untouched is the one the argument is built from, and the branch and
+    the argument end up on opposite vertices.
 
     The difference is invisible everywhere a structural check can look. Both
-    conventions are trace preserving, both are Hermiticity preserving, and the
-    two agree on every real part -- so every golden-rule rate, the whole
-    population block, and ``Sigma_nd`` itself are untouched. It shows up only
+    placements are trace preserving, both are Hermiticity preserving, and on
+    this block the two agree on every real part -- so every golden-rule rate,
+    the whole population block, and ``Sigma_nd`` itself are untouched. It shows up only
     through the coherence elimination, as ``Re{-i Sigma_dn G Sigma_nd}``: with
     ``Sigma_dn = A + iB`` and ``Sigma_nd = C + iD`` the correct combination is
     ``(AD + BC)/dE`` and the wrong one gives ``(AD - BC)/dE``. At zero
@@ -183,7 +196,16 @@ def coherence_source(
     current [explainer:sec:orderleak]. It was found by comparing against QmeQ
     and against the implementation this package was rewritten from, which agree
     with each other to 1e-9 and disagree with the operator-slice version by
-    percent once the dot is interacting.
+    percent once the dot is interacting. ``W_nn`` needs the same placement, for
+    the same reason [explainer:sec:cutplacement].
+
+    ``derivative`` returns ``dSigma/dzeta`` at ``zeta = 0`` instead. Each entry
+    is an amplitude product times a sum of weights and the amplitudes do not
+    move with the Laplace variable, so the derivative is the same expression
+    with :func:`vertex_weight_dz` in place of :func:`vertex_weight` -- at the
+    same branch and the same cut argument. It has to be built here too: taking
+    it from the operator expression would leave the block and its derivative in
+    two different conventions.
 
     Returns one matrix per transfer vector, shaped ``(n_states, n_coherences)``.
     """
@@ -222,10 +244,11 @@ def coherence_source(
             system.temperature[channel]
         )
         # The four vertex weights, at every charge-raising transition at once.
-        ket_electron = vertex_weight(+1, +1, scaled)
-        bra_electron = vertex_weight(-1, +1, scaled)
-        ket_hole = vertex_weight(+1, -1, scaled)
-        bra_hole = vertex_weight(-1, -1, scaled)
+        weight = _weight_function(derivative, system.temperature[channel])
+        ket_electron = weight(+1, +1, scaled)
+        bra_electron = weight(-1, +1, scaled)
+        ket_hole = weight(+1, -1, scaled)
+        bra_hole = weight(-1, -1, scaled)
 
         # Sandwich terms [explainer:eq:Wdn_e], [eq:Wdn_h]: the arithmetic mean
         # of the two Fermi functions and the difference of the two principal
@@ -276,10 +299,262 @@ def coherence_source(
     return blocks
 
 
+def coherence_block(
+    system: System, basis: PairBasis, retained: np.ndarray | None = None,
+    derivative: bool = False,
+) -> dict[tuple[int, ...], np.ndarray]:
+    """``Sigma_nn``: both indices coherences, per transfer [explainer:eq:Wnn].
+
+    Built in components for the same reason as :func:`coherence_source`: the
+    weight belongs at the cut, and a cut stands as ``|m><n|`` with one index
+    moved by the vertex that acted and one untouched, so its argument pairs one
+    *row* index with one *column* index. The operator expression can only dress
+    an amplitude at its own transition energy, which is the Born-Markov
+    placement, and the intermediate state of a two-vertex diagram has its two
+    charges one apart -- outside the ``(d, n)`` basis -- so no product of
+    left- and right-multiplications on this basis can carry it.
+
+    The two placements agree identically wherever the untouched index is a
+    population label, which is why ``W_dd`` and ``W_nd`` need no correction, and
+    differ by the splitting of the untouched pair otherwise. On a
+    non-interacting model they agree everywhere, the transition energies and the
+    couplings pairing up, so only an interacting fixture with split sectors can
+    tell them apart [explainer:sec:cutplacement].
+
+    The assembly is structure first. Charge selection and the Kronecker deltas
+    leave this block far sparser than it looks -- under one percent of its
+    entries carry anything at seven modes -- so the channel loop iterates over
+    the groups that can be nonzero, sandwich terms over pairs of adjacent
+    sectors and same-side terms over the spectator index the pair never
+    touches, and vectorises inside each group. Filling the block densely
+    instead costs a factor twenty at seven modes and grows as the fourth power
+    of the state count.
+
+    ``retained`` holds the basis positions of the coherences the reduction will
+    keep as variables, splitting them into slow ``s`` and fast ``f``. The Schur
+    complement reads ``ss``, ``sf`` and ``fs`` but never ``ff``, whose resolvent
+    is the bare ``L_0`` [explainer:eq:K2], so passing it skips that slice -- and
+    with no coherence retained, the whole block. Leave it ``None`` to build
+    everything, which is what an exact reduction (``bare_resolvent=False``)
+    needs.
+
+    ``derivative`` returns ``dSigma/dzeta`` at ``zeta = 0`` instead. Each entry
+    is an amplitude product times a sum of weights and the amplitudes do not
+    move with the Laplace variable, so the derivative is the same expression
+    with :func:`vertex_weight_dz` in place of :func:`vertex_weight` -- at the
+    same branch and the same cut argument. It has to be built here too: taking
+    it from the operator expression would leave the block and its derivative in
+    two different conventions.
+
+    Returns one matrix per transfer vector, shaped ``(n_coherences,
+    n_coherences)``.
+    """
+    energies, charges = system.energies, system.charges
+    pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
+    ket_of, bra_of = pairs[:, 0], pairs[:, 1]
+    n_coherences = len(pairs)
+    raising = charges[:, None] == charges[None, :] + 1
+    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+
+    # The nonzero structure, enumerated once. Charge selection makes this block
+    # very sparse -- below one percent of its entries at seven modes -- so the
+    # groups are what the channel loop iterates over, and the vectorisation
+    # happens inside each group rather than across the whole block.
+    states_in: dict[int, list[int]] = {}
+    for state, charge in enumerate(charges):
+        states_in.setdefault(int(charge), []).append(state)
+    states_of = {
+        charge: np.array(members, dtype=int)
+        for charge, members in states_in.items()
+    }
+    empty = np.empty(0, dtype=int)
+
+    sector_of = charges[ket_of]
+    rows_in: dict[int, list[int]] = {}
+    sharing_bra: dict[int, list[int]] = {}
+    sharing_ket: dict[int, list[int]] = {}
+    for row in range(n_coherences):
+        rows_in.setdefault(int(sector_of[row]), []).append(row)
+        sharing_bra.setdefault(int(bra_of[row]), []).append(row)
+        sharing_ket.setdefault(int(ket_of[row]), []).append(row)
+    rows_of = {k: np.array(v, dtype=int) for k, v in rows_in.items()}
+    bra_groups = {k: np.array(v, dtype=int) for k, v in sharing_bra.items()}
+    ket_groups = {k: np.array(v, dtype=int) for k, v in sharing_ket.items()}
+
+    if retained is None:
+        slow = None
+    else:
+        slow = np.zeros(n_coherences, dtype=bool)
+        slow[np.asarray(retained, dtype=int) - basis.n_populations] = True
+        if not slow.any():
+            # Every coherence is eliminated against a bare resolvent, so no
+            # entry of this block is ever read. The caller zeroes the slice.
+            return {}
+
+    def split(group: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """``(slow, fast)`` members of a group of coherence positions."""
+        if slow is None:
+            return group, empty
+        marked = slow[group]
+        return group[marked], group[~marked]
+
+    blocks: dict[tuple[int, ...], np.ndarray] = {}
+
+    def target(channel: int, transfer: int) -> np.ndarray:
+        key = [0] * system.n_channels
+        key[channel] = transfer
+        key = tuple(key)
+        if key not in blocks:
+            blocks[key] = np.zeros(
+                (n_coherences, n_coherences), dtype=complex
+            )
+        return blocks[key]
+
+    for channel in range(system.n_channels):
+        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        conjugate = np.conj(amplitude)
+        scaled = (transition - system.mu[channel]) / float(
+            system.temperature[channel]
+        )
+        # Named by branch, not by side: the branch follows the vertex that acted
+        # first and the argument follows the cut, and here those differ.
+        weight = _weight_function(derivative, system.temperature[channel])
+        electron_minus = weight(-1, +1, scaled)
+        electron_plus = weight(+1, +1, scaled)
+        hole_minus = weight(-1, -1, scaled)
+        hole_plus = weight(+1, -1, scaled)
+
+        # Sandwich terms. Nonzero only between coherences of adjacent sectors,
+        # so the loop is over sector pairs and every entry it writes is one the
+        # charge test would have kept. The ket vertex moves a' -> a against the
+        # untouched bra b', the bra vertex b' -> b against the untouched ket a'.
+        def sandwich(rows: np.ndarray, columns: np.ndarray) -> None:
+            """Write the one entry pattern both families share on this pair."""
+            if rows.size == 0 or columns.size == 0:
+                return
+            a, b = ket_of[rows], bra_of[rows]
+            ap, bp = ket_of[columns], bra_of[columns]
+            ket_ket, bra_bra = np.ix_(a, ap), np.ix_(b, bp)
+            ket_bra, bra_ket = np.ix_(a, bp), np.ix_(b, ap)
+            target(channel, +1)[np.ix_(rows, columns)] += (
+                amplitude[ket_ket] * conjugate[bra_bra]
+                * (electron_minus[ket_bra] + electron_plus[bra_ket])
+            )
+            target(channel, -1)[np.ix_(columns, rows)] += (
+                conjugate[ket_ket].T * amplitude[bra_bra].T
+                * (hole_minus[bra_ket].T + hole_plus[ket_bra].T)
+            )
+
+        for sector, columns in rows_of.items():
+            rows = rows_of.get(sector + 1)
+            if rows is None:
+                continue
+            if slow is None:
+                sandwich(rows, columns)
+                continue
+            # Everything but ``ff``: the slow rows against every column, then
+            # the fast rows against the slow columns alone.
+            slow_rows, fast_rows = split(rows)
+            slow_columns, _ = split(columns)
+            sandwich(slow_rows, columns)
+            sandwich(fast_rows, slow_columns)
+
+        # Same-side terms. Both vertices act on one side through a virtual
+        # state, so the charge returns and the cut stands against the index the
+        # pair never touches. Nonzero only where row and column share that
+        # index, which groups the block by spectator: at fixed spectator the
+        # sum over the virtual state is one small matrix product per family,
+        # over the adjacent sectors alone.
+        same_side = target(channel, 0)
+
+        def pair_sum(rows, columns, moving_of, minus, plus, above, below,
+                     spectator):
+            """One spectator's contraction, for a chosen row and column set."""
+            row_moving, column_moving = moving_of[rows], moving_of[columns]
+            up_rows, up_columns = np.ix_(above, row_moving), np.ix_(above, column_moving)
+            down_rows = np.ix_(row_moving, below)
+            down_columns = np.ix_(column_moving, below)
+            return (
+                (conjugate[up_rows] * minus[above, spectator][:, None]).T
+                @ amplitude[up_columns]
+                + (amplitude[down_rows] * plus[spectator, below][None, :])
+                @ conjugate[down_columns].T
+            )
+
+        for sector, members in states_of.items():
+            above = states_of.get(sector + 1, empty)
+            below = states_of.get(sector - 1, empty)
+            for spectator in members:
+                for groups, moving_of, minus, plus, transpose in (
+                    (bra_groups, ket_of, electron_minus, hole_minus, False),
+                    (ket_groups, bra_of, electron_plus, hole_plus, True),
+                ):
+                    group = groups.get(int(spectator))
+                    if group is None or sector_of[group[0]] != sector:
+                        continue
+                    if slow is None:
+                        pieces = ((group, group),)
+                    else:
+                        # Everything but ``ff``, as above.
+                        slow_members, fast_members = split(group)
+                        pieces = ((slow_members, group),
+                                  (fast_members, slow_members))
+                    for rows, columns in pieces:
+                        if rows.size == 0 or columns.size == 0:
+                            continue
+                        # The second family is built column-major, so its rows
+                        # and columns swap before the transpose puts them back.
+                        first, second = (columns, rows) if transpose else (rows, columns)
+                        value = pair_sum(first, second, moving_of, minus, plus,
+                                         above, below, spectator)
+                        if transpose:
+                            value = value.T
+                        same_side[np.ix_(rows, columns)] -= value
+    return blocks
+
+
+def _compose(
+    basis: PairBasis,
+    population_columns: dict[tuple[int, ...], np.ndarray],
+    source: dict[tuple[int, ...], np.ndarray],
+    block: dict[tuple[int, ...], np.ndarray],
+) -> dict[tuple[int, ...], np.ndarray]:
+    """One matrix per transfer, laid out from three disjoint slices.
+
+    ``population_columns`` is ``(size, n_populations)`` and covers ``dd`` and
+    ``nd``; ``source`` is ``dn`` and ``block`` is ``nn``. A transfer missing
+    from a source contributes nothing to that slice: ``nn`` is absent entirely
+    when every coherence is eliminated, and the slice is then zero, which is
+    what the bare resolvent expects.
+    """
+    composed: dict[tuple[int, ...], np.ndarray] = {}
+    populations, coherences = basis.populations, basis.coherences
+    for key in set(population_columns) | set(source) | set(block):
+        full = np.zeros((basis.size, basis.size), dtype=complex)
+        if key in population_columns:
+            full[:, populations] = population_columns[key]
+        if key in source:
+            full[populations, coherences] = source[key]
+        if key in block:
+            full[coherences, coherences] = block[key]
+        composed[key] = full
+    return composed
+
+
 def first_order_kernel(
-    system: System, basis: PairBasis | None = None
+    system: System, basis: PairBasis | None = None,
+    retained: np.ndarray | None = None,
 ) -> Kernel:
     """The complete two-vertex kernel, transfer resolved, on the pair basis.
+
+    Assembled from three sources into three disjoint slices, so nothing is
+    computed to be overwritten. The operator expression below supplies the
+    columns whose density-matrix element is a population -- ``dd`` and ``nd``,
+    where dressing an amplitude at its own transition energy is the cut's
+    energy too. The coherent columns are the two blocks it cannot carry, and
+    :func:`coherence_source` and :func:`coherence_block` build them at the cut,
+    for the kernel and for its Laplace derivative alike
+    [explainer:sec:cutplacement].
 
     Every channel may carry its own temperature: each vertex reads its own
     lead's Fermi function and nothing here couples two channels, so unequal
@@ -291,6 +566,9 @@ def first_order_kernel(
     energies = system.energies
     raising = system.charges[:, None] == system.charges[None, :] + 1
     transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+
+    # The only columns this expression is asked for.
+    sources = basis.populations
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
     derivatives: dict[tuple[int, ...], np.ndarray] = {}
@@ -328,41 +606,39 @@ def first_order_kernel(
                     row_factor = _dressed(amplitude, bra)
                     column_factor = _dressed_dagger(amplitude, ket)
                     moving = (
-                        basis.superoperator(row_factor, conjugate)
-                        + basis.superoperator(amplitude, column_factor)
+                        basis.superoperator(row_factor, conjugate, sources)
+                        + basis.superoperator(amplitude, column_factor, sources)
                     )
                     decaying = -(
-                        basis.left_multiply(conjugate @ row_factor)
-                        + basis.right_multiply(column_factor @ amplitude)
+                        basis.left_multiply(conjugate @ row_factor, sources)
+                        + basis.right_multiply(column_factor @ amplitude, sources)
                     )
                 else:
                     # Hole line: the same four terms with V = A^dag.
                     row_factor = _dressed_dagger(amplitude, bra)
                     column_factor = _dressed(amplitude, ket)
                     moving = (
-                        basis.superoperator(row_factor, amplitude)
-                        + basis.superoperator(conjugate, column_factor)
+                        basis.superoperator(row_factor, amplitude, sources)
+                        + basis.superoperator(conjugate, column_factor, sources)
                     )
                     decaying = -(
-                        basis.left_multiply(amplitude @ row_factor)
-                        + basis.right_multiply(column_factor @ conjugate)
+                        basis.left_multiply(amplitude @ row_factor, sources)
+                        + basis.right_multiply(column_factor @ conjugate, sources)
                     )
                 accumulate(transfer, channel, moving, dz=dz)
                 accumulate(0, channel, decaying, dz=dz)
 
-    # The coherence-source block is not a slice of the operator expression
-    # above; see `coherence_source` for why one superoperator cannot carry both
-    # relative signs. Replace it rather than add to it.
     if basis.n_coherences:
-        populations, coherences = basis.populations, basis.coherences
-        source = coherence_source(system, basis)
-        for key in source:
-            if key not in blocks:
-                blocks[key] = np.zeros((basis.size, basis.size), dtype=complex)
-        for key in blocks:
-            blocks[key][populations, coherences] = 0.0
-        for key, block in source.items():
-            blocks[key][populations, coherences] = block
+        blocks = _compose(
+            basis, blocks,
+            coherence_source(system, basis),
+            coherence_block(system, basis, retained),
+        )
+        derivatives = _compose(
+            basis, derivatives,
+            coherence_source(system, basis, derivative=True),
+            coherence_block(system, basis, retained, derivative=True),
+        )
 
     return Kernel(
         basis=basis,

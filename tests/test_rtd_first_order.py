@@ -12,10 +12,12 @@ import pytest
 from qmeqng import specfunc
 from qmeqng.fockspace import FockSpace
 from qmeqng.kernel import PairBasis
-from qmeqng.rtd.first_order import first_order_kernel, vertex_weight
+from qmeqng.rtd.first_order import (
+    first_order_kernel, vertex_weight, vertex_weight_dz,
+)
 from qmeqng.system import Channel, System
 
-from systems import two_levels
+from systems import double_dot, two_levels
 
 
 @pytest.fixture
@@ -75,8 +77,14 @@ def test_population_block_is_real(kernel):
 
 
 def test_coherence_diagonal_is_half_the_two_outflow_rates(system, kernel):
-    """The check that the coherence-to-coherence block is right: a coherence
-    decays at the mean of its two states' escape rates."""
+    """A coherence decays at the mean of its two states' escape rates.
+
+    Exact on this fixture and in the degenerate limit. It is the Born-Markov
+    statement, so away from degeneracy the cut placement this kernel uses
+    differs from it by the splitting of the pair over the temperature
+    [explainer:sec:cutplacement]; do not re-point this at an interacting
+    fixture without rewriting the prediction.
+    """
     populations = kernel.basis.populations
     outflow = -np.real(np.diag(kernel.total[populations, populations]))
     pairs = kernel.basis.pairs[kernel.basis.n_populations:]
@@ -146,3 +154,106 @@ def test_vertex_weight_collapses_the_four_cases(branch, electron_hole):
         argument
     )
     assert np.allclose(got, expected)
+
+
+def cut_convention_nn(system, basis, derivative=False):
+    """``W_nn`` with every weight read off the cut [explainer:eq:Wnn].
+
+    A two-vertex cut stands as ``|m><n|`` with one index moved by the vertex
+    that acted and one untouched, so each weight pairs one *row* index with one
+    *column* index. Writing it out is the only way to tell this apart from the
+    Born--Markov placement, which uses the acting vertex's own transition
+    energy: the two differ by the splitting of the untouched pair, so they agree
+    identically on any model whose sectors are unsplit, and on any
+    non-interacting one, where the transition energies and the couplings pair up
+    [explainer:sec:cutplacement].
+    """
+    energies, charges = system.energies, system.charges
+    pairs = [tuple(int(index) for index in pair)
+             for pair in basis.pairs[basis.n_populations:]]
+    raising = charges[:, None] == charges[None, :] + 1
+    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+    block = np.zeros((len(pairs), len(pairs)), dtype=complex)
+
+    for channel in range(system.n_channels):
+        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        scaled = (transition - system.mu[channel]) / float(
+            system.temperature[channel]
+        )
+        temperature = float(system.temperature[channel])
+        weight = {
+            (branch, line): (
+                vertex_weight_dz(branch, line, scaled, temperature)
+                if derivative else vertex_weight(branch, line, scaled)
+            )
+            for branch in (+1, -1) for line in (+1, -1)
+        }
+        for row, (a, b) in enumerate(pairs):
+            for column, (ap, bp) in enumerate(pairs):
+                value = 0j
+                # Sandwich terms: the ket vertex moves a' -> a against the
+                # untouched bra b', and the bra vertex b' -> b against a'.
+                if charges[a] == charges[ap] + 1:
+                    value += amplitude[a, ap] * np.conj(amplitude[b, bp]) * (
+                        weight[(-1, +1)][a, bp] + weight[(+1, +1)][b, ap]
+                    )
+                if charges[a] == charges[ap] - 1:
+                    value += np.conj(amplitude[ap, a]) * amplitude[bp, b] * (
+                        weight[(-1, -1)][bp, a] + weight[(+1, -1)][ap, b]
+                    )
+                # Same-side terms: the virtual excursion is on one side, so the
+                # cut stands against the index on the other side.
+                if b == bp:
+                    for v in range(system.n_states):
+                        if charges[v] == charges[a] + 1:
+                            value -= (np.conj(amplitude[v, a])
+                                      * amplitude[v, ap] * weight[(-1, +1)][v, bp])
+                        if charges[v] == charges[a] - 1:
+                            value -= (amplitude[a, v]
+                                      * np.conj(amplitude[ap, v])
+                                      * weight[(-1, -1)][bp, v])
+                if a == ap:
+                    for v in range(system.n_states):
+                        if charges[v] == charges[b] + 1:
+                            value -= (np.conj(amplitude[v, bp])
+                                      * amplitude[v, b] * weight[(+1, +1)][v, ap])
+                        if charges[v] == charges[b] - 1:
+                            value -= (amplitude[bp, v]
+                                      * np.conj(amplitude[b, v])
+                                      * weight[(+1, -1)][ap, v])
+                block[row, column] += value
+    return block
+
+
+def test_coherence_block_reads_its_argument_off_the_cut():
+    """``W_nn`` must use the same weight placement as ``W_dn``, which is the
+    cut's energy and not the acting vertex's own [explainer:sec:cutplacement].
+
+    Needs an interacting fixture with coherences in adjacent sectors: on a
+    non-interacting model the two placements coincide exactly, and with
+    coherences in a single sector the sandwich lines never fire.
+    """
+    system, _ = double_dot()
+    basis = PairBasis.from_charges(system.charges)
+    kernel = first_order_kernel(system, basis)
+    got = kernel.total[basis.coherences, basis.coherences]
+    assert np.allclose(got, cut_convention_nn(system, basis),
+                       rtol=1e-10, atol=1e-16)
+
+
+def test_the_coherence_block_derivative_is_built_at_the_cut_too():
+    """``dK/dzeta`` must carry the same weight placement as ``K``.
+
+    The Laplace derivative is what the noise formula reads, and taking it from
+    the operator expression while the block itself comes from the cut would
+    leave the kernel and its derivative in two different conventions -- a
+    mismatch no structural check sees, because the derivative enters no sum
+    rule at this order.
+    """
+    system, _ = double_dot()
+    basis = PairBasis.from_charges(system.charges)
+    kernel = first_order_kernel(system, basis)
+    got = kernel.total_derivative[basis.coherences, basis.coherences]
+    expected = cut_convention_nn(system, basis, derivative=True)
+    assert np.abs(expected).max() > 1e-6
+    assert np.allclose(got, expected, rtol=1e-10, atol=1e-16)

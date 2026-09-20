@@ -178,27 +178,44 @@ class PairBasis:
         gaps = energies[self.pairs[:, 0]] - energies[self.pairs[:, 1]]
         return np.diag(-1j * gaps)
 
-    def superoperator(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    def superoperator(
+        self, left: np.ndarray, right: np.ndarray,
+        columns: np.ndarray | slice | None = None,
+    ) -> np.ndarray:
         """Matrix of ``rho -> left @ rho @ right`` on this basis.
 
         ``(L rho R)_{b1 b2} = sum L_{b1 a1} rho_{a1 a2} R_{a2 b2}``, so the
         matrix element from pair ``(a1, a2)`` to pair ``(b1, b2)`` is
         ``L[b1, a1] * R[a2, b2]``. Written as one outer product rather than a
         loop, which is both shorter and the only form that vectorises.
+
+        ``columns`` restricts the result to those source pairs, giving a
+        ``(size, len(columns))`` slice of the same matrix. A caller that is
+        going to overwrite the other columns should not pay for them: the
+        basis grows as ``binom(2n, n)`` and this product is its square.
         """
+        source = self.pairs if columns is None else self.pairs[columns]
         rows_left = self.pairs[:, 0][:, None]
         rows_right = self.pairs[:, 1][:, None]
-        columns_left = self.pairs[:, 0][None, :]
-        columns_right = self.pairs[:, 1][None, :]
+        columns_left = source[:, 0][None, :]
+        columns_right = source[:, 1][None, :]
         return left[rows_left, columns_left] * right[columns_right, rows_right]
 
-    def left_multiply(self, matrix: np.ndarray) -> np.ndarray:
+    def left_multiply(
+        self, matrix: np.ndarray, columns: np.ndarray | slice | None = None
+    ) -> np.ndarray:
         """Matrix of ``rho -> matrix @ rho``."""
-        return self.superoperator(matrix, np.eye(matrix.shape[0], dtype=complex))
+        return self.superoperator(
+            matrix, np.eye(matrix.shape[0], dtype=complex), columns
+        )
 
-    def right_multiply(self, matrix: np.ndarray) -> np.ndarray:
+    def right_multiply(
+        self, matrix: np.ndarray, columns: np.ndarray | slice | None = None
+    ) -> np.ndarray:
         """Matrix of ``rho -> rho @ matrix``."""
-        return self.superoperator(np.eye(matrix.shape[0], dtype=complex), matrix)
+        return self.superoperator(
+            np.eye(matrix.shape[0], dtype=complex), matrix, columns
+        )
 
     def pack(self, density: np.ndarray) -> np.ndarray:
         """Read a density matrix into this layout."""
