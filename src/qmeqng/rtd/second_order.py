@@ -1,4 +1,4 @@
-"""The four-vertex population kernel, assembled over a diagram table.
+"""The four-vertex kernel blocks, assembled over a diagram table.
 
 The families come from :mod:`qmeqng.rtd.diagrams`, which derives them from the
 rules; this module turns each family into rows of a table -- one row per
@@ -10,13 +10,23 @@ forms over whole columns, and scatters the results into
 
 A row's diagram value is [explainer:eq:diagramvalue]
 
-    v = 2 Re{ s A (pi/T) J(p_2; x, g, y) }
+    v = s A (pi/T) J(p_2; x, g, y)
 
 with ``s = (-1)^crossings`` the fermionic sign, ``A`` the product of the four
 vertex amplitudes, ``J`` the nested or crossed closed form, and ``x, g, y`` the
-three cut arguments. ``J`` is real, so only ``Re A`` survives: the imaginary
-part cancels against the index-inverted diagram, which is what the factor of two
-stands for.
+three cut arguments.
+
+Every row stands for **two** diagrams. Inverting every electron-hole and
+Keldysh index conjugates a diagram without moving any state label, and the
+enumerations in :mod:`qmeqng.rtd.diagrams` keep only one of each such pair --
+they fix line 0's orientation to ``eta = +1``, which inversion flips
+[explainer:eq:labelset]. So the partner is *added* rather than enumerated, and
+where it lands is what separates the blocks: on a population entry it returns
+to the entry it came from and the pair collapses to ``2 Re v``, which is why
+the population kernel is real and only ``Re A`` survives there
+[explainer:eq:inversioncollapse]; on a coherence entry it lands on the
+Hermitian-conjugate entry instead, and ``Im v`` is physical.
+:func:`_add_with_inverse` owns the one rule both cases follow.
 
 ## Where z enters, and why the derivative is imaginary
 
@@ -25,15 +35,15 @@ Each cut resolvent is ``1 / (z + i[dE_cut + sum eta omega])``. Factoring out the
 dimensionless arguments the shift is ``-i z / T`` -- **uniform across all three
 cuts**, which is exactly the tangent direction ``integrals.direct_with_shift``
 seeds. Pairing the diagram with its index-inverted partner, whose Laplace
-argument is ``-z*``, gives
+argument is ``-z*``, gives, on the population block,
 
     dv/dz = 2 i Im{ A dJ/dz } = -(2 i pi / T^2) s Re{A} dJhat/d delta
 
-so the second-order contribution to ``dK/dz`` is **purely imaginary**. That is a
-structural property worth asserting rather than discovering: a real part in it
-means the orientation of the Laplace derivative has been taken as ``d/dz``
-where the kernel wanted ``-i d/dz``, which is one of the three convention errors
-this lineage has actually shipped (AGENTS.md, E7).
+so the second-order contribution to ``dK/dz`` is **purely imaginary** there.
+That is a structural property worth asserting rather than discovering: a real
+part in it means the orientation of the Laplace derivative has been taken as
+``d/dz`` where the kernel wanted ``-i d/dz``, which is one of the three
+convention errors this lineage has actually shipped (AGENTS.md, E7).
 
 ## Insertion
 
@@ -53,26 +63,26 @@ Each of the four entries carries its own transfer vector, because flipping an
 outer branch changes whether that line's two ends sit on the same side of the
 density matrix, and hence whether it completed a transfer [explainer:eq:linetransfer].
 
-## Order counting, and where it stops holding
+## Order counting, and which blocks it asks for
 
-Only the population-to-population block is assembled here. The argument for
-that is the population-only one: with *every* same-charge coherence eliminated,
-``Sigma_dn`` and ``Sigma_nd`` are needed at two vertices only -- their product
-already costs ``Gamma^2`` -- and ``Sigma_nn`` sits inside the coherence
-resolvent, where it costs a further power of ``Gamma`` and first appears at
-``Gamma^3`` [explainer:eq:K2].
+The population-only argument is this: with *every* same-charge coherence
+eliminated, ``Sigma_dn`` and ``Sigma_nd`` are needed at two vertices only --
+their product already costs ``Gamma^2`` -- and ``Sigma_nn`` sits inside the
+coherence resolvent, where it costs a further power of ``Gamma`` and first
+appears at ``Gamma^3`` [explainer:eq:K2]. Under it :func:`population_block`
+would be this module's whole job.
 
-**That argument does not cover partial elimination, which is this package's
-default.** It rests on the coherence resolvent having scale ``1/|E_a - E_b|``
-with ``|E_a - E_b| >> Gamma``, and the retention criterion of
-:mod:`qmeqng.reduce` *defines* the retained (slow) coherences as the ones for
-which that is false. On the retained space ``d + s`` the generator is uniformly
-``O(Gamma)``, so its pseudo-inverse is ``O(1/Gamma)`` in the ``ss`` block too,
-and consistency at ``Gamma^2`` there needs ``Sigma^(2)_ds``, ``Sigma^(2)_sd``
-and ``Sigma^(2)_ss`` -- four-vertex diagrams whose outer labels are coherences
-rather than populations, which the insertion rule below does not cover. The
-note states this explicitly [explainer:sec:partial]; this module does not yet
-implement it, and ``ROADMAP.md`` WP5 owns the gap.
+**It does not cover partial elimination, which is this package's default.** It
+rests on the coherence resolvent having scale ``1/|E_a - E_b|`` with
+``|E_a - E_b| >> Gamma``, and the retention criterion of :mod:`qmeqng.reduce`
+*defines* the retained (slow) coherences as the ones for which that is false.
+On the retained space ``d + s`` the generator is uniformly ``O(Gamma)``, so its
+pseudo-inverse is ``O(1/Gamma)`` in the ``ss`` block too, and consistency at
+``Gamma^2`` there needs ``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and
+``Sigma^(2)_ss`` -- four-vertex diagrams whose outer labels are coherences
+rather than populations, which the insertion rule above does not cover
+[explainer:sec:partial]. Those are :func:`coherence_blocks`, enumerated
+separately and built only on the pairs the reduction is going to keep.
 
 What *is* already right is the two-vertex ``Sigma^(1)_ss``: the first-order
 kernel is built on the whole pair basis, and the reduction takes the retained
@@ -267,11 +277,15 @@ def _evaluate(
 ):
     """Evaluate every row's diagram value and Laplace derivative.
 
-    A diagram enters the kernel as ``2 Re{s A J}``, so with
-    ``J = J' + i J''``
+    Returned bare, as ``v = s A J`` with ``J = J' + i J''``, *without* the
+    index-inverted partner. Pairing is :func:`_add_with_inverse`'s job, because
+    where the partner lands depends on the entry and only the caller knows it.
 
-        value = 2 s [ Re(A) J' - Im(A) J'' ]
-        dvalue/dz = -2i s [ Re(A) dJ''/dE + Im(A) dJ'/dE ]
+        value      = s (Re A + i Im A) (J' + i J'')
+        dvalue/dz  = -s (Re A + i Im A) (dJ'/dE + i dJ''/dE)
+
+    Summed with its partner at a population entry these reduce to the familiar
+    ``2 s [Re(A) J' - Im(A) J'']`` and ``-2i s [Re(A) dJ''/dE + Im(A) dJ'/dE]``.
 
     ``J''`` is multiplied by ``Im(A)``, which is exactly zero for a real
     Hamiltonian, and ``dJ''/dE`` is needed only when counting. So one of the
@@ -380,14 +394,90 @@ def _evaluate(
             second = np.zeros_like(first)
             first_shift = second_shift = None
 
-        values.append(2.0 * signs * (real * first - imaginary * second))
+        amplitude = signs * (real + 1.0j * imaginary)
+        values.append(amplitude * (first + 1.0j * second))
         if counting:
             derivatives.append(
-                -2.0j * signs * (real * second_shift + imaginary * first_shift)
+                -amplitude * (first_shift + 1.0j * second_shift)
             )
         else:
             derivatives.append(np.zeros_like(values[-1]))
     return values, derivatives
+
+
+def _add_with_inverse(
+    block: np.ndarray,
+    rows: np.ndarray,
+    columns: np.ndarray,
+    values: np.ndarray,
+    mirror: np.ndarray,
+    partner: int,
+) -> None:
+    """Scatter diagrams, and their index-inverted partners, into one block.
+
+    Inverting every electron-hole and Keldysh index conjugates a diagram and
+    sends the entry ``(a, b) <- (c, d)`` to ``(b, a) <- (d, c)``, which is
+    ``mirror`` applied to each index [explainer:eq:inversionmap,
+    explainer:eq:inversionpartner]. :mod:`qmeqng.rtd.diagrams` enumerates
+    exactly one of each such pair -- both :func:`~qmeqng.rtd.diagrams.families`
+    and :func:`~qmeqng.rtd.diagrams.coherence_families` fix line 0's
+    orientation to ``eta = +1``, and inversion flips it -- so the partner is
+    added here rather than found in the table.
+
+    At a **population** entry the partner returns to the entry it came from,
+    because ``a = b`` and ``c = d`` make ``mirror`` the identity there, and the
+    pair collapses to a single real or imaginary number
+    [explainer:eq:inversioncollapse]. At a **coherence** entry the two are
+    different elements: writing the collapsed value to each of them instead
+    puts the partner's value in the wrong element and discards ``Im v``, which
+    is the error that stopped the kernel from commuting with the conjugation
+    involution and left the stationary state non-Hermitian.
+
+    Callers use :func:`_add_value` or :func:`_add_derivative`, which name the
+    two values ``partner`` takes.
+    """
+    rows = np.asarray(rows)
+    columns = np.asarray(columns)
+    own = (mirror[rows] == rows) & (mirror[columns] == columns)
+
+    if own.any():
+        # `v + partner conj(v)` is elementwise exactly `2 Re v` or `2i Im v`:
+        # the cancelling component is `x + (-x)` on one IEEE addition. Adding
+        # the two halves to the block separately would not be, because each
+        # pass rounds its own partial sums, and the structural tests on the
+        # population block assert an identically zero real or imaginary part.
+        paired = values[own] + partner * np.conj(values[own])
+        np.add.at(block, (rows[own], columns[own]), paired)
+
+    split = ~own
+    if split.any():
+        np.add.at(block, (rows[split], columns[split]), values[split])
+        np.add.at(
+            block, (mirror[rows[split]], mirror[columns[split]]),
+            partner * np.conj(values[split]),
+        )
+
+
+def _add_value(
+    block: np.ndarray, rows: np.ndarray, columns: np.ndarray,
+    values: np.ndarray, mirror: np.ndarray,
+) -> None:
+    """Scatter diagram values. The index-inverted partner is ``+conj(v)``."""
+    _add_with_inverse(block, rows, columns, values, mirror, +1)
+
+
+def _add_derivative(
+    block: np.ndarray, rows: np.ndarray, columns: np.ndarray,
+    values: np.ndarray, mirror: np.ndarray,
+) -> None:
+    """Scatter Laplace derivatives. The partner is ``-conj(v)``.
+
+    The inverted diagram carries Laplace argument ``-z*``, so the pair
+    differentiates to ``d - conj(d)`` rather than ``d + conj(d)``. On the
+    population block that is purely imaginary, which is the structural
+    property the module docstring asks to be asserted rather than discovered.
+    """
+    _add_with_inverse(block, rows, columns, values, mirror, -1)
 
 
 def population_block(
@@ -432,6 +522,7 @@ def population_block(
             store[transfer] = np.zeros((size, size), dtype=complex)
         return store[transfer]
 
+    mirror = basis.conjugate_permutation
     offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
     grouped = {
         diagrams.DIRECT: [row for row in rows if row.family.topology == diagrams.DIRECT],
@@ -466,13 +557,13 @@ def population_block(
                         line, outer
                     )
                 key = tuple(transfer)
-                np.add.at(
-                    target(blocks, key), (target_rows, columns), sign * value
+                _add_value(
+                    target(blocks, key), target_rows, columns,
+                    sign * value, mirror,
                 )
-                np.add.at(
-                    target(derivative_blocks, key),
-                    (target_rows, columns),
-                    sign * derivative,
+                _add_derivative(
+                    target(derivative_blocks, key), target_rows, columns,
+                    sign * derivative, mirror,
                 )
 
     return blocks, derivative_blocks
@@ -513,6 +604,13 @@ def coherence_blocks(
     only through the resolvent, where its second-order content is one power of
     ``Gamma`` beyond the truncation [explainer:eq:K2].
 
+    ``retained`` must be closed under ``(a, b) -> (b, a)``, because
+    :func:`_add_with_inverse` puts each diagram's index-inverted partner on the
+    mirrored entry and only a closed set keeps that partner inside the block
+    the reduction will read. :func:`qmeqng.reduce.retention_mask` gives one:
+    it compares a splitting against a broadening, and both are symmetric in
+    the pair.
+
     ## Why this does not double count the population block
 
     A diagram that ends on a *fresh* label sums that label over its whole
@@ -537,6 +635,7 @@ def coherence_blocks(
 
     size = basis.size
     lookup = basis.index
+    mirror = basis.conjugate_permutation
 
     def target(store: dict, transfer: tuple[int, ...]) -> np.ndarray:
         if transfer not in store:
@@ -618,14 +717,14 @@ def coherence_blocks(
                 )
             key = tuple(transfer)
             sign = float(family.branch[-1])
-            np.add.at(
-                target(blocks, key), (positions, columns),
-                sign * value_block[start:stop][keep],
+            _add_value(
+                target(blocks, key), positions, columns,
+                sign * value_block[start:stop][keep], mirror,
             )
             if counting:
-                np.add.at(
-                    target(derivative_blocks, key), (positions, columns),
-                    sign * derivative_block[start:stop][keep],
+                _add_derivative(
+                    target(derivative_blocks, key), positions, columns,
+                    sign * derivative_block[start:stop][keep], mirror,
                 )
     return blocks, derivative_blocks
 

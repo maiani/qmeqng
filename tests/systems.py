@@ -111,6 +111,88 @@ def two_levels(
     )
 
 
+def degenerate_pair(
+    splitting: float = 0.0, *, phases: bool = False, gate: float = 0.15,
+    bias: float = 1.2, temperature=0.5,
+) -> Noninteracting:
+    """Two levels split by ``splitting``, both reached by both leads.
+
+    At zero splitting the coherence between them is exactly as slow as a
+    population, so the reduction has to keep it as a variable and the
+    second-order blocks that feed it are needed at ``Gamma^2``
+    [explainer:sec:partial]. In :func:`two_levels` the levels are split by
+    0.71 and those blocks are ``Gamma^3`` content instead, which no fitted
+    convergence exponent can resolve -- so this is the model that grades them.
+
+    ``phases`` makes the off-diagonal couplings complex. It is not decoration:
+    with real ones the vertex product is real, ``Im v`` vanishes, and a kernel
+    that pairs a diagram with its index-inverted partner wrongly
+    [explainer:eq:inversionpartner] still gives the right answer. The phase is
+    what makes that error observable.
+
+    ``gate`` moves the degenerate pair off the particle-hole symmetric point.
+    At ``gate = 0`` the *current* is insensitive to the pairing error above --
+    only the noise and the basis-independence check see it -- so the default is
+    nonzero and the current grades it too.
+
+    The two rows are deliberately not proportional, or the antisymmetric
+    combination is a dark state and the stationary state is not unique.
+    """
+    space = FockSpace(["a", "b"])
+    energies = gate + np.array([+0.5 * splitting, -0.5 * splitting])
+    coupling = np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex)
+    if phases:
+        coupling[0, 1] *= np.exp(0.7j)
+        coupling[1, 0] *= np.exp(-0.4j)
+    return Noninteracting(
+        space=space,
+        hamiltonian=energies[0] * space.n("a") + energies[1] * space.n("b"),
+        single_particle=np.diag(energies).astype(complex),
+        coupling=coupling,
+        mu=np.array([0.5 * bias, -0.5 * bias]),
+        temperature=_lead_temperatures(temperature),
+    )
+
+
+def rotate_modes(
+    model: Noninteracting, angle: float, phase: float,
+) -> Noninteracting:
+    """The same dot in a rotated single-particle basis.
+
+    A unitary on the modes sends ``h -> U^dag h U`` and ``t -> t U``. Within a
+    *degenerate* subspace it leaves the Hamiltonian alone entirely, so it is a
+    relabelling and no observable may move -- which makes it a check on the
+    coherence blocks that needs no reference solver.
+    """
+    cos, sin = np.cos(angle), np.sin(angle)
+    unitary = np.array([
+        [cos, -sin * np.exp(1j * phase)],
+        [sin * np.exp(-1j * phase), cos],
+    ], dtype=complex)
+    single_particle = unitary.conj().T @ model.single_particle @ unitary
+    space = model.space
+    modes = list(space.modes)
+    hamiltonian = sum(
+        (
+            single_particle[i, j] * (
+                space.n(modes[i]) if i == j
+                else space.transfer(modes[i], modes[j])
+            )
+            for i in range(len(modes))
+            for j in range(len(modes))
+        ),
+        0.0 * space.n(modes[0]),
+    )
+    return Noninteracting(
+        space=space,
+        hamiltonian=hamiltonian,
+        single_particle=single_particle,
+        coupling=model.coupling @ unitary,
+        mu=model.mu,
+        temperature=model.temperature,
+    )
+
+
 def three_leads(
     *, phases: bool = True, temperature=(0.40, 0.65, 0.95),
 ) -> Noninteracting:
@@ -185,11 +267,18 @@ def interacting_dot(
     return System.from_hamiltonian(space, hamiltonian, channels)
 
 
-def quasi_degenerate(*, splitting: float, scale: float = 1.0) -> System:
+def quasi_degenerate(
+    *, splitting: float, scale: float = 1.0, phases: bool = False
+) -> System:
     """Two nearly degenerate one-electron states, coupled to both leads.
 
     The regime where eliminating a coherence with a bare resolvent diverges and
     retaining it does not, so it is what the partial reduction is for.
+
+    ``phases`` makes one coupling complex. With real couplings the vertex
+    product is real, and a kernel that mishandles the conjugate partner can
+    still leave the *state* Hermitian -- the defect hides. A phase is what
+    exposes it downstream.
     """
     space = FockSpace(["a", "b"])
     hamiltonian = (
@@ -202,7 +291,10 @@ def quasi_degenerate(*, splitting: float, scale: float = 1.0) -> System:
         Channel("L", mu=+0.4, temperature=0.02,
                 coupling={"a": amplitude * 0.04, "b": amplitude * 0.04}),
         Channel("R", mu=-0.4, temperature=0.02,
-                coupling={"a": amplitude * 0.04, "b": -amplitude * 0.04}),
+                coupling={
+                    "a": amplitude * 0.04,
+                    "b": (-0.6j if phases else -1.0) * amplitude * 0.04,
+                }),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
 

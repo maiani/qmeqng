@@ -99,6 +99,30 @@ def test_populations_are_always_retained(system):
         assert np.all(mask[basis.populations])
 
 
+def test_the_retained_set_is_closed_under_conjugation(system):
+    """``(a, b)`` is retained exactly when ``(b, a)`` is.
+
+    A precondition of ``second_order.coherence_blocks``, not a cosmetic one:
+    each diagram's index-inverted partner is written to the mirrored entry, so
+    a half-retained pair would leave that partner outside the block the
+    reduction reads, and the retained kernel would not be Hermitian. It holds
+    because the criterion compares a splitting against a broadening and both
+    are symmetric in the pair -- which is easy to break while "improving" it.
+    """
+    basis = PairBasis.from_charges(system.charges)
+    kernel = first_order_kernel(system, basis)
+    rates = reduction.escape_rates(
+        kernel.total[basis.populations, basis.populations]
+    )
+    mirror = basis.conjugate_permutation
+    for mode in reduction.MODES:
+        for threshold in (0.0, 1.0, 1e3):
+            mask = reduction.retention_mask(
+                basis, system.energies, rates, mode=mode, threshold=threshold,
+            )
+            assert np.array_equal(mask, mask[mirror]), f"{mode} at {threshold}"
+
+
 def test_unknown_modes_and_negative_thresholds_are_refused(system):
     basis = PairBasis.from_charges(system.charges)
     rates = np.ones(system.n_states)

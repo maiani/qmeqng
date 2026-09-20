@@ -35,7 +35,7 @@ from validation.negf.negf_solver import (
     current_analytic,
 )
 
-from systems import single_level, two_levels
+from systems import degenerate_pair, rotate_modes, single_level, two_levels
 
 pytestmark = pytest.mark.negf
 
@@ -226,36 +226,14 @@ def test_the_noise_covariance_is_symmetric_and_sums_to_zero():
 
 # -- degeneracy: the case the coherence-indexed blocks exist for -------------
 
-def degenerate_pair(splitting: float) -> object:
-    """Two levels split by ``splitting``, both reached by both leads.
-
-    At zero splitting the coherence between them is exactly as slow as a
-    population, so the reduction has to keep it as a variable and the
-    second-order blocks that feed it are needed at ``Gamma^2``
-    [explainer:sec:partial].
-    """
-    from qmeqng.fockspace import FockSpace
-
-    from systems import Noninteracting
-
-    space = FockSpace(["a", "b"])
-    energies = np.array([+0.5 * splitting, -0.5 * splitting])
-    hamiltonian = energies[0] * space.n("a") + energies[1] * space.n("b")
-    return Noninteracting(
-        space=space,
-        hamiltonian=hamiltonian,
-        single_particle=np.diag(energies).astype(complex),
-        coupling=np.array([[0.9, 0.35], [0.4, 1.0]], dtype=complex),
-        mu=np.array([0.6, -0.6]),
-        temperature=np.array([0.5, 0.5]),
-    )
-
-
+@pytest.mark.parametrize("phases", [False, True], ids=["real", "phases"])
 @pytest.mark.parametrize("mode", ["auto", "keep"])
 @pytest.mark.parametrize(
     "quantity", ["current", "noise"], ids=["current", "noise"]
 )
-def test_second_order_gains_an_order_on_exactly_degenerate_levels(mode, quantity):
+def test_second_order_gains_an_order_on_exactly_degenerate_levels(
+    mode, quantity, phases,
+):
     """The case a population-only second-order kernel cannot reach.
 
     With the coherence retained, ``Sigma^(2)_dd`` alone leaves the residual at
@@ -268,8 +246,22 @@ def test_second_order_gains_an_order_on_exactly_degenerate_levels(mode, quantity
     splitting stops counting as slow once ``Gamma`` drops below it, so the
     coherence would be eliminated at the weak end of the sweep and the test
     would grade a different approximation at each point.
+
+    ``phases`` is what grades the *pairing* of those blocks rather than merely
+    their presence. With real couplings the vertex product is real, ``Im v``
+    vanishes, and a kernel that collapses a diagram and its index-inverted
+    partner to ``2 Re v`` on a coherence entry -- wrong, because the partner
+    belongs at ``(b, a) <- (d, c)`` [explainer:eq:inversionpartner] -- still
+    reaches order 3. With a phase it does not, in either cumulant.
+
+    Both cumulants, because they are not equally sensitive and which one bites
+    depends on the operating point: at the particle-hole symmetric point
+    ``gate = 0`` the collapsed form still gives the right *current* and only
+    the noise falls short. ``degenerate_pair`` is gated away from that point
+    for exactly this reason, and the two are asserted together for the reason
+    ``test_the_two_cumulants_converge_at_the_same_order`` gives.
     """
-    model = degenerate_pair(0.0)
+    model = degenerate_pair(0.0, phases=phases)
     method = ng.RTD(order=2, coherences=mode)
     errors = residuals(model, method, quantity)
     order = fitted_order(errors)
@@ -286,4 +278,30 @@ def test_eliminating_an_exactly_degenerate_coherence_raises():
             degenerate_pair(0.0).at(0.02),
             ng.RTD(order=2, coherences="eliminate"),
             counting=False,
+        )
+
+
+@pytest.mark.parametrize(
+    "angle, phase", [(0.4, 0.9), (1.1, -0.3)], ids=["turn", "turn-more"]
+)
+def test_a_degenerate_subspace_may_be_rotated_freely(angle, phase):
+    """Grades the same blocks, and needs no reference solver at all.
+
+    Rotating within a degenerate subspace leaves the Hamiltonian untouched, so
+    it only relabels the modes and no current may move. That makes this a check
+    against a *symmetry* rather than against an identity the kernel is built to
+    satisfy, which is the distinction Sec. 16 of the note is built on.
+
+    A kernel that discards ``Im v`` on the coherence blocks is not covariant
+    under it and the current drifts by ~2%, against 4e-15 here and 2e-16 for
+    the exact reference.
+    """
+    model = degenerate_pair(0.0, phases=True)
+    turned = rotate_modes(model, angle, phase)
+    method = ng.RTD(order=2, coherences="keep")
+    for scale in (0.08, 0.02):
+        base = ng.solve(model.at(scale), method, counting=False).current["c0"]
+        spun = ng.solve(turned.at(scale), method, counting=False).current["c0"]
+        assert abs(spun - base) < 1e-12 * abs(base), (
+            f"scale {scale}: {base:.12e} vs {spun:.12e}"
         )

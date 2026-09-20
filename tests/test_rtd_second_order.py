@@ -16,9 +16,11 @@ import pytest
 from qmeqng.kernel import PairBasis
 from qmeqng.rtd import second_order
 from qmeqng.rtd.second_order import second_order_kernel
+from qmeqng import reduce
+from qmeqng.methods import RTD, solve
 from qmeqng.system import Channel, System
 
-from systems import interacting_dot, two_levels
+from systems import interacting_dot, quasi_degenerate, two_levels
 
 
 @pytest.fixture(params=[False, True], ids=["real", "phases"])
@@ -29,6 +31,43 @@ def system(request) -> System:
 @pytest.fixture
 def kernel(system):
     return second_order_kernel(system, PairBasis.from_charges(system.charges))
+
+
+@pytest.fixture
+def retained_kernel():
+    """The same kernel with the degenerate coherences kept, and with phases.
+
+    The population-only fixture above cannot see the coherence blocks at all,
+    which is how a defect confined to them survived the structural tests. The
+    invariants that still hold once they are filled are checked against this.
+    """
+    system = quasi_degenerate(splitting=0.0, scale=0.05, phases=True)
+    basis = PairBasis.from_charges(system.charges)
+    return second_order_kernel(
+        system, basis, retained=np.arange(basis.n_populations, basis.size),
+    )
+
+
+def test_the_retained_kernel_actually_fills_the_coherence_blocks(retained_kernel):
+    """Otherwise the invariants below would be vacuous."""
+    coherences = retained_kernel.basis.coherences
+    assert np.abs(retained_kernel.total[coherences, :]).max() > 0.0
+    assert np.abs(retained_kernel.total[:, coherences]).max() > 0.0
+
+
+def test_every_column_still_sums_to_zero_with_coherences(retained_kernel):
+    """Trace preservation is not a population-block property."""
+    trace = np.zeros(retained_kernel.basis.size)
+    trace[retained_kernel.basis.populations] = 1.0
+    scale = np.abs(retained_kernel.total).max()
+    assert np.abs(trace @ retained_kernel.total).max() < 1e-12 * scale
+
+
+def test_the_derivative_still_preserves_the_trace_with_coherences(retained_kernel):
+    trace = np.zeros(retained_kernel.basis.size)
+    trace[retained_kernel.basis.populations] = 1.0
+    scale = max(np.abs(retained_kernel.total_derivative).max(), 1e-300)
+    assert np.abs(trace @ retained_kernel.total_derivative).max() < 1e-12 * scale
 
 
 def test_every_column_sums_to_zero(system, kernel):
@@ -42,7 +81,13 @@ def test_every_column_sums_to_zero(system, kernel):
 
 def test_the_block_is_real(kernel):
     """A diagram enters as twice a real part, so an imaginary residue means the
-    conjugate partner was not paired correctly."""
+    conjugate partner was not paired correctly.
+
+    Population block only. At a coherence entry the partner lands on a
+    *different* element, so those blocks are genuinely complex and the
+    corresponding statement there is Hermiticity, not reality --
+    ``test_retained_coherences_preserve_hermiticity``.
+    """
     assert np.abs(np.imag(kernel.total)).max() == 0.0
 
 
@@ -307,10 +352,13 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
             key = tuple(transfer)
             if key not in explicit:
                 explicit[key] = np.zeros((basis.size, basis.size), dtype=complex)
-            np.add.at(
+            # `_evaluate` returns the bare diagram value, so the explicit side
+            # applies the same pairing the shipped one does.
+            second_order._add_value(
                 explicit[key],
-                (row.states[family.row_ket], row.states[family.column_ket]),
+                row.states[family.row_ket], row.states[family.column_ket],
                 float(family.branch[-1]) * block[start:stop],
+                basis.conjugate_permutation,
             )
 
     assert set(explicit) == set(shipped)
@@ -342,6 +390,94 @@ def test_the_coherence_blocks_leave_the_population_block_alone():
     populations = basis.populations
     assert np.abs(total[populations, populations]).max() == 0.0
     assert np.abs(total).max() > 0.0
+
+
+def _hermiticity_residual(kernel) -> float:
+    """``max |C K C - K|``, relative to the kernel's own scale.
+
+    ``C`` is the antilinear involution that conjugates and swaps ``(a, b)``
+    with ``(b, a)``. A generator that preserves Hermiticity commutes with it.
+    """
+    mirror = kernel.basis.conjugate_permutation
+    mirrored = np.conj(kernel.total[np.ix_(mirror, mirror)])
+    scale = max(np.abs(kernel.total).max(), 1e-300)
+    return float(np.abs(mirrored - kernel.total).max() / scale)
+
+
+@pytest.mark.parametrize("splitting", [0.0, 1e-6, 0.3])
+def test_retained_coherences_preserve_hermiticity(splitting):
+    """``C K C = K``, which ``test_the_block_is_real`` cannot see.
+
+    That test grades the population block, where the index-inverted partner
+    lands back on the entry it came from and the pairing is ``2 Re v``. At a
+    coherence entry the partner lands on ``(b, a) <- (d, c)`` instead, so
+    adding ``2 Re v`` to each of the two entries writes the partner's value
+    into the wrong one and discards ``Im v``. Nothing downstream repairs it:
+    the reduction inherits the defect and the stationary state comes out
+    non-Hermitian, which is what this regression is for.
+    """
+    system = quasi_degenerate(splitting=splitting, scale=0.05)
+    basis = PairBasis.from_charges(system.charges)
+    kernel = second_order_kernel(
+        system, basis, counting=False,
+        retained=np.arange(basis.n_populations, basis.size),
+    )
+    assert np.abs(kernel.total[basis.coherences, :]).max() > 0.0
+    assert _hermiticity_residual(kernel) < 1e-12
+
+
+def test_the_population_block_alone_already_preserved_it():
+    """The bug above was confined to the coherence blocks; this pins that, so a
+    regression in either one is attributed to the right block."""
+    system = quasi_degenerate(splitting=0.0, scale=0.05)
+    basis = PairBasis.from_charges(system.charges)
+    kernel = second_order_kernel(system, basis, counting=False)
+    assert _hermiticity_residual(kernel) < 1e-12
+
+
+def test_a_retained_coherence_leaves_the_state_hermitian():
+    """The observable consequence, through the public solver.
+
+    Phased couplings, because with real ones the vertex product is real and a
+    mispaired kernel can still deliver a Hermitian state.
+    """
+    system = quasi_degenerate(splitting=0.0, scale=0.05, phases=True)
+    density = solve(system, RTD(order=2, coherences=reduce.KEEP),
+                    counting=False).density
+    assert np.abs(density - density.conj().T).max() < 1e-12
+    assert np.abs(np.imag(np.diag(density))).max() < 1e-12
+
+
+@pytest.mark.parametrize("splitting", [0.5])
+def test_keeping_and_eliminating_coherences_converge(splitting):
+    """The two reductions must agree once the coherence is fast.
+
+    Eliminating a coherence drops content that is one power of ``Gamma``
+    beyond the truncation [explainer:eq:K2], so the discrepancy against
+    retaining it is ``O(Gamma^2)`` and must fall quadratically as the coupling
+    does. Reducing ``scale`` by twenty therefore has to buy about four hundred.
+
+    This is a consistency check between the reductions rather than a
+    regression for any one defect: at these couplings a kernel that mispairs
+    the coherence blocks still converges, and it is
+    ``test_retained_coherences_preserve_hermiticity`` that catches that.
+    """
+    def discrepancy(scale):
+        system = quasi_degenerate(
+            splitting=splitting, scale=scale, phases=True
+        )
+        kept = solve(system, RTD(order=2, coherences=reduce.KEEP),
+                     counting=False)
+        gone = solve(system, RTD(order=2, coherences=reduce.ELIMINATE),
+                     counting=False)
+        return abs(
+            kept.current_array[0] - gone.current_array[0]
+        ) / abs(gone.current_array[0])
+
+    strong = discrepancy(1.0)
+    weak = discrepancy(0.05)
+    assert weak < 1e-5
+    assert strong / weak > 100.0
 
 
 def test_the_coherence_blocks_are_built_only_when_they_are_needed():
