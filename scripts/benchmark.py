@@ -24,6 +24,8 @@ Run: python3 scripts/benchmark.py [--repeats N]
 from __future__ import annotations
 
 import argparse
+import cProfile
+import pstats
 import sys
 import time
 from itertools import product
@@ -116,10 +118,63 @@ def qmeq_run(qmeq, model: dict, kerntype: str):
     return np.asarray(builder.current, dtype=float)
 
 
+STAGES = {
+    "first_order_kernel": "first order",
+    "second_order_kernel": "second order",
+    "reduce_kernel": "reduction",
+}
+
+
+def stage_shares() -> int:
+    """Where a solve spends itself, by stage, on the same reference point.
+
+    A share is a property of a ratio, not of the code in the numerator, so it
+    goes stale when *any* stage moves and it has to be re-measured rather than
+    cited -- `ARCHITECTURE.md` E3 is the entry that records what happens when
+    it is not. The wall here carries the profiler's own overhead and is not
+    comparable with the timings the plain run prints; only the shares are.
+    """
+    method = ng.RTD(order=2, coherences="eliminate")
+    print(
+        f"{'quadrant':>22} {'wall':>7} {'second order':>13} "
+        f"{'reduction':>10} {'first order':>12}   (profiled)"
+    )
+    for flux in (False, True):
+        system = system_from_qmeq(**reference_point(flux))
+        for counting in (False, True):
+            profile = cProfile.Profile()
+            profile.enable()
+            ng.solve(system, method, counting=counting)
+            profile.disable()
+            stats = pstats.Stats(profile)
+            shares: dict[str, float] = {}
+            for (_, _, name), entry in stats.stats.items():
+                if name in STAGES:
+                    shares[STAGES[name]] = shares.get(STAGES[name], 0.0) + entry[3]
+            wall = stats.total_tt
+            label = ("flux" if flux else "real") + (
+                ", with counting" if counting else ", current only"
+            )
+            print(
+                f"{label:>22} {wall:6.2f}s "
+                f"{100 * shares.get('second order', 0.0) / wall:12.0f}% "
+                f"{100 * shares.get('reduction', 0.0) / wall:9.0f}% "
+                f"{100 * shares.get('first order', 0.0) / wall:11.0f}%"
+            )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument(
+        "--stages", action="store_true",
+        help="print stage shares of a solve instead of the comparison",
+    )
     arguments = parser.parse_args()
+
+    if arguments.stages:
+        return stage_shares()
 
     try:
         import qmeq

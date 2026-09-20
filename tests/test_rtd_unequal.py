@@ -654,8 +654,8 @@ def test_every_reduction_reaches_third_order_under_a_bias(mode):
 def test_a_degenerate_spectrum_survives_a_thermal_bias():
     """A spinful dot at zero field, thermally biased.
 
-    Exact degeneracy is the configuration that once made ``RTD2`` return ``nan``
-    (``ROADMAP.md`` WP3): the degenerate pair cannot be eliminated, so it has to
+    Exact degeneracy is the configuration that once made ``RTD2`` return
+    ``nan``: the degenerate pair cannot be eliminated, so it has to
     be retained, and retaining it is what routes the coherence-indexed blocks
     through the thermal-bias path *and* drives ``L`` onto its removable
     singularity, since the two cut energies then coincide exactly. Both at once

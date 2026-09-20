@@ -23,7 +23,8 @@ Single-Molecule Transistors," *Physical Review B* **78**, 235424 (2008).
 Used for the real-time diagrammatic notation and rules and the stationary
 fourth-order kernel; see especially Eqs. (33)-(34) and (49). Equation (49)
 fixes the free molecular resolvent used when eliminating non-diagonal
-density-matrix elements. Cited in `src/qmeqng/rtd_legacy.py` and
+density-matrix elements. Cited in `src/qmeqng/rtd/first_order.py`, which
+carries the cut rule and the weight placement, and in
 `src/qmeqng/rtd/pole_integrals.py`.
 
 ### `Emary2009`
@@ -34,7 +35,9 @@ C. Emary, "Counting Statistics of Cotunneling Electrons," *Physical Review B*
 [arXiv](https://arxiv.org/abs/0902.3544)
 
 Used for zero-frequency current cumulants from the counting-field kernel; see
-especially Eqs. (40)-(41). Cited in `src/qmeqng/rtd_legacy.py`.
+especially Eqs. (40)-(41). The cumulants are implemented in
+`src/qmeqng/observables.py`, which takes its formulas from the note's own
+pole-expansion section rather than restating this one.
 
 ### `GergsEtAl2018`
 
@@ -42,8 +45,8 @@ N. M. Gergs, S. A. Bender, R. A. Duine, and D. Schuricht, "Spin Switching via
 Quantum Dot Spin Valves," *Physical Review Letters* **120**, 017701 (2018).
 [DOI](https://doi.org/10.1103/PhysRevLett.120.017701)
 
-Not used by any kernel here, and kept because it is the literature for
-[ROADMAP.md](../ROADMAP.md) WP6. Its Supplemental Material, Sec. I.B, gives a
+Not used by any kernel here, and kept because it is the literature for the
+unequal-temperature work. Its Supplemental Material, Sec. I.B, gives a
 contour-integration treatment of the fourth-order RTD energy integrals that does
 *not* require equal temperatures: a flat band with a hard cutoff, one integral
 closed by residues, and the remaining tanh-pole sum done numerically rather than
@@ -95,8 +98,9 @@ the Real Axis," *Physical Review B* **82**, 125114 (2010).
 [arXiv](https://arxiv.org/abs/1007.3403)
 
 A simplified derivation of the Ozaki expansion and, more usefully here, its
-convergence behaviour. Cited in
-`src/qmeqng/specfunc.py` and `src/qmeqng/rtd_legacy.py`.
+convergence behaviour. The regulator construction is discussed where it is
+compared against, in `tests/test_qmeq_crosscheck.py`; the Ozaki coefficients
+themselves are in `src/qmeqng/specfunc.py`.
 
 ## The `qmeq-explainer` note
 
@@ -130,8 +134,8 @@ than given a row each, since some files define dozens of them.
 | `06_closures.tex` | Second-order generators | Closing the generator: GKLS form, Davies, and the ULE (`sec:closures`) | `sec:closures`, `sec:gkls`, `sec:davies`, `sec:redfieldclosure`, `sec:geo`, `sec:ule`, `sec:threelamb`, `sec:sidebyside`; eq: `eq:gklsform`, `eq:davies`, `eq:geom`, `eq:Jin`, `eq:Jout`, `eq:ule`, `eq:uleparams`, `eq:lambdavies`, `eq:lambredfield`, `eq:lambule`, `eq:lamuleclosed` |
 | `07_lindblad.tex` | Second-order generators | The kernel implemented here (`sec:lindblad`) | `sec:lindblad`, `sec:hybrid`, `sec:lindbladcount`, `sec:whatthiskernelis`; eq: `eq:gksl`, `eq:lindbladstat`, `eq:tiltedgksl` |
 | `08_rtd_rules.tex` | The real-time diagrammatic kernel | Real-time diagrammatics: the expansion and its rules (`sec:rtdrules`) | `sec:rtdrules`, `fig:contour`, `sec:rules`, `sec:outerflip`; eq: `eq:geoseries`, `eq:Sigseries`, `eq:resolvent`, `eq:cutsdirect`, `eq:cutsexchange`, `eq:fourpartners` |
-| `09_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`, `sec:Wnn`, `sec:firstoperator`, `sec:dnexception`; eq: `eq:blockone`, `eq:cutweight`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside`, `eq:Wnn`, `eq:firstoperator`, `eq:vertexz`, `eq:vertexdz` |
-| `10_rtd_second.tex` | The real-time diagrammatic kernel | Second order: four vertices (`sec:rtdsecond`) | `sec:rtdsecond`, `fig:topologies`, `sec:reduction`, `sec:W2def`; eq: `eq:doubleint`, `eq:labelset`, `eq:cutenergies`, `eq:cutlabels`, `eq:Adir`, `eq:Aexc`, `eq:diagramvalue`, `eq:diagramimag`, `eq:W2insert`, `eq:rowlabels`, `eq:processID`, `eq:Wfinal`, `eq:linetransfer2` |
+| `09_rtd_first.tex` | The real-time diagrammatic kernel | First order: two vertices (`sec:rtdfirst`) | `sec:rtdfirst`, `sec:Wdnnd`, `sec:Wnn`, `sec:firstoperator`, `sec:cutplacement`, `sec:unification`; eq: `eq:blockone`, `eq:cutweight`, `eq:cutdiag`, `eq:uxy`, `eq:etasum`, `eq:W1`, `eq:Wdn_e`, `eq:Wdn_h`, `eq:Wdn_sameside`, `eq:Wnd_e`, `eq:Wnd_h`, `eq:Wnd_sameside`, `eq:Wnn`, `eq:firstoperator`, `eq:dressedform`, `eq:dressedfails`, `eq:vertexz`, `eq:vertexdz` |
+| `10_rtd_second.tex` | The real-time diagrammatic kernel | Second order: four vertices (`sec:rtdsecond`) | `sec:rtdsecond`, `fig:topologies`, `sec:reduction`, `sec:W2def`; eq: `eq:doubleint`, `eq:labelset`, `eq:inversionmap`, `eq:inversionaction`, `eq:inversionlaplace`, `eq:inversionpartner`, `eq:inversionderivative`, `eq:inversioncollapse`, `eq:cutenergies`, `eq:cutlabels`, `eq:Adir`, `eq:Aexc`, `eq:diagramvalue`, `eq:diagramimag`, `eq:W2insert`, `eq:rowlabels`, `eq:processID`, `eq:Wfinal`, `eq:linetransfer2` |
 | `11_coherences.tex` | The real-time diagrammatic kernel | The coherence block (`sec:coherences`) | `sec:coherences`, `sec:cohdz`; eq: `eq:bareres`, `eq:rhonimpl`, `eq:cohterm`, `eq:gapcondition`, `eq:obs_rtd`, `eq:cohdz`, `eq:blockdz` |
 | `12_rtdcount.tex` | The real-time diagrammatic kernel | Counting fields in the diagrammatic kernel (`sec:rtdcount`) | `sec:rtdcount`; eq: `eq:linetransfer`, `eq:zorientation`, `eq:noiseimpl`, `eq:Icheck` |
 | `13_unequalT.tex` | The real-time diagrammatic kernel | Unequal lead temperatures (`sec:unequalT`) | `sec:unequalT`, `sec:masterint`, `sec:dTsafe`, `sec:dTbreaks`, `sec:Icomplex`, `sec:periods`, `fig:poles`, `sec:Pclosed`, `sec:complete`, `sec:branchplace`, `sec:crossedmaster`, `sec:dTderiv`, `sec:specialisation`; eq: `eq:master`, `eq:Icomplex`, `eq:commensurate`, `eq:Pdef`, `eq:Pclosed`, `eq:Sdef`, `eq:Sdeg`, `eq:MQPL`, `eq:Ldef`, `eq:Qdef`, `eq:Qsum`, `eq:Mminus`, `eq:Mminusclosed`, `eq:lowerline`, `eq:branchplace`, `eq:masterX`, `eq:crossedreduction`, `eq:crosseddivided`, `eq:crossedcutofffree`, `eq:dI`, `eq:dS`, `eq:dTdegen`, `eq:specialisation`, `eq:imagpart`, `eq:diagramcompact`, `eq:branchjump`, `eq:polecutoff`, `eq:designchoice` |
@@ -175,9 +179,9 @@ are what survived of its bibliography. The rest:
   convention, filed beside the corrected one, is how it comes back.
 * **the performance analysis.** QmeQ's profiling concluded that the loops were
   right and the answer was Cython. The architecture here concluded the opposite:
-  assemble the diagram set as data and evaluate whole columns. `AGENTS.md` and
-  `ROADMAP.md` WP7 own the topic with current numbers, and two contradictory
-  performance doctrines in one repository is worse than one.
+  assemble the diagram set as data and evaluate whole columns. `AGENTS.md`
+  owns the topic with current numbers, and two contradictory performance
+  doctrines in one repository is worse than one.
 * **the approach catalogue and the theory pages.** The catalogue became
   [methods.md](methods.md), written for the five methods that exist here rather
   than the eight that exist there. The Lamb shift is derived in the note

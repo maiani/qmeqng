@@ -4,7 +4,7 @@ Every method here is a weak-coupling expansion, so each has a domain and a
 failure mode, and none of them announce when you leave it. This page is the
 domain and the failure mode. The formulas are the `qmeq-explainer` note's
 business, cited by label; what is still open is
-[ROADMAP.md](../ROADMAP.md) and [derivations.md](derivations.md), linked rather
+[AGENTS.md](../AGENTS.md) and [derivations.md](derivations.md), linked rather
 than restated so there is one place to update.
 
 There is no default worth trusting blindly, and no ordering by quality: a

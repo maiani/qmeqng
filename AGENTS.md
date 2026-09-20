@@ -1,9 +1,10 @@
 # AGENTS.md
 
-Operational guidance for anyone — human or agent — working in qmeq-ng. For what
-the code currently is and where it came from, read [README.md](README.md); this
-file fixes the objective, the scope, and the rules that are not up for
-negotiation per commit.
+Operational guidance for AI agents working in qmeq-ng. It fixes the objective,
+the scope, and the rules that are not up for negotiation per commit. The live
+plan is "What is open" at the end of this file; the derivations of record are
+the `qmeq-explainer` note, and the findings that changed the code are
+`docs/derivations.md`.
 
 ## Objective
 
@@ -30,9 +31,12 @@ In scope:
 - second-order generators and the three closures — secular/Davies,
   Bloch–Redfield, and the universal Lindblad equation — kept distinct rather
   than conflated;
-- RTD kernels at order 1 and 2, with order 3 as a stated goal;
-- counting statistics for charge and spin, with energy and heat as a stated
-  goal;
+- RTD kernels at order 1 and 2. Order 3 is enumerated but its integrals are
+  deferred indefinitely: nothing depends on them;
+- counting statistics for charge and spin. Energy and heat are the next thing,
+  and the checks they unlock — energy
+  conservation, the second law, Onsager reciprocity at `-B`, the fluctuation
+  theorem under a thermal bias — are the reason, not the heat cumulants;
 - the reductions: population-only, partial (slow/fast), and full retention of
   coherences;
 - unequal lead temperatures;
@@ -46,6 +50,7 @@ Out of scope, and not by accident:
   the charge-sector block structure the whole design rests on, so they are a
   different program;
 - time-dependent driving and Floquet, beyond leaving the door open;
+- electron--phonon coupling and 2vN, which are scope rather than difficulty;
 - being a drop-in QmeQ replacement.
 
 ## Rules
@@ -69,16 +74,16 @@ the honest bar. Quote both; quoting only the first is flattering.
 
 | | qmeq-ng | QmeQ pure Python | QmeQ Cython |
 |---|---|---|---|
-| real amplitudes, current only | 0.30 s | `pyRTD` 0.43 s | `RTD` **0.02 s** |
-| real amplitudes, with counting | 2.11 s | `pyRTDnoise` 37.8 s | `RTDnoise` 29.6 s |
-| flux, current only | 0.96 s | `pyRTD` 9.5 s | `RTD` 3.0 s |
-| flux, with counting | 2.12 s | `pyRTDnoise` 36.8 s | `RTDnoise` 30.2 s |
+| real amplitudes, current only | 0.16 s | `pyRTD` 0.24 s | `RTD` **0.01 s** |
+| real amplitudes, with counting | 1.20 s | `pyRTDnoise` 20.6 s | `RTDnoise` 16.7 s |
+| flux, current only | 0.55 s | `pyRTD` 5.3 s | `RTD` 1.6 s |
+| flux, with counting | 1.16 s | `pyRTDnoise` 19.7 s | `RTDnoise` 16.7 s |
 
 One run, one process; the absolute numbers drift several tens of per cent with
 machine state, which is why the ratios are the claim and the script prints
-them. Against pure Python the bar is beaten by 1.4x to 18x. Against Cython
-there is **one** hole and three wins: the cheap quadrant is ~15x slower (on
-~20 ms, so read that loosely), and the other three are 3.1x to 14x faster than
+them. Against pure Python the bar is beaten by 1.5x to 17x. Against Cython
+there is **one** hole and three wins: the cheap quadrant is ~16x slower (on
+~10 ms, so read that loosely), and the other three are 2.9x to 14x faster than
 compiled QmeQ. Where the two differ by *language* the compiler wins; where they
 differ by *algorithm* the algorithm wins by more than the compiler is worth.
 
@@ -95,18 +100,20 @@ integrals and discard them.
 
 | | current only | with counting | factor |
 |---|---|---|---|
-| QmeQ Cython | 0.02 s | 29.6 s | ~1500x |
-| qmeq-ng, real amplitudes | 0.30 s | 2.11 s | 7.0x |
-| qmeq-ng, with a flux | 0.96 s | 2.12 s | 2.2x |
+| QmeQ Cython | 0.01 s | 16.7 s | ~1700x |
+| qmeq-ng, real amplitudes | 0.16 s | 1.20 s | 7.5x |
+| qmeq-ng, with a flux | 0.55 s | 1.16 s | 2.1x |
 
-**Where the time goes now, and what the floor is.** Re-measured on the same
-point after the special-function pass:
+**Where the time goes now, and what the floor is.** Regenerate with
+`scripts/benchmark.py --stages`; the wall below carries the profiler's own
+overhead and only the shares are comparable with a plain timing run:
 
-| quadrant | wall | second order | reduction | first order |
+| quadrant | wall (profiled) | second order | reduction | first order |
 |---|---|---|---|---|
-| real, current only | 0.35 s | 64% | 29% | 4% |
-| flux, current only | 1.01 s | 86% | 11% | 1% |
-| real, with counting | 2.21 s | 93% | 5% | 1% |
+| real, current only | 0.23 s | 64% | 27% | 7% |
+| flux, current only | 0.76 s | 88% | 9% | 2% |
+| real, with counting | 1.48 s | 93% | 5% | 1% |
+| flux, with counting | 1.99 s | 92% | 6% | 1% |
 
 The floor used to be `psi` throughput, and the way through a floor is fewer
 evaluations rather than faster ones. Two changes took it, both pure NumPy, both
@@ -127,13 +134,14 @@ leaving the answer bit-identical or inside the sum's own truncation:
 Together: **`psi` calls fell from 7.80 M to 2.19 M and `polygamma` from 7.85 M
 to 2.24 M**, and the three expensive quadrants got 2.1-2.2x faster. The cheap
 one did not move, because it barely touches either function -- it is 64% row
-building and 29% `reduce_kernel`, and that is where the remaining work is.
+building and 27% `reduce_kernel`, and that is where the remaining work is.
 
 The one convergence parameter in that path, the ladder length
 `RESIDUE_TERMS`, is now nearly free up to ~128 terms because the head's
 transcendental work no longer scales with it; the cost and accuracy curve is
-recorded next to the constant. It is still a real convergence parameter -- WP6
-recorded it as buying "almost nothing in a kernel", measured on one model, and
+recorded next to the constant. It is still a real convergence parameter -- the
+unequal-temperature work recorded it as buying "almost nothing in a kernel",
+measured on one model, and
 on the reference point a cut to 8 terms moves the current by 1.4e-6. Choose it
 by measurement, and note the recurrence does not apply under a real thermal
 bias, where the old linear cost returns.
@@ -181,8 +189,17 @@ not in comments. The ones that have already caught real errors here:
 
 - every kernel column sums to zero, at every Laplace argument;
 - the generator preserves Hermiticity, pairing `(a,b)` against `(b,a)`;
+- a *degenerate* subspace may be rotated freely, since that only relabels modes
+  and cannot move a current — a symmetry rather than an identity the kernel is
+  built to satisfy, and the sharpest check on the coherence-indexed blocks;
 - the first-order population block reproduces the golden rule;
-- the coherence diagonal equals half the sum of the two states' outflow rates;
+- the coherence diagonal equals half the sum of the two states' outflow rates
+  — exactly in the degenerate limit, and to `O(dE_coh / T)` away from it, which
+  is the difference between the two weight placements and not an error;
+- the coherence-indexed blocks and their Laplace derivatives read the weight at
+  the *cut*, not at the acting vertex: `test_rtd_first_order.py` grades both
+  against an interacting fixture with coherences in adjacent sectors, which is
+  the only shape that can tell the two apart;
 - different reductions of the same block set agree;
 - the unequal-temperature path reproduces the equal-temperature *kernel*, both
   as `ΔT → 0` at a measured rate and outright when forced onto an unbiased
@@ -196,9 +213,11 @@ records what the code does; it is not evidence that the code is right.
 **Document conventions where they are used.** The amplitude normalisation
 `t = M/sqrt(2 pi)`, the eigenbasis phase convention, the sign and orientation of
 the Laplace derivative, and the cut-energy rule are the documented failure modes
-of this subject — three of them have already produced silent errors in this
-lineage. A convention that is not written next to the code that depends on it
-will be violated.
+of this subject — all four have now produced silent errors in this lineage,
+the cut-energy rule twice: once in `Sigma_dn`, and once in `Sigma_nn` and every
+Laplace derivative, which kept the operator form's placement while the kernel
+itself had moved to the cut's. A convention that is not written next to the
+code that depends on it will be violated.
 
 **Cite sources for non-obvious formulas**, with the equation or section, and
 explain any local sign or index adaptation instead of implying a verbatim
@@ -241,8 +260,129 @@ seconds. Mark genuinely slow tests rather than deleting coverage. Run the
 structural invariants above on every change to a kernel block — they are cheap
 and they are what catches transcription errors.
 
-## Open items
+## What is open
 
-Tracked in README.md under "Next steps". The two that gate everything else: get
-the benchmark I/O out of the core, and rebuild the first-order kernel as a
-single enumeration so that the coherence-to-coherence block exists at all.
+The verification programme is closed: the core library, the QmeQ cross-check,
+the RTD2 validation, the noise, unequal temperatures, second order without the
+non-degeneracy assumption, and the performance pass all landed, and what they
+established lives in `docs/derivations.md`, in the test docstrings, and in the
+numbers above rather than in a plan. What follows is what is left, ordered by
+what unblocks what. "Done" means an executable check passed.
+
+README.md's "Next steps" list predates most of this and is not a plan: the
+first-order kernel is already one enumeration, `W_nn` exists, and blocks are
+already separated from the reduction.
+
+### 1. Energy and heat — the next thing
+
+Heat counting needs energy moments of the same diagrams. It was once bundled
+with order 3 as one item, which made it look like a bet on measuring a heat
+distribution. It is not. The first moment is the heat current — thermal
+conductance and thermoelectric response, ordinary measured physics — and a
+capability gap besides: QmeQ's RTD returns `NaN` for `energy_current` and
+`heat_current` the moment any matrix element is complex, so a device with a
+flux or a transverse field gets no heat current from that kernel at all. The
+second moments are thermoelectric and `dT`-driven noise and the charge--energy
+cross-correlation, which is the regime unequal temperatures opened and nothing
+yet uses. The
+high-order heat cumulants come along free and are not the reason to build any
+of it.
+
+**What it unlocks is checks**, which is the actual argument. Four of them need
+no oracle at all:
+
+1. **Energy conservation.** `sum_alpha J_E^alpha = 0` in a stationary state
+   with no driving — the energy twin of the current-conservation test the suite
+   already runs, and it fails loudly if a diagram's energy weight is misplaced.
+2. **The second law.** Entropy production
+   `sigma = sum_alpha (J_E^alpha - mu_alpha J_N^alpha) / T_alpha` must be
+   non-negative at every operating point. A truncated kernel is not guaranteed
+   to respect it outside its validity regime, which is what makes a violation
+   informative rather than fatal.
+3. **Onsager reciprocity.** The charge--heat cross-coefficients satisfy
+   `L_12(B) = L_21(-B)` in linear response. The `-B` form is testable here and
+   not in QmeQ, because it is exactly the complex-amplitude case that kernel
+   declines.
+4. **Tight coupling.** On a single resonant level `J_E = (epsilon - mu) J_N`
+   exactly, so the first energy moment has a closed form to be graded against.
+
+And two use an oracle:
+
+5. **QmeQ, for real amplitudes.** Its `energy_current` works there and agrees
+   across `RTD`, `Pauli`, `1vN`, `Redfield` and `Lindblad`, so it is both a
+   cross-package and a cross-kernel check — available today, no new code on
+   that side.
+6. **The fluctuation theorem** of step 3 below, which under a thermal bias
+   cannot be *stated* without the energy counting field: the symmetry carries
+   two affinities, `A_N = mu_L/T_L - mu_R/T_R` and `A_E = 1/T_R - 1/T_L`, and
+   the second vanishes only at equal temperatures. Charge counting alone
+   certifies nothing once `T_L != T_R`, which is exactly where the certificate
+   is wanted.
+
+*Ends when*: 1-5 pass, with 5 covering the real-amplitude case and the flux
+case resting on 1-4 until an `U = 0` energy oracle exists. `validation/negf`
+computes particle currents only (`current_analytic`), so that integral would be
+an extension of this work rather than something to call.
+
+### 2. Regenerate the benchmark points
+
+Nothing blocks this now: unequal temperatures landed, so thermal-bias points
+are available alongside the degenerate ones.
+
+1. **Choose the point set.** Existing points, plus degenerate ones — and those
+   should be **non-interacting and weakly coupled**. Non-interacting because
+   the exact reference can then certify them at any degeneracy; weakly coupled
+   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
+   population-only kernel looks *better* than a correct one, and only at
+   `Gamma/T = 0.17` is it the six times worse it should be.
+2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
+   retained) solves in about two seconds, so the pipeline is not the problem.
+3. **Certify per point, and record which oracle did it.** Exact NEGF for
+   `U = 0` at any degeneracy; QmeQ for `U != 0` away from degeneracy. Any point
+   with no independent certification is marked as such in the manifest, the way
+   the present bundle marks `RTD2`'s `N_D`.
+4. **Write the spec change without writing the solution.** Delete the
+   non-degeneracy promise; do not replace it with a requirement phrased in the
+   answer's vocabulary — no coherences, no elimination, no secular
+   approximation. State it physically ("devices may have exactly degenerate
+   levels"), which is information a solver gets anyway by diagonalising, and
+   let the numeric grading carry the requirement. Remove the generator's
+   minimum-gap and coherence-ratio screens, which exist to exclude exactly
+   these points.
+
+*Ends when*: every shipped point is either certified by an independent
+implementation or explicitly marked as not, and the spec names no mechanism.
+
+### 3. Make the trust argument strong enough to stand alone
+
+The three oracles stay in the authoring pipeline regardless — they cost nothing
+when they are not generating, and they are the only thing that has ever caught
+a silent error here. What would let them be *relied on less*:
+
+1. **The fluctuation theorem.** The one exact constraint on the counting
+   statistics that no structural identity implies, and the only candidate
+   certificate for points nothing external can grade. Attempted and not
+   settled: the affinity convention for counting at one lead of a multi-channel
+   device, whether a *truncated* kernel obeys it exactly or only to its own
+   order, and a spectrum comparison that survives near-degenerate eigenvalues.
+2. **Keep the corner-coverage test green** as blocks are added
+   (`test_the_ungradeable_corner_runs_nothing_new`). It is what converts
+   "we believe the interacting degenerate corner" into "it runs nothing the
+   graded corners do not".
+
+### 4. A counting-statistics page in `docs/`
+
+The one documentation gap the survey found, and nothing has closed it.
+
+### Deferred indefinitely: order 3
+
+Deferred indefinitely, and not because it is hard: nothing else depends on it.
+The enumeration is already order generic — 640 families at order 3 are
+enumerated and counted, and `test_rtd_diagrams.py::test_family_counts` pins
+that number — so the missing piece is the order-3 integrals alone, and the work
+can be picked up whenever it is wanted without anything having gone stale in
+the meantime.
+
+*Would end when*: the order-3 integrals are graded against a brute-force
+numerical evaluation of the same diagrams, the way the four-partner insertion
+was.

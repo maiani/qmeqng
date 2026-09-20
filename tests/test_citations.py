@@ -157,3 +157,20 @@ def test_every_cited_label_is_findable_through_the_table() -> None:
         f"{len(missing)} cited label(s) are defined in the note but absent "
         f"from the table in docs/references.md: {missing}"
     )
+
+
+def test_every_path_the_reference_table_names_exists() -> None:
+    """A citation that points at a deleted module is worse than none.
+
+    The table says where each work is used, and modules move: three of these
+    entries pointed at `src/qmeqng/rtd_legacy.py` long after it was gone. The
+    labels are already checked against the note; this checks the other half of
+    the sentence.
+    """
+    table = (DOCS_DIR / "references.md").read_text(encoding="utf-8")
+    named = set(re.findall(r"`((?:src|tests|validation|scripts)/[^`]+)`", table))
+    missing = sorted(path for path in named if not (ROOT / path).exists())
+    assert not missing, (
+        f"{len(missing)} path(s) named in docs/references.md do not exist: "
+        f"{missing}"
+    )
