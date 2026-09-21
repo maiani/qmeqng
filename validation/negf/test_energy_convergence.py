@@ -48,7 +48,9 @@ def _exponent(values):
 
 @pytest.mark.negf
 @pytest.mark.parametrize("phases", [False, True], ids=["real", "flux"])
-@pytest.mark.parametrize("method", ["RTD1", "Redfield"])
+# Redfield is the vertex placement and has no energy current here, so only the
+# cut-placement kernel can be graded against the exact result.
+@pytest.mark.parametrize("method", ["RTD1"])
 def test_the_energy_current_converges_at_second_order(phases, method):
     model = two_levels(phases=phases)
     charge_errors, energy_errors, currents = [], [], []

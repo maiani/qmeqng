@@ -39,28 +39,27 @@ tunnel amplitudes to be real, so a tunnel phase is admitted. QmeQ's own
 second-order kernel fills the energy current with `NaN` when any amplitude is
 complex, and `validation/qmeq_crosscheck/test_energy_parity.py` records that.
 
-## Where the QmeQ comparisons went
+## The QmeQ comparisons
 
-They used to run at the end of `01` and `02` and print both numbers. A
-tutorial that ends by running another library teaches the migration rather than
-the package, and it makes QmeQ a soft dependency of the documentation, so they
-now live in `validation/qmeq_crosscheck/test_tutorial_parity.py` — author-side,
-where `AGENTS.md` puts cross-validation.
+The tutorials teach this package and do not import QmeQ. The comparisons are
+author-side and live in `validation/qmeq_crosscheck/test_tutorial_parity.py`,
+where `AGENTS.md` puts cross-validation, and they are asserted rather than
+printed: `rel=1e-12`.
 
-Moving them made them stronger. Printed side by side, an agreement is something
-a reader has to notice; asserted, it is `rel=1e-12`. QmeQ's `pyPauli` and this
-package's `RTD1` are the same approximation, so they agree to machine precision
-rather than approximately — two independently written implementations of the
-same kernel, in different conventions, landing on the same number.
+QmeQ's `pyPauli` and this package's `RTD1` are the same approximation, as are
+its `pyRedfield` and this package's `Redfield`, so each pair agrees to machine
+precision rather than approximately — two independently written implementations
+of one kernel, in different conventions, landing on the same number.
 
-The two `Redfield`s are a weaker statement than that, and this README used to
-overstate it. They agree to machine precision only where the model carries no
-same-charge coherence, which the single orbital above does not. Give the
-one-electron sector two states and they part company by about a percent, and no
-`itype` closes the gap. Both are still first-order closures, so they are
-entitled to differ at `Gamma^2`, and
-`validation/qmeq_crosscheck/test_energy_parity.py` measures that exponent
-rather than asserting an equality that does not hold.
+`Redfield` and `RTD(order=1, coherences="keep")` are *not* the same kernel,
+which is the one thing here worth knowing. Both keep their coherences, and they
+differ in where a coherent column reads its Fermi weight: `Redfield` dresses
+each amplitude at its own transition energy, which is what Bloch–Redfield
+means, and the RTD kernel reads it off the cut. They agree exactly wherever the
+index the cut leaves untouched is a population label — so a model with no split
+same-charge pair cannot tell them apart — and differ at that pair's splitting
+otherwise. Both are first-order closures, so the gap is `Gamma^2` and neither
+is wrong.
 
 The amplitude translation is one line. QmeQ's `tleads` entry `t` and this
 package's `coupling` entry `g` are related by `g = sqrt(2 pi) t`, so a QmeQ

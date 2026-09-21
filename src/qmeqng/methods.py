@@ -139,12 +139,22 @@ def _check_lamb_shift(weight: str) -> None:
 
 @dataclass(frozen=True)
 class Redfield:
-    """Nonsecular Born--Markov, i.e. ``RTD(order=1, coherences="keep")``.
+    """Nonsecular Bloch--Markov: the *vertex* placement, with coherences kept.
 
-    Provided as a name, not as a second implementation: the nonsecular
-    second-order generator with coherences retained *is* the first-order RTD
-    kernel on the full pair basis [explainer:sec:rtdfirst], and having it twice
-    would mean two things to keep in agreement for no physical gain.
+    This is not ``RTD(order=1, coherences="keep")``, and the difference is the
+    one thing worth knowing about it. Both are two-vertex kernels on the full
+    pair basis, but they read a coherent column's Fermi weight at different
+    energies: the RTD kernel reads it off the cut, this one dresses each
+    amplitude at its own transition energy, which is what Bloch--Redfield
+    means [explainer:sec:cutplacement].
+
+    They agree exactly wherever the index the cut leaves untouched is a
+    population label, so a model whose same-charge pairs are unsplit gives
+    identical numbers and the distinction is invisible. Split that pair and
+    they part company at the splitting. Both are first-order closures, so the
+    disagreement is ``O(Gamma^2)`` and neither is wrong; they are different
+    approximations with the same error order, and
+    ``validation/qmeq_crosscheck/`` measures both statements.
     """
 
     name: str = field(default="Redfield", init=False)
@@ -272,6 +282,7 @@ def _solve_rtd(
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool = False,
+    placement: str = "cut",
 ) -> Result:
     basis = PairBasis.from_charges(system.charges)
     n_populations = basis.n_populations
@@ -284,6 +295,9 @@ def _solve_rtd(
     populations_only = PairBasis(
         pairs=basis.pairs[:n_populations], n_populations=n_populations
     )
+    # The escape rates are a population-block quantity, where the two
+    # placements agree identically, so the partition never needs to know which
+    # kernel is coming.
     population_kernel = first_order_kernel(system, populations_only)
     rates = reduction_module.escape_rates(population_kernel.total)
     mode = method.coherences
@@ -310,7 +324,9 @@ def _solve_rtd(
     if method.order < 2 and retained_coherences.size == 0:
         basis, keep, first = populations_only, keep[:n_populations], population_kernel
     else:
-        first = first_order_kernel(system, basis, retained_coherences)
+        first = first_order_kernel(
+            system, basis, retained_coherences, placement=placement
+        )
     kernel = _rtd_kernel(
         system, method, basis, counting, first, retained_coherences
     )
@@ -400,6 +416,18 @@ def solve(
         Asking for it at second order raises rather than returning a number
         that is wrong by an unbounded amount.
     """
+    if energy and isinstance(resolve_method(method), Redfield):
+        raise MethodError(
+            "energy and heat currents are not available for Redfield. The "
+            "weight is the line energy, and which energy that is depends on "
+            "where the kernel reads its Fermi factor: the pinned transition "
+            "energy of [explainer:eq:heatfirstweight] is the cut placement's, "
+            "and Redfield is the vertex placement, whose weight rides inside "
+            "the same integral that gives its rate and is not derived here. "
+            "The two disagree by about a percent where a same-charge pair is "
+            "split, and by nothing where it is not. Use RTD1 for the cut "
+            "placement."
+        )
     if energy:
         order = getattr(resolve_method(method), "order", 1)
         if order >= 2:
@@ -421,6 +449,7 @@ def solve(
             counter_arrays,
             counting,
             energy,
+            placement="vertex",
         )
     if isinstance(resolved, (Davies, ULE)):
         return lindblad.solve_gkls(

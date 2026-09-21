@@ -1,14 +1,10 @@
 """The tutorials' models, solved by QmeQ as well, and asserted equal.
 
-These comparisons used to run at the end of ``examples/01`` and ``examples/02``
-and print both numbers. That made QmeQ a soft dependency of the documentation
-and taught the migration rather than the package, so they live here instead,
-where AGENTS.md puts cross-validation: author-side, never imported by ``src``.
-
-Moving them also makes them stronger. Printed side by side, an agreement is
-something a reader has to notice; here it is asserted, and the assertion is
-tight -- these are the same approximations written twice, so they agree to
-machine precision rather than approximately.
+The tutorials teach this package and do not import QmeQ; the comparison lives
+here, where AGENTS.md puts cross-validation: author-side, never imported by
+``src``. Asserted rather than printed, and tight -- these are the same
+approximations written twice, so they agree to machine precision rather than
+approximately.
 
 Amplitude conventions: QmeQ's ``tleads`` entry ``t`` and this package's
 ``coupling`` entry ``g`` are related by ``g = sqrt(2 pi) t``. Nothing else

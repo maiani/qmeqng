@@ -544,6 +544,7 @@ def _compose(
 def first_order_kernel(
     system: System, basis: PairBasis | None = None,
     retained: np.ndarray | None = None,
+    placement: str = "cut",
 ) -> Kernel:
     """The complete two-vertex kernel, transfer resolved, on the pair basis.
 
@@ -559,7 +560,29 @@ def first_order_kernel(
     Every channel may carry its own temperature: each vertex reads its own
     lead's Fermi function and nothing here couples two channels, so unequal
     lead temperatures cost nothing at this order and need no approximation.
+
+    ``placement`` chooses where a coherent column reads its Fermi weight, and
+    the two choices are different kernels rather than one being an error
+    [explainer:sec:cutplacement]:
+
+    ``"cut"``
+        the default, and real-time diagrammatics. The coherent columns come
+        from :func:`coherence_source` and :func:`coherence_block`, built at the
+        cut's energy.
+    ``"vertex"``
+        Bloch--Redfield. The operator expression is asked for every column
+        instead of only the population ones, so each amplitude is dressed at
+        its own transition energy throughout and no cut-built block is laid in.
+
+    They agree exactly wherever the index the cut leaves untouched is a
+    population label -- which is ``dd`` and ``nd``, and is the whole kernel
+    when no same-charge pair is split -- and differ by that pair's splitting
+    otherwise.
     """
+    if placement not in ("cut", "vertex"):
+        raise ValueError(
+            f"placement must be 'cut' or 'vertex', not {placement!r}"
+        )
     if basis is None:
         basis = PairBasis.from_charges(system.charges)
 
@@ -567,8 +590,14 @@ def first_order_kernel(
     raising = system.charges[:, None] == system.charges[None, :] + 1
     transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
 
-    # The only columns this expression is asked for.
-    sources = basis.populations
+    # Which columns this expression is asked for. At the cut placement it is
+    # only the population ones, because those are the columns where dressing an
+    # amplitude at its own transition energy *is* the cut's energy; the
+    # coherent ones are laid in below. At the vertex placement it is all of
+    # them, which is what makes that kernel Bloch--Redfield.
+    sources = (
+        basis.populations if placement == "cut" else slice(0, basis.size)
+    )
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
     derivatives: dict[tuple[int, ...], np.ndarray] = {}
@@ -628,7 +657,7 @@ def first_order_kernel(
                 accumulate(transfer, channel, moving, dz=dz)
                 accumulate(0, channel, decaying, dz=dz)
 
-    if basis.n_coherences:
+    if basis.n_coherences and placement == "cut":
         blocks = _compose(
             basis, blocks,
             coherence_source(system, basis),

@@ -7,9 +7,8 @@ raises fails here, and one whose numbers move shows up in its own diff.
 
 ``NOT_YET_IMPLEMENTED`` marks a tutorial written against an API that does not
 exist yet as ``xfail(strict=True)``. Strict means the day the feature lands,
-this file fails until the name comes out of the set -- which is the reminder,
-rather than a note someone has to find. It is currently empty:
-``05_energy_and_heat_transport.py`` was its one entry and now runs.
+this file fails until the name comes out of the set, which is a better reminder
+than a note someone has to find.
 """
 from __future__ import annotations
 

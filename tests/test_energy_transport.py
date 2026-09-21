@@ -25,9 +25,11 @@ from qmeqng.system import Channel, System
 
 from systems import serial_double_dot, two_levels
 
+# Redfield is absent on purpose, and ``test_redfield_refuses_rather_than
+# _reusing_the_cut_weight`` says why: it is the vertex placement, and the
+# weight derived here is the cut placement's.
 SHIFTLESS = [
     pytest.param("RTD1", id="rtd1"),
-    pytest.param("Redfield", id="redfield"),
     pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
     pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
 ]
@@ -204,6 +206,22 @@ def test_second_order_refuses_rather_than_guessing():
     system = two_levels().at(0.05)
     with pytest.raises(MethodError, match="first order"):
         ng.solve(system, "RTD2", counting=False, energy=True)
+
+
+def test_redfield_refuses_rather_than_reusing_the_cut_weight():
+    """The weight is placement-specific, and Redfield is the other placement.
+
+    Its kernel dresses each amplitude at its own transition energy, so the line
+    energy its weight should carry is not the pinned transition energy of
+    [explainer:eq:heatfirstweight]. Reusing that weight anyway produces a
+    number that conserves, respects the second law and is still wrong: QmeQ's
+    ``pyRedfield``, whose *charge* current this package now reproduces to
+    5.6e-16, disagrees with it by about a percent. Conserving is not the same
+    as correct, which is the whole reason this refuses.
+    """
+    system = two_levels(phases=True).at(0.05)
+    with pytest.raises(MethodError, match="vertex placement"):
+        ng.solve(system, "Redfield", counting=False, energy=True)
 
 
 def test_the_energy_current_is_absent_unless_asked_for():

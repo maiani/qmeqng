@@ -31,7 +31,7 @@ FLUX = ({"a": 0.31 + 0j, "b": 0.17 * np.exp(0.8j)},
         {"a": 0.13 * np.exp(-0.5j), "b": 0.27 + 0j})
 
 
-def _ours(couplings, method):
+def _ours(couplings, method, energy=True):
     space = FockSpace(["a", "b"])
     hamiltonian = (
         LEVELS[0] * space.n("a") + LEVELS[1] * space.n("b")
@@ -43,7 +43,7 @@ def _ours(couplings, method):
         Channel("R", mu=-0.5 * BIAS, temperature=TEMP, coupling=couplings[1]),
     ]
     system = System.from_hamiltonian(space, hamiltonian, channels)
-    return ng.solve(system, method, counting=False, energy=True)
+    return ng.solve(system, method, counting=False, energy=energy)
 
 
 def _theirs(couplings, kerntype):
@@ -114,55 +114,61 @@ def test_qmeq_second_order_refuses_the_flux_that_first_order_admits():
 # scale 0.5, barely moving -- so a fit that includes those points measures the
 # cancellation rather than the order. Down here the per-halving exponent is
 # 1.85, 1.93, 1.97: an asymptote, which is what the claim is about.
-SCALES = (0.25, 0.125, 0.0625, 0.03125)
+@pytest.mark.qmeq
+@pytest.mark.parametrize("couplings,label", [(REAL, "real"), (FLUX, "flux")])
+def test_the_two_redfields_are_now_the_same_kernel(couplings, label):
+    """``Redfield`` is the vertex placement, and so is QmeQ's ``pyRedfield``.
 
+    Two independently written implementations of one approximation, in
+    different conventions, so the charge currents agree to machine precision
+    rather than approximately.
 
-def _scaled(couplings, scale):
-    root = np.sqrt(scale)
-    return tuple({key: value * root for key, value in side.items()}
-                 for side in couplings)
+    Energy is not compared here. The weight is placement-specific, and only the
+    cut placement's is derived in this package -- ``solve(..., energy=True)``
+    refuses for Redfield rather than reusing it, and
+    ``tests/test_energy_transport.py`` covers that.
+    """
+    ours = _ours(couplings, "Redfield", energy=False)
+    theirs = _theirs(couplings, "pyRedfield")
+    for index, name in enumerate(("L", "R")):
+        assert ours.current[name] == pytest.approx(
+            float(theirs.current[index]), rel=1e-12, abs=1e-15
+        )
 
 
 @pytest.mark.qmeq
-@pytest.mark.parametrize("couplings,label", [(REAL, "real"), (FLUX, "flux")])
-def test_the_two_redfields_differ_at_second_order_not_at_machine_precision(
-    couplings, label
-):
-    """``Redfield`` and QmeQ's ``pyRedfield`` are *not* the same kernel here.
+def test_the_two_placements_agree_only_where_no_pair_is_split():
+    """What separates the two first-order kernels, measured.
 
-    On a model with no same-charge coherences they agree to machine precision,
-    which is what the tutorial parity test asserts and what the examples README
-    used to claim in general. On this one -- two levels, hopping, interaction,
-    so the one-electron sector carries a coherence -- they disagree by about a
-    percent, and no ``itype`` closes it: 0 and 1 land at 0.01844924 and 2 and 3
-    at 0.01832358, against 0.01860277 here.
-
-    That is not a defect in either. Both are first-order closures, and they are
-    entitled to differ at ``Gamma^2``; the disagreement carries exponent 2.0
-    beside a current carrying 1.0, so it sits inside their common error bar.
-    Asserting the exponent is the only honest form of this check -- a tolerance
-    would either pass vacuously or fail for the wrong reason.
-
-    Note the fit window, and see ``SCALES``: the energy gap is not a clean
-    power at full coupling, and reading an order off the whole range there
-    would give 1.46 and mean nothing.
+    With the one-electron pair unsplit the cut and vertex placements are the
+    same kernel. Split it and they part. Both sides keep their coherences, so
+    what is varied is the placement and nothing else. Both remain first-order
+    closures, so the disagreement is inside their common error bar -- it is a
+    choice of approximation, not an error in either.
     """
-    currents, gaps, energies, energy_gaps = [], [], [], []
-    for scale in SCALES:
-        scaled = _scaled(couplings, scale)
-        ours = _ours(scaled, "Redfield")
-        theirs = _theirs(scaled, "pyRedfield")
-        currents.append(abs(ours.current["L"]))
-        gaps.append(abs(ours.current["L"] - float(theirs.current[0])))
-        energies.append(abs(ours.energy_current["L"]))
-        energy_gaps.append(abs(
-            ours.energy_current["L"] - float(theirs.energy_current[0])
-        ))
+    from qmeqng.fockspace import FockSpace
+    from qmeqng.system import Channel, System
 
-    def exponent(values):
-        return float(np.polyfit(np.log(SCALES), np.log(values), 1)[0])
+    def currents(splitting):
+        space = FockSpace(["a", "b"])
+        hamiltonian = (
+            +0.5 * splitting * space.n("a") - 0.5 * splitting * space.n("b")
+            + CHARGING * space.n("a") * space.n("b")
+        )
+        channels = [
+            Channel("L", mu=+0.5 * BIAS, temperature=TEMP, coupling=REAL[0]),
+            Channel("R", mu=-0.5 * BIAS, temperature=TEMP, coupling=REAL[1]),
+        ]
+        system = System.from_hamiltonian(space, hamiltonian, channels)
+        # The cut side must keep its coherences too, or this measures
+        # retention rather than placement: plain ``RTD1`` eliminates them at
+        # first order, which is a different method and not the comparison.
+        cut = ng.RTD(order=1, coherences="keep")
+        return (ng.solve(system, cut, counting=False).current["L"],
+                ng.solve(system, "Redfield", counting=False).current["L"])
 
-    assert exponent(currents) == pytest.approx(1.0, abs=0.05)
-    assert exponent(energies) == pytest.approx(1.0, abs=0.05)
-    assert exponent(gaps) == pytest.approx(2.0, abs=0.15)
-    assert exponent(energy_gaps) == pytest.approx(2.0, abs=0.15)
+    cut, vertex = currents(0.0)
+    assert abs(cut - vertex) < 1e-14, (cut, vertex)
+
+    cut, vertex = currents(0.2)
+    assert abs(cut - vertex) > 1e-4, (cut, vertex)

@@ -145,59 +145,65 @@ def test_the_redfield_generators_agree_on_a_noninteracting_dot(name):
     )
 
 
-def test_the_redfield_generators_differ_only_at_their_own_order():
-    """On an interacting dot they differ, and the difference must be second
-    order in the coupling -- an offset would mean one of them is wrong.
+def test_the_redfield_generators_are_the_same_kernel():
+    """``Redfield`` and QmeQ's ``pyRedfield`` are one approximation.
 
-    The two are not the same construction: ``Redfield`` here is the two-vertex
-    diagrammatic kernel with its coherences retained, QmeQ's is Born--Markov,
-    and they may choose the off-diagonal principal value differently. What they
-    may not do is disagree at first order.
+    Both are Born--Markov with coherences retained, dressing each amplitude at
+    its own transition energy, so two independent implementations of it agree
+    to machine precision and not approximately. What they must *not* be
+    confused with is ``RTD(order=1, coherences="keep")``, which keeps the same
+    coherences but reads a coherent column's weight off the cut; the next test
+    separates those two.
+    """
+    model = MODELS["spinless_double_dot"]
+    reference = qmeq_current(model, "pyRedfield")
+    mine = ours(model, ng.Redfield())
+    scale = max(np.abs(reference).max(), 1e-30)
+    assert np.abs(mine - reference).max() < 1e-12 * scale, (mine, reference)
+
+
+def test_a_complex_model_does_not_separate_them_either():
+    """The same equality with cross-couplings and a tunnel phase.
+
+    A phase is what makes the off-diagonal parts of the generator complex, so
+    it is where a placement or conjugation difference would show first.
+    """
+    model = COMPLEX_DOUBLE_DOT
+    reference = qmeq_current(model, "pyRedfield")
+    mine = ours(model, ng.Redfield())
+    scale = max(np.abs(reference).max(), 1e-30)
+    assert np.abs(mine - reference).max() < 1e-12 * scale, (mine, reference)
+
+
+def test_the_cut_placement_is_a_different_kernel_from_either():
+    """``RTD(order=1, coherences="keep")`` against Born--Markov.
+
+    The two placements agree wherever the index the cut leaves untouched is a
+    population label, and differ by the splitting of the untouched pair
+    otherwise. On this model that pair is split, so they differ -- and the
+    difference must carry two powers of the amplitude scale, because both are
+    first-order closures and an offset would mean one of them is wrong.
     """
     scales = (1.0, 0.5, 0.25, 0.125)
     base = MODELS["spinless_double_dot"]
+    cut = ng.RTD(order=1, coherences="keep")
     deviations = []
     for scale in scales:
         model = dict(
             base,
             tleads={key: scale * value for key, value in base["tleads"].items()},
         )
-        reference = qmeq_current(model, "pyRedfield")
-        mine = ours(model, ng.Redfield())
+        reference = ours(model, ng.Redfield())
         deviations.append(
-            np.abs(mine - reference).max() / np.abs(reference).max()
+            np.abs(ours(model, cut) - reference).max()
+            / np.abs(reference).max()
         )
     deviations = np.array(deviations)
-    # The relative deviation carries one power of Gamma, so the absolute error
-    # carries two: the coupling enters as the square of the amplitude scale.
     exponent = float(
         np.polyfit(np.log(np.array(scales) ** 2), np.log(deviations), 1)[0]
     )
     assert 0.8 < exponent < 1.3, f"exponent {exponent:.2f} from {deviations}"
     assert deviations[0] > 1e-6, deviations
-
-
-def test_the_redfield_generators_differ_only_within_their_error_bar():
-    """On a complex cross-coupled model the two part company, and must do so by
-    an amount that shrinks with the coupling rather than by an offset."""
-    model = COMPLEX_DOUBLE_DOT
-    errors = []
-    for scale in (1.0, 0.25):
-        scaled = dict(
-            model,
-            tleads={key: scale * value
-                    for key, value in model["tleads"].items()},
-        )
-        reference = qmeq_current(scaled, "pyRedfield")
-        gap = np.abs(ours(scaled, ng.Redfield()) - reference).max()
-        errors.append(gap / max(np.abs(reference).max(), 1e-30))
-    assert errors[0] > 1e-3, (
-        "the two Redfields now agree on a complex model; if that is a real "
-        "improvement, promote this to an equality test", errors,
-    )
-    assert errors[0] < 0.2, errors
-    # Quartering the coupling must shrink the relative gap, not preserve it.
-    assert errors[1] < 0.5 * errors[0], errors
 
 
 @pytest.mark.parametrize("name", list(MODELS))
