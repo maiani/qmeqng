@@ -4,12 +4,13 @@ This is a **stable-key list**: each heading below is a key that source
 comments and docstrings cite and that must not be renumbered or reused for a
 different work once it appears in the tree. It has two parts. [External
 literature](#external-literature) carries the works the kernels are built from,
-including two that no code cites yet and that are kept because they are the
+including some that no code cites yet and that are kept because they are the
 literature for work that is open rather than absent.
 [The `qmeq-explainer` note](#the-qmeq-explainer-note) maps the LaTeX labels the
 code cites to where they live in that note, and
-[Inherited from QmeQ](#inherited-from-qmeq) records what came across from the
-predecessor and what became of it.
+[Inherited from QmeQ](#inherited-from-qmeq) records the licence, the one thing
+this package must not take from the predecessor, and the one convention of its
+that must not be re-derived.
 
 ## External literature
 
@@ -184,32 +185,10 @@ whose conventions are the thing being reconsidered. QmeQ stays on the other
 side of a comparison, in `validation/`. It is BSD-2-Clause, and the notice is
 retained in [licences](../licenses/QMEQ-LICENSE.md).
 
-Fourteen of QmeQ's documentation pages were copied across at the start, for the
-conventions and pitfalls they record, and all fourteen are now gone -- absorbed,
-or found to document something this package does not have. The two entries above
-are what survived of its bibliography. The rest:
-
-* **the density-matrix layout, state indexing, and typing conventions.** The
-  packed real `phi0` vector, the four `indexing` modes, and the class hierarchy
-  that made the type unions necessary. All three are decisions taken the other
-  way here, and [api.md](api.md) says so under "What QmeQ does that we do not".
-* **the RTD kernel conventions.** Dropped deliberately rather than for tidiness:
-  that page derives the bare-resolvent orientation from the free molecular line,
-  and reaches the sign that [derivations.md](derivations.md) §1.4 found to be
-  wrong -- invisible in every current, because trace preservation protects it,
-  and a factor of ten in the noise. A persuasive derivation of the wrong
-  convention, filed beside the corrected one, is how it comes back.
-* **the performance analysis.** QmeQ's profiling concluded that the loops were
-  right and the answer was Cython. The architecture here concluded the opposite:
-  assemble the diagram set as data and evaluate whole columns. `AGENTS.md`
-  owns the topic with current numbers, and two contradictory performance
-  doctrines in one repository is worse than one.
-* **the approach catalogue and the theory pages.** The catalogue became
-  [methods.md](methods.md), written for the five methods that exist here rather
-  than the eight that exist there. The Lamb shift is derived in the note
-  [explainer:sec:threelamb]. The transport-options page is entirely `dband`,
-  `itype` and `principal_part`: these kernels are cutoff-free, so the topic does
-  not exist.
-* **QmeQ's own TODO and changelog.** What transfers is the *class* of bug, and
-  that is recorded first-hand in [derivations.md](derivations.md) for this
-  lineage, with the executable check that settles each one.
+One page of QmeQ's is worth knowing about precisely because it is not here.
+Its RTD conventions page derives the bare-resolvent orientation from the free
+molecular line and reaches the sign that [derivations.md](derivations.md) §1.4
+finds to be wrong -- invisible in every current, because trace preservation
+protects it, and a factor of ten in the noise. A persuasive derivation of the
+wrong convention is how that sign comes back, so re-deriving the orientation
+from that page is the specific mistake to avoid.
