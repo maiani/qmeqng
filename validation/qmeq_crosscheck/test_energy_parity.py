@@ -107,3 +107,62 @@ def test_qmeq_second_order_refuses_the_flux_that_first_order_admits():
 
     ours = _ours(FLUX, "RTD1")
     assert np.isfinite(list(ours.energy_current.values())).all()
+
+
+# The weak-coupling tail only. The energy gap passes through a near
+# cancellation around full coupling -- it is 4.70e-7 at scale 1 and 4.19e-7 at
+# scale 0.5, barely moving -- so a fit that includes those points measures the
+# cancellation rather than the order. Down here the per-halving exponent is
+# 1.85, 1.93, 1.97: an asymptote, which is what the claim is about.
+SCALES = (0.25, 0.125, 0.0625, 0.03125)
+
+
+def _scaled(couplings, scale):
+    root = np.sqrt(scale)
+    return tuple({key: value * root for key, value in side.items()}
+                 for side in couplings)
+
+
+@pytest.mark.qmeq
+@pytest.mark.parametrize("couplings,label", [(REAL, "real"), (FLUX, "flux")])
+def test_the_two_redfields_differ_at_second_order_not_at_machine_precision(
+    couplings, label
+):
+    """``Redfield`` and QmeQ's ``pyRedfield`` are *not* the same kernel here.
+
+    On a model with no same-charge coherences they agree to machine precision,
+    which is what the tutorial parity test asserts and what the examples README
+    used to claim in general. On this one -- two levels, hopping, interaction,
+    so the one-electron sector carries a coherence -- they disagree by about a
+    percent, and no ``itype`` closes it: 0 and 1 land at 0.01844924 and 2 and 3
+    at 0.01832358, against 0.01860277 here.
+
+    That is not a defect in either. Both are first-order closures, and they are
+    entitled to differ at ``Gamma^2``; the disagreement carries exponent 2.0
+    beside a current carrying 1.0, so it sits inside their common error bar.
+    Asserting the exponent is the only honest form of this check -- a tolerance
+    would either pass vacuously or fail for the wrong reason.
+
+    Note the fit window, and see ``SCALES``: the energy gap is not a clean
+    power at full coupling, and reading an order off the whole range there
+    would give 1.46 and mean nothing.
+    """
+    currents, gaps, energies, energy_gaps = [], [], [], []
+    for scale in SCALES:
+        scaled = _scaled(couplings, scale)
+        ours = _ours(scaled, "Redfield")
+        theirs = _theirs(scaled, "pyRedfield")
+        currents.append(abs(ours.current["L"]))
+        gaps.append(abs(ours.current["L"] - float(theirs.current[0])))
+        energies.append(abs(ours.energy_current["L"]))
+        energy_gaps.append(abs(
+            ours.energy_current["L"] - float(theirs.energy_current[0])
+        ))
+
+    def exponent(values):
+        return float(np.polyfit(np.log(SCALES), np.log(values), 1)[0])
+
+    assert exponent(currents) == pytest.approx(1.0, abs=0.05)
+    assert exponent(energies) == pytest.approx(1.0, abs=0.05)
+    assert exponent(gaps) == pytest.approx(2.0, abs=0.15)
+    assert exponent(energy_gaps) == pytest.approx(2.0, abs=0.15)

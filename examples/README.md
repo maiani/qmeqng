@@ -49,10 +49,18 @@ where `AGENTS.md` puts cross-validation.
 
 Moving them made them stronger. Printed side by side, an agreement is something
 a reader has to notice; asserted, it is `rel=1e-12`. QmeQ's `pyPauli` and this
-package's `RTD1` are the same approximation, as are the two `Redfield`s, so
-they agree to machine precision rather than approximately — two independently
-written implementations of the same kernel, in different conventions, landing
-on the same number.
+package's `RTD1` are the same approximation, so they agree to machine precision
+rather than approximately — two independently written implementations of the
+same kernel, in different conventions, landing on the same number.
+
+The two `Redfield`s are a weaker statement than that, and this README used to
+overstate it. They agree to machine precision only where the model carries no
+same-charge coherence, which the single orbital above does not. Give the
+one-electron sector two states and they part company by about a percent, and no
+`itype` closes the gap. Both are still first-order closures, so they are
+entitled to differ at `Gamma^2`, and
+`validation/qmeq_crosscheck/test_energy_parity.py` measures that exponent
+rather than asserting an equality that does not hold.
 
 The amplitude translation is one line. QmeQ's `tleads` entry `t` and this
 package's `coupling` entry `g` are related by `g = sqrt(2 pi) t`, so a QmeQ
