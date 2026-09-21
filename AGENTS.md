@@ -273,7 +273,33 @@ README.md's "Next steps" list predates most of this and is not a plan: the
 first-order kernel is already one enumeration, `W_nn` exists, and blocks are
 already separated from the reduction.
 
-### 1. Energy and heat — the next thing
+### 1. Energy and heat — first order landed, second order open
+
+**First order is done.** `solve(..., energy=True)` gives
+`result.energy_current` and `result.heat_current` for `RTD1`, `Redfield`,
+`Davies` and `ULE`. At one line the flanking resolvents pin the line energy, so
+the counting weight is the transition energy itself and no moment of it is
+needed [explainer:eq:heatfirstweight]. Nothing in that derivation asks the
+tunnel amplitudes to be real, so the capability gap named below is already
+closed at this order: a device with a flux gets a heat current here and `NaN`
+from QmeQ.
+
+It is graded three ways. The exact non-interacting scattering result in
+`validation/negf/` fixes the *order* — the error against it falls as
+`Gamma^2` beside a current that falls as `Gamma`, for charge, energy and heat,
+with and without a flux. QmeQ's `pyPauli` and `pyLindblad` fix the
+transcription at `1e-9`, including on interacting models the exact reference
+cannot reach. `tests/test_energy_transport.py` carries the rest: the single
+level where `E = eps I` exactly, the second law, and the two features that are
+not equally forced — conservation forces the unsigned transfer and is blind to
+the coherence symmetrisation, which is instead shown to be immaterial.
+
+Asking for `energy=True` at second order raises. That is the remaining work,
+and it is not implementation effort: the moments need the reduced objects `P'`
+and `Q'`, which the note lists as open, and energy-counted diagrams carry
+cutoff dependence up to `D^2` and `ln^2 D`, so `D` has to stay symbolic until
+assembly. Second moments — thermoelectric and `dT`-driven noise, the
+charge--energy cross-correlation — are behind the same wall.
 
 Heat counting needs energy moments of the same diagrams. It was once bundled
 with order 3 as one item, which made it look like a bet on measuring a heat

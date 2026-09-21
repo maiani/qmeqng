@@ -207,7 +207,9 @@ something else. What each one is derived for, and where it stops being right, is
 | `populations` | its real diagonal |
 | `current` | `dict[counter, float]`, particle current into the dot |
 | `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
-| `current_array`, `noise_array` | the same, as arrays over `counters` |
+| `energy_current` | `dict[counter, float]` energy into the dot, or `None` unless `energy=True` |
+| `heat_current` | `dict[counter, float]`, `Q = E - mu I`, same condition |
+| `current_array`, `noise_array`, `energy_array`, `heat_array` | the same, as arrays over `counters` |
 | `expectation(op)` | `Re tr(op rho)`, accepting a Fock-basis operator |
 | `diagnostics` | the domain screens; see below |
 | `counters`, `method`, `system` | what produced it |

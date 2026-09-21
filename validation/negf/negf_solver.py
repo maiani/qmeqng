@@ -371,13 +371,24 @@ def cumulants(model, weights, order=2, radius=0.35, nnodes=32,
     return value
 
 
-def current_analytic(model, weights, window=None, epsabs=1e-13, epsrel=1e-11):
+def current_analytic(model, weights, window=None, epsabs=1e-13, epsrel=1e-11,
+                     energy_power=0, mu_shift=0.0):
     """First cumulant in closed form, as a cross-check on :func:`cumulants`.
 
     Derived independently of the contour extraction:
     :math:`I=\\int\\frac{dE}{2\\pi}\\,\\mathrm{tr}[n(Q-S^\\dagger QS)]` with
     :math:`Q=\\mathrm{diag}(w_c)`, which reduces to the Landauer form
     :math:`\\sum_{c'}w_{c'}\\sum_c|S_{c'c}|^2(f_{c'}-f_c)`.
+
+    ``energy_power=1`` puts one factor of ``E - mu_shift`` in the integrand,
+    which turns the charge current into the energy current at ``mu_shift=0``
+    and into the heat current at ``mu_shift=mu`` of the counted lead. Nothing
+    else changes, because the scattering energy is already this integral's
+    variable -- the energy an electron carries is not a property of its
+    channel, which is exactly why it cannot be a :func:`lead_weights` entry.
+
+    This is exact in the coupling, so it grades a first-order kernel by the
+    *order* of the disagreement rather than its size.
     """
     weights = np.asarray(weights, dtype=float)
     low, high = model.energy_window() if window is None else window
@@ -392,7 +403,7 @@ def current_analytic(model, weights, window=None, epsabs=1e-13, epsrel=1e-11):
                 * probability
                 * (occupation[:, None] - occupation[None, :])
             )
-        ) / (2.0 * np.pi)
+        ) / (2.0 * np.pi) * (energy - mu_shift) ** energy_power
 
     value, _ = quad_vec(
         lambda energy: np.array([integrand(energy)]),

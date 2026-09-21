@@ -17,23 +17,27 @@ in the same order, and 08-09 are models QmeQ has no tutorial for.
 | `02_coulomb_blockade.py` | two resonances from one orbital, and why the plateau between them is an energy cost |
 | `03_bias_and_gate_sweeps.py` | the Coulomb diamonds as a printed stability diagram, and reading `U` off them |
 | `04_coherence_and_approximations.py` | where the methods disagree, graded against an exact large-bias result |
-| `05_energy_and_heat_transport.py` | **not implemented yet** — a specification for energy and heat currents, see below |
+| `05_energy_and_heat_transport.py` | energy and heat currents, the Seebeck effect, the thermopower, and the second law |
 | `06_second_order_and_cotunnelling.py` | the valley current first order cannot see, identified by its `Gamma^2` scaling |
 | `07_counting_statistics.py` | the second cumulant, Fano factors, and why noise discriminates better than current |
 | `08_spinless_double_dot.py` | `spins=None`, and a sweep of interdot hopping against gate |
 | `09_chains_and_rings.py` | chains and rings, the exponential wall, and what the degeneracy warning is for |
 
-## `05` does not run, on purpose
+## `05` is first order only
 
-qmeq-ng computes charge and spin currents and their noise. It does not yet
-compute energy or heat currents — open item 1 in `AGENTS.md`. Tutorial 05 is
-written against the API that feature should have, so it reads as a
-specification rather than a wish: `ng.energy_counters_of(leads)` and
-`ng.heat_counters_of(leads)`, returning the shape `solve` already takes, so
-that their noise and cross-correlations come for free.
+`solve(..., energy=True)` gives `result.energy_current` and
+`result.heat_current`. Both are first order only, and asking for them at second
+order raises rather than returning a first-order answer under a second-order
+name. The reason is in the note: the counting weight is the energy of the
+tunnelling line, and at one line the flanking resolvents pin it, so no moment
+of it is needed and no cutoff enters. At second order it is integrated instead,
+and those moments are open work.
 
-Its gate is `xfail(strict=True)`. The day the feature lands the suite fails
-until the marker comes off, which is a better reminder than a note.
+One consequence is worth knowing, because it is where this package goes past
+QmeQ rather than matching it: nothing in the first-order derivation asks the
+tunnel amplitudes to be real, so a tunnel phase is admitted. QmeQ's own
+second-order kernel fills the energy current with `NaN` when any amplitude is
+complex, and `validation/qmeq_crosscheck/test_energy_parity.py` records that.
 
 ## Where the QmeQ comparisons went
 

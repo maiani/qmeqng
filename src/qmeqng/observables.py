@@ -145,6 +145,85 @@ def current(
     return float(np.real(trace @ kernel.moment(weights) @ state))
 
 
+def pair_energies(kernel: Kernel, energies: np.ndarray) -> np.ndarray:
+    """``eps_(a,b) = (E_a + E_b)/2`` on the pair basis.
+
+    The symmetrised mean is what a diagram's two Keldysh branches leave behind
+    when one line has to satisfy both of their energy constraints
+    [explainer:eq:heatfirstweight]. Which reading is used off the diagonal does
+    not in fact matter: the difference from either endpoint is odd under
+    ``(a, b) -> (b, a)`` while ``rho`` is Hermitian, so it is imaginary and the
+    real part of :func:`energy_current` discards it. A test asserts that.
+    """
+    energies = np.asarray(energies, dtype=float)
+    return 0.5 * (
+        energies[kernel.basis.pairs[:, 0]] + energies[kernel.basis.pairs[:, 1]]
+    )
+
+
+def energy_current(
+    kernel: Kernel,
+    state: np.ndarray,
+    weights: np.ndarray,
+    energies: np.ndarray,
+) -> float:
+    """``E = sum_ij (eps_i - eps_j) K^|w|_ij rho_j``, into the dot.
+
+    The first-order energy current [explainer:eq:heatfirstcurrent]. At one line
+    the flanking resolvents pin the line energy to the transition energy, so no
+    moment of it is needed and no cutoff enters -- which is also why complex
+    tunnel amplitudes are admitted here. Neither holds at second order.
+    """
+    epsilon = pair_energies(kernel, energies)
+    trace = trace_row(kernel)
+    selector = kernel.unsigned_moment(np.asarray(weights, dtype=float))
+    energy_row = np.zeros(kernel.basis.size, dtype=complex)
+    energy_row[kernel.basis.populations] = epsilon[kernel.basis.populations]
+    return float(np.real(
+        energy_row @ selector @ state - trace @ selector @ (epsilon * state)
+    ))
+
+
+def heat_current(
+    energy: float, weights: np.ndarray, channel_currents: np.ndarray,
+    mu: np.ndarray,
+) -> float:
+    """``Q = E - sum_c w_c mu_c I_c``.
+
+    The heat counting weight is ``omega_l - mu_alpha`` rather than ``omega_l``
+    [explainer:eq:heatweights], and the ``mu`` piece is a constant, so it
+    multiplies the ordinary *signed* charge current of each channel. For a
+    counter supported on one lead this is the familiar ``E - mu I``.
+    """
+    weights = np.asarray(weights, dtype=float)
+    return float(energy - np.sum(weights * np.asarray(mu, dtype=float)
+                                 * np.asarray(channel_currents, dtype=float)))
+
+
+def energy_and_heat(kernel, state, weight_set, system):
+    """``(energy, heat)`` arrays for a whole set of counters.
+
+    Heat needs each channel's own charge current, because its weight carries
+    that channel's ``mu``; those are the single-channel indicators, which is
+    why they are computed here rather than taken from the caller's counters.
+    """
+    weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
+    trace = trace_row(kernel)
+    per_channel = np.array([
+        float(np.real(trace @ kernel.moment(indicator) @ state))
+        for indicator in np.eye(kernel.n_channels)
+    ])
+    energies = np.array([
+        energy_current(kernel, state, row, system.energies)
+        for row in weight_set
+    ])
+    heats = np.array([
+        heat_current(value, row, per_channel, system.mu)
+        for value, row in zip(energies, weight_set)
+    ])
+    return energies, heats
+
+
 def cumulants(
     kernel: Kernel,
     generator: np.ndarray,

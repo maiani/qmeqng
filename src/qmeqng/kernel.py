@@ -305,6 +305,26 @@ class Kernel:
                 total += factor * block
         return total
 
+    def unsigned_moment(self, weights: np.ndarray) -> np.ndarray:
+        """``sum_q (weights . |q|) K_q``: the energy-counting selector.
+
+        Energy counting weights a transfer by the energy it carried, and that
+        weight already reverses when the initial and final states are exchanged
+        [explainer:eq:heatfirstweight]. The charge weight is a constant
+        ``+-1``, so it has to carry the direction itself; signing the blocks
+        here as well would count the direction twice, and the result would not
+        be conserved. Hence ``|q|``: this selects the transfers that used the
+        weighted channels, without orienting them.
+        """
+        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
+        for transfer, block in self.blocks.items():
+            factor = float(
+                np.dot(weights, np.abs(np.asarray(transfer, dtype=float)))
+            )
+            if factor != 0.0:
+                total += factor * block
+        return total
+
     def second_moment(
         self, left_weights: np.ndarray, right_weights: np.ndarray
     ) -> np.ndarray:

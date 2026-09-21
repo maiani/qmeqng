@@ -42,6 +42,8 @@ class Result:
     retained_coherences: int
     escape_rates: np.ndarray
     eliminated_coherences: int = 0
+    energy_array: np.ndarray | None = None
+    heat_array: np.ndarray | None = None
 
     @property
     def populations(self) -> np.ndarray:
@@ -51,6 +53,25 @@ class Result:
     @property
     def current(self) -> dict[str, float]:
         return dict(zip(self.counters, self.current_array.tolist()))
+
+    @property
+    def energy_current(self) -> dict[str, float] | None:
+        """Energy into the dot through each counter, or ``None``.
+
+        ``None`` unless ``solve(..., energy=True)`` asked for it, because it is
+        a first-order-only observable [explainer:eq:heatfirstcurrent] and a
+        silent zero would be worse than its absence.
+        """
+        if self.energy_array is None:
+            return None
+        return dict(zip(self.counters, self.energy_array.tolist()))
+
+    @property
+    def heat_current(self) -> dict[str, float] | None:
+        """``Q = E - mu I`` through each counter, or ``None``."""
+        if self.heat_array is None:
+            return None
+        return dict(zip(self.counters, self.heat_array.tolist()))
 
     @property
     def noise(self) -> dict[tuple[str, str], float] | None:

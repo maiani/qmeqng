@@ -325,7 +325,7 @@ def gkls_kernel(
     )
 
 
-def solve_gkls(system, method, counters, counting):
+def solve_gkls(system, method, counters, counting, energy=False):
     """Stationary solve for a GKLS generator; used by :func:`qmeqng.solve`.
 
     Coherences are always retained: the whole point of a nonsecular GKLS
@@ -352,9 +352,15 @@ def solve_gkls(system, method, counters, counting):
         ])
         covariance = None
 
+    energies, heats = observables.energy_and_heat(
+        kernel, state, weights, system
+    ) if energy else (None, None)
+
     density = basis.unpack(state, system.n_states)
     density = 0.5 * (density + density.conj().T)
     return Result(
+        energy_array=energies,
+        heat_array=heats,
         method=method.name,
         system=system,
         density=density,

@@ -5,10 +5,11 @@ breaks one is a change that breaks the documentation. They print rather than
 plot, which is what makes running them a test worth having: a script that
 raises fails here, and one whose numbers move shows up in its own diff.
 
-``05_energy_and_heat_transport.py`` is written against an API that does not
-exist yet and is marked ``xfail(strict=True)`` on purpose. Strict means the day
-energy and heat currents land, this file fails until the marker is removed --
-which is the reminder, rather than a note someone has to find.
+``NOT_YET_IMPLEMENTED`` marks a tutorial written against an API that does not
+exist yet as ``xfail(strict=True)``. Strict means the day the feature lands,
+this file fails until the name comes out of the set -- which is the reminder,
+rather than a note someone has to find. It is currently empty:
+``05_energy_and_heat_transport.py`` was its one entry and now runs.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from pathlib import Path
 import pytest
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-NOT_YET_IMPLEMENTED = {"05_energy_and_heat_transport.py"}
+NOT_YET_IMPLEMENTED: set[str] = set()
 # Sweeps a 29 x 21 grid with a finite difference at each point.
 SLOW = {"03_bias_and_gate_sweeps.py"}
 

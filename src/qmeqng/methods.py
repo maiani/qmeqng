@@ -271,6 +271,7 @@ def _solve_rtd(
     method: RTD,
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
+    energy: bool = False,
 ) -> Result:
     basis = PairBasis.from_charges(system.charges)
     n_populations = basis.n_populations
@@ -339,11 +340,17 @@ def _solve_rtd(
         ])
         covariance = None
 
+    energies, heats = observables.energy_and_heat(
+        kernel, state, weights, system
+    ) if energy else (None, None)
+
     density = reduction_module.density_matrix(
         partition, kernel.total, state, system.energies, system.n_states,
         reconstruct=method.order >= 2,
     )
     return Result(
+        energy_array=energies,
+        heat_array=heats,
         method=method.name,
         system=system,
         density=density,
@@ -368,6 +375,7 @@ def solve(
     *,
     counters: Mapping[str, Mapping[str, float]] | None = None,
     counting: bool = True,
+    energy: bool = False,
 ) -> Result:
     """Solve one system with one method.
 
@@ -383,18 +391,39 @@ def solve(
     counting
         Compute the second cumulant as well as the first. Skipping it avoids
         the counting integrals and the pseudo-inverse.
+    energy
+        Also compute the energy and heat currents, as
+        ``result.energy_current`` and ``result.heat_current``. First order
+        only: the weight is the pinned line energy of
+        [explainer:eq:heatfirstweight], and at second order the line energy is
+        integrated instead, which needs moments this package does not have.
+        Asking for it at second order raises rather than returning a number
+        that is wrong by an unbounded amount.
     """
+    if energy:
+        order = getattr(resolve_method(method), "order", 1)
+        if order >= 2:
+            raise MethodError(
+                "energy and heat currents are first order only. At second "
+                "order the line energy is integrated rather than pinned, and "
+                "its moments (the reduced objects P\' and Q\' of the note\'s "
+                "Sec. 14) are open. Use RTD1, Redfield, Davies or ULE, or "
+                "drop energy=True."
+            )
     resolved = resolve_method(method)
     counter_arrays = _counter_arrays(system, counters)
     if isinstance(resolved, RTD):
-        return _solve_rtd(system, resolved, counter_arrays, counting)
+        return _solve_rtd(system, resolved, counter_arrays, counting, energy)
     if isinstance(resolved, Redfield):
         return _solve_rtd(
             system,
             RTD(order=1, coherences=reduction_module.KEEP),
             counter_arrays,
             counting,
+            energy,
         )
     if isinstance(resolved, (Davies, ULE)):
-        return lindblad.solve_gkls(system, resolved, counter_arrays, counting)
+        return lindblad.solve_gkls(
+            system, resolved, counter_arrays, counting, energy
+        )
     raise MethodError(f"unhandled method {resolved!r}")
