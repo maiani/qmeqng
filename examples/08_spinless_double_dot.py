@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """A spinless double dot: two sites, one lead each, interaction between them.
 
-QmeQ's ``example2_spinless_double_dot.py``. Spinless because the physics of
-interest -- interference between the two paths -- does not need spin, and
-``spins=None`` is how the high-level layer says so: one channel per lead rather
-than two, and no Zeeman term or on-site charging to write.
+Spinless because the physics of interest -- interference between the two
+paths -- does not need spin, and ``spins=None`` is how the high-level layer
+says so: one channel per lead rather than two, and no Zeeman term or on-site
+charging to write.
 
 Sweeps the interdot hopping against the gate, which is the figure that example
 plots, and prints the current at a few points rather than drawing it.
@@ -58,40 +58,6 @@ def main() -> None:
         print(f"{hopping / GAMMA:12.2f}  " + "  ".join(
             f"{value:12.6f}" for value in row
         ))
-
-    compare_with_qmeq()
-
-
-def compare_with_qmeq() -> None:
-    try:
-        import qmeq
-    except ImportError:
-        print("\n(QmeQ not installed; skipping the cross-check)")
-        return
-    amplitude = np.sqrt(GAMMA / (2.0 * np.pi))
-    print(f"\n{'gate':>6}{'hopping':>9} {'qmeq-ng':>14} {'QmeQ Pauli':>14} "
-          f"{'rel':>10}")
-    for gate, hopping in ((0.0, 2.0), (-2.5, 1.0), (2.5, 4.0)):
-        builder = qmeq.Builder(
-            nsingle=2,
-            hsingle={(0, 0): gate, (1, 1): gate, (0, 1): hopping},
-            coulomb={(0, 1, 1, 0): CHARGING},
-            nleads=2,
-            tleads={(0, 0): amplitude, (1, 1): amplitude},
-            mulst={0: BIAS / 2, 1: -BIAS / 2},
-            tlst={0: TEMPERATURE, 1: TEMPERATURE},
-            dband=1.0e5,
-            kerntype="pyPauli",
-            itype=1,
-        )
-        builder.solve()
-        reference = float(builder.current[0])
-        dot, leads = build(gate, hopping)
-        ours = ng.solve(dot.wire(leads), "RTD1", counting=False,
-                        counters=ng.counters_of(leads)).current["I_L"]
-        relative = abs(ours - reference) / max(abs(reference), 1e-30)
-        print(f"{gate:6.2f}{hopping:9.2f} {ours:14.9f} {reference:14.9f} "
-              f"{relative:10.2e}")
 
 
 if __name__ == "__main__":

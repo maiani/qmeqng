@@ -40,9 +40,14 @@ accessors that had been removed, a headline example whose model was past the
 basis size wall, and an operating point at four times the coupling the methods
 are valid at. Every word of it read plausibly.
 
-## Running the examples
+## Running the tutorials
 
-`examples/` holds four runnable scripts, from a single orbital to a chain and a
-ring, with [its own README](../examples/README.md). Two of them run QmeQ
-alongside and compare. They print, so `python examples/01_single_orbital.py` is
-the fastest way to see what the library does.
+`examples/` holds nine runnable tutorials, from a single orbital to a chain and
+a ring, with [its own README](../examples/README.md). They are a superset of
+QmeQ's tutorial set, and `tests/test_examples.py` runs every one of them. They
+print rather than plot, so `python examples/01_first_transport_calculation.py`
+is the fastest way to see what the library does.
+
+One of them, `05_energy_and_heat_transport.py`, does not run: it is written
+against the energy- and heat-current API that does not exist yet, and its gate
+is `xfail(strict=True)` so the suite says so the day it lands.
