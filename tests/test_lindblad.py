@@ -15,7 +15,7 @@ import qmeqng as ng
 from qmeqng import lindblad
 from qmeqng.kernel import PairBasis
 
-from systems import interacting_dot, two_levels
+from systems import interacting_dot, serial_double_dot, two_levels
 
 
 @pytest.fixture
@@ -342,3 +342,146 @@ def test_common_bandwidth_term_is_a_fermionic_anticommutator(system):
         np.testing.assert_allclose(
             anticommutator, scalar*np.eye(system.n_states), atol=1e-14,
         )
+
+
+
+# An analytic oracle from outside both this package and QmeQ. The rows below
+# are (Gamma_L, Gamma_R, Omega, epsilon); the asymmetric ones are what fix the
+# 2 + Gamma_R/Gamma_L structure rather than the bare 3 of the symmetric case.
+LARGE_BIAS_ROWS = [
+    (0.5, 0.5, 0.5, 0.0), (0.5, 0.5, 0.5, 1.0), (0.5, 0.5, 0.5, 2.0),
+    (0.5, 0.5, 2.0, 0.0), (0.5, 2.0, 0.5, 0.0), (0.3, 1.1, 0.7, 0.9),
+    (1.7, 0.2, 0.4, 2.0),
+]
+
+
+def stoof_nazarov_current(gamma_left, gamma_right, hopping, detuning):
+    """Stationary current of a serial double dot at large bias.
+
+    T. H. Stoof and Yu. V. Nazarov, Phys. Rev. B 53, 1050 (1996), Eq. (8),
+    with their T the interdot hopping and their eps_0 the detuning. This is
+    the spinless form; the spin-resolved rate equations of Gurvitz and Prager,
+    Phys. Rev. B 53, 15932 (1996), Eq. (46), carry Gamma_R/(2 Gamma_L) here.
+    """
+    return hopping**2 * gamma_right / (
+        hopping**2 * (2 + gamma_right / gamma_left)
+        + gamma_right**2 / 4 + detuning**2
+    )
+
+
+def large_bias_current(system, method):
+    result = ng.solve(system, method,
+                      counters={"L": {"L": 1.0}, "R": {"R": 1.0}})
+    return result.current["L"]
+
+
+def renormalised_double_dot(system, gamma_left):
+    """Detuning and hopping of the one-electron block once the ULE shift is in.
+
+    The site basis is read off the leads rather than assumed: summing
+    ``M^L_{bk} M^L_{kb'}`` over the empty dot gives ``Gamma_L`` times the
+    projector onto the dot that the source couples to, so ``2 P - 1`` is the
+    ``sigma_z`` of the two-site basis the analytic formula is written in.
+    """
+    sectors = system.charge_sectors
+    empty, single = sectors[0], sectors[1]
+    amplitude = system.amplitudes[system.channel("L")]
+    projector = np.array(
+        [[sum(amplitude[b, k] * amplitude[k, bp] for k in empty)
+          for bp in single] for b in single]
+    ).real / gamma_left
+    sigma_z = 2 * projector - np.eye(2)
+
+    block = (np.diag(system.energies[single]).astype(complex)
+             + lindblad.lamb_shift(system, "ule")[np.ix_(single, single)])
+    block -= np.trace(block) / 2 * np.eye(2)
+    detuning = float(np.trace(block @ sigma_z).real)
+    splitting = 2 * abs(np.linalg.eigvalsh(block)).max()
+    return detuning, np.sqrt(max(splitting**2 - detuning**2, 0.0)) / 2
+
+
+@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning",
+                         LARGE_BIAS_ROWS)
+def test_the_bare_dissipator_reproduces_the_analytic_large_bias_current(
+    gamma_left, gamma_right, hopping, detuning
+):
+    """The one Lindblad check here graded from outside, dissipator alone."""
+    system = serial_double_dot(
+        gamma_left=gamma_left, gamma_right=gamma_right,
+        hopping=hopping, detuning=detuning,
+    )
+    current = large_bias_current(system, ng.ULE(lamb_shift="none"))
+    assert current == pytest.approx(
+        stoof_nazarov_current(gamma_left, gamma_right, hopping, detuning),
+        rel=1e-9,
+    )
+
+
+@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning",
+                         LARGE_BIAS_ROWS)
+def test_the_ule_shift_renormalises_the_dot_rather_than_breaking_the_formula(
+    gamma_left, gamma_right, hopping, detuning
+):
+    """The shift is a Hamiltonian, so the oracle survives it.
+
+    Switching the shift on moves the current away from the formula at the bare
+    parameters -- at finite detuning by about a percent. It is not an error:
+    reading the renormalised detuning and hopping off ``H_LS`` and evaluating
+    the *same* closed form recovers the solved current exactly. A tolerance on
+    the departure would only record how large the shift happened to be; this
+    asserts what the shift is.
+    """
+    system = serial_double_dot(
+        gamma_left=gamma_left, gamma_right=gamma_right,
+        hopping=hopping, detuning=detuning,
+    )
+    current = large_bias_current(system, ng.ULE())
+    shifted_detuning, shifted_hopping = renormalised_double_dot(
+        system, gamma_left
+    )
+    assert current == pytest.approx(
+        stoof_nazarov_current(gamma_left, gamma_right,
+                              shifted_hopping, shifted_detuning),
+        rel=1e-9,
+    )
+    assert shifted_detuning != detuning
+
+
+@pytest.mark.parametrize("gamma,hopping,detuning", [
+    (0.5, 0.1, 0.0), (0.5, 0.5, 0.0), (0.5, 2.0, 0.0),
+    (0.5, 0.5, 1.0), (0.5, 0.5, 2.0), (0.5, 0.5, 4.0),
+    (0.2, 0.5, 1.0), (1.0, 0.5, 1.0), (0.3, 0.7, 0.9),
+])
+def test_the_detuning_renormalisation_has_the_derived_closed_form(
+    gamma, hopping, detuning
+):
+    """An independent closed form for the shift, not a fit to it.
+
+    At equal rates the wide-band ULE weight reduces, to leading order in
+    ``T/eV`` and in the dot energies over ``U``, to
+
+        d_eps = (Gamma/2pi) [ ln((U + eV/2)/(U - eV/2))
+                              + 8 Omega^2/(eV sqrt(eps^2 + 4 Omega^2))
+                              - eps/U ].
+
+    The first term is the charging-energy denominator ``U -+ eV/2`` that the
+    two leads see through the doubly occupied state; the second is the level
+    splitting resolved inside the bias window. What is dropped is the
+    ``O(T/eV)`` smearing of the lead Fermi edge, which is why this holds to a
+    few percent rather than exactly. Unequal rates leave an uncancelled
+    ``ln(eV/2T)``, so the check is stated where it was derived.
+    """
+    charging, bias = 1.0e3, 100.0
+    system = serial_double_dot(
+        gamma_left=gamma, gamma_right=gamma,
+        hopping=hopping, detuning=detuning,
+        charging=charging, bias=bias,
+    )
+    shifted_detuning, _ = renormalised_double_dot(system, gamma)
+    splitting = np.sqrt(detuning**2 + 4 * hopping**2)
+    derived = gamma / (2 * np.pi) * (
+        np.log((charging + bias / 2) / (charging - bias / 2))
+        + 8 * hopping**2 / (bias * splitting)
+        - detuning / charging
+    )
+    assert shifted_detuning - detuning == pytest.approx(derived, rel=0.1)

@@ -75,6 +75,28 @@ For the ULE shift use D7 with corrected D8, erratum Eq. (6):
 and the occupied spectrum for an upper one; direct-integral tests fix
 this mapping independently of equal-argument and Hermiticity checks.
 
+### `StoofNazarov1996` and `GurvitzPrager1996`
+
+T. H. Stoof and Yu. V. Nazarov, *Physical Review B* **53**, 1050 (1996),
+[DOI](https://doi.org/10.1103/PhysRevB.53.1050), and S. A. Gurvitz and
+Ya. S. Prager, *Physical Review B* **53**, 15932 (1996),
+[DOI](https://doi.org/10.1103/PhysRevB.53.15932).
+
+Stoof--Nazarov Eq. (8) is the stationary current of a serial double dot at
+large bias,
+`I = T^2 Gamma_R / (T^2 (2 + Gamma_R/Gamma_L) + Gamma_R^2/4 + eps_0^2)`,
+with `T` the interdot hopping and `eps_0` the detuning. `test_lindblad.py`
+uses it as the one Lindblad oracle here that descends from neither this code
+nor QmeQ, at asymmetric rates as well as symmetric ones — which is what fixes
+the `2 + Gamma_R/Gamma_L` structure rather than the bare `3` of the symmetric
+case. Gurvitz--Prager Eq. (46) is the spin-resolved counterpart and carries
+`Gamma_R/(2 Gamma_L)` instead, a difference that paper attributes to the spin
+sum; it does not apply to the spinless two-mode model used here.
+
+The same tests show the ULE Lamb shift does not spoil that oracle: it
+renormalises the one-electron block, and the same closed form is exact again
+at the renormalised detuning and hopping.
+
 ## Special functions
 
 ### `Ozaki2007`

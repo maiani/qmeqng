@@ -267,6 +267,44 @@ def interacting_dot(
     return System.from_hamiltonian(space, hamiltonian, channels)
 
 
+def serial_double_dot(
+    *,
+    gamma_left: float = 0.5,
+    gamma_right: float = 0.5,
+    hopping: float = 0.5,
+    detuning: float = 0.0,
+    charging: float = 1.0e3,
+    bias: float = 100.0,
+    temperature: float = 0.05,
+) -> System:
+    """Two spinless dots in series, in the regime where the current is known.
+
+    Source couples to ``a`` only and drain to ``b`` only, ``charging`` forbids
+    double occupation, and ``bias`` saturates both Fermi functions. Stoof and
+    Nazarov's Eq. (8) is then exact, which makes this the one Lindblad system
+    here graded by an analytic result from outside both this package and QmeQ.
+
+    Note the coupling convention: a channel amplitude ``c`` is a rate
+    ``Gamma = c ** 2`` here, where QmeQ's ``tleads`` entry for the same rate
+    would be ``sqrt(Gamma / 2 pi)``.
+    """
+    space = FockSpace(["a", "b"])
+    hamiltonian = (
+        detuning / 2 * space.n("a")
+        - detuning / 2 * space.n("b")
+        + hopping * space.transfer("a", "b")
+        + hopping * space.transfer("b", "a")
+        + charging * space.n("a") * space.n("b")
+    )
+    channels = [
+        Channel("L", mu=+0.5 * bias, temperature=temperature,
+                coupling={"a": np.sqrt(gamma_left)}),
+        Channel("R", mu=-0.5 * bias, temperature=temperature,
+                coupling={"b": np.sqrt(gamma_right)}),
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
 def quasi_degenerate(
     *, splitting: float, scale: float = 1.0, phases: bool = False
 ) -> System:
