@@ -48,10 +48,21 @@ from validation.negf.negf_solver import (
 from systems import single_level, three_leads, two_levels
 
 # The regularisation constant of the Ozaki expansion, ln(D_eff / 2 pi T)
-# [explainer:eq:polecutoff]. It is not a fitted correction: one number covers
-# both branches, both topologies and every argument triple, which is what
-# identifies it as the contour reach.
-OZAKI_LOGARITHM = 8.989807
+# [explainer:eq:polecutoff]. It is not a fitted correction, and it is not a
+# free number either: ``imaginary_part`` returns the Richardson combination
+# ``(f - 6 f_2 + 8 f_4) / 3`` over contour reaches S, 2S and 4S, and each term
+# carries ``ln(D / 2 pi T)`` with its own reach, so the combination carries
+#
+#     [ln S - 6 ln 2S + 8 ln 4S] / 3 = ln S + (10/3) ln 2
+#
+# in units of ``2 pi T``. Written out it tracks ``CONTOUR_SCALE`` instead of
+# silently disagreeing with it; a least-squares fit over the argument triples
+# recovers this to nine figures at every reach from S/4 to 4S, which is what
+# identifies it as the contour reach rather than a fitted offset.
+OZAKI_LOGARITHM = (
+    math.log(pole_integrals.CONTOUR_SCALE / (2.0 * math.pi))
+    + (10.0 / 3.0) * math.log(2.0)
+)
 
 SCALES = np.array([0.08, 0.04, 0.02, 0.01, 0.005, 0.0025])
 
@@ -369,7 +380,17 @@ def test_the_map_reproduces_the_pole_expansion_up_to_its_regularisation(exchange
     One ``c`` covers every case here, which is what makes it the regularisation
     and not a fitted correction -- and for the crossed family ``L`` is zero, so
     there is nothing for a constant to hide behind.
+
+    The two families are held to different bounds because they are limited by
+    different things. The nested one reaches 2e-9 at the default reach, and
+    tightens to 3e-11 as the reach grows, so it is limited by the pole sum and
+    not by the closed form. The crossed one has no ``L``, so its residual is the
+    Ozaki truncation alone; it is bounded here and shown to converge by
+    :func:`test_the_crossed_residual_is_pole_truncation`, which is what says
+    the closed form is the accurate side of this comparison rather than the
+    graded one.
     """
+    tolerance = 1.0e-5 if exchange else 1.0e-8
     worst = 0.0
     for energies, mu, temperature, branch in _triples():
         _, reference = _equal_temperature_pair(
@@ -385,7 +406,42 @@ def test_the_map_reproduces_the_pole_expansion_up_to_its_regularisation(exchange
         )
         predicted = second[0] + OZAKI_LOGARITHM * np.real(left)[0]
         worst = max(worst, abs(predicted - reference) / max(abs(reference), 1.0))
-    assert worst < 1e-5, worst
+    assert worst < tolerance, worst
+
+
+def test_the_crossed_residual_is_pole_truncation():
+    """Which side of the crossed comparison is the approximate one.
+
+    The crossed topology has no bandwidth logarithm, so the residual against
+    the pole expansion is that expansion's own truncation and nothing else.
+    Doubling the contour reach must therefore shrink it -- and it does, by
+    about a factor of four or five a doubling, which is the ``1/S^2`` the
+    Richardson combination leaves behind.
+
+    Asserting the rate rather than a tolerance is what makes this a statement
+    about the pole sum. A fixed bound would be satisfied just as well if the
+    closed form were the wrong one by a constant.
+    """
+    residuals = []
+    for scale in (1250.0, 2500.0, 5000.0, 10000.0):
+        worst = 0.0
+        for energies, mu, temperature, branch in _triples():
+            reference = pole_integrals.imaginary_part(
+                True, *_column(branch, *energies), temperature, *_column(*mu),
+                contour_scale=scale,
+            )[0]
+            _, second = unequal_integrals.diagram_integrals(
+                True, *_column(branch, *energies),
+                *_column(mu[0], temperature, mu[1], temperature),
+            )
+            worst = max(
+                worst,
+                abs(second[0] - reference) / max(abs(reference), 1.0),
+            )
+        residuals.append(worst)
+
+    for coarse, fine in zip(residuals, residuals[1:]):
+        assert coarse / fine > 3.0, residuals
 
 
 @pytest.mark.parametrize("exchange", [False, True], ids=["nested", "crossed"])
