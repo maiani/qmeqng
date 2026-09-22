@@ -20,7 +20,7 @@ generators and real-time diagrammatic kernels with full counting statistics, for
 an arbitrary particle-number-conserving dot Hamiltonian coupled to
 noninteracting leads. Superconducting leads are the planned extension after
 energy and heat, and they lift the number-conservation qualifier; see "What is
-open", step 2.
+open", step 3.
 
 Successor to QmeQ in intent, not a fork of it. We are free to choose better
 conventions, orderings and interfaces, and we do not owe QmeQ API
@@ -447,7 +447,7 @@ And two use an oracle:
    `validation/negf`'s `current_analytic` takes an `energy_power` and a
    `mu_shift`, so the same Landauer integral returns the energy and heat
    currents and grades the `Gamma^2` error order with a flux as without.
-6. **The fluctuation theorem** of step 5 below, which under a thermal bias
+6. **The fluctuation theorem** of step 4 below, which under a thermal bias
    cannot be *stated* without the energy counting field: the symmetry carries
    two affinities, `A_N = mu_L/T_L - mu_R/T_R` and `A_E = 1/T_R - 1/T_L`, and
    the second vanishes only at equal temperatures. Charge counting alone
@@ -461,28 +461,7 @@ closes on top of it. Checks 1-5 pass today and become regression tests for that
 work rather than being redone; what second order adds to 3 is a flux-odd part,
 which is what would make its `-B` half independent of its `+B` half.
 
-### 2. Superconducting leads — next, after energy and heat
-
-The plan of record is [explainer:sec:superconducting], whose last subsection
-gives the dependency order: parity sectors and a layout that keeps the
-`Delta N = 2` coherences; the large-gap limit [explainer:eq:largegap], which
-eliminates the lead exactly and leaves only normal leads for the existing
-kernels; complex amplitudes throughout; counting weights that tell anomalous
-lines apart; and only then a finite gap, which needs new lead integrals.
-
-Nothing is fixed beyond that order. What each step must satisfy is the
-standard the normal kernels were held to. At `U = 0` the problem is quadratic
-in Nambu space, so an exact Andreev-scattering reference exists and the
-convergence order can be measured against it. The Fano factor approaching
-twice its single-electron value where Andreev processes dominate is the
-acceptance check for the counting. The finite-mode bridge of
-`validation/bruteforce/` extends too: a BCS lead of finitely many modes is
-still a Fock space `validation/bruteforce/nz.py` can build.
-
-*Ends when*: a proximitised dot with normal leads is graded against the exact
-Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
-
-### 3. The exact non-interacting solution as a method
+### 2. The exact non-interacting solution as a method
 
 `ng.solve(system, "NEGF")`: the Landauer/NEGF solution now in
 `validation/negf/`, moved into the package so that a device can be solved
@@ -517,36 +496,29 @@ construction rather than by duplication:
 `validation/negf/` tests pass against the moved module, and nothing under
 `tests/` imports from `validation/` for it.
 
-### 4. Regenerate the benchmark points
+### 3. Superconducting leads — the next physics after energy and heat
 
-Nothing blocks this now: unequal temperatures landed, so thermal-bias points
-are available alongside the degenerate ones.
+The plan of record is [explainer:sec:superconducting], whose last subsection
+gives the dependency order: parity sectors and a layout that keeps the
+`Delta N = 2` coherences; the large-gap limit [explainer:eq:largegap], which
+eliminates the lead exactly and leaves only normal leads for the existing
+kernels; complex amplitudes throughout; counting weights that tell anomalous
+lines apart; and only then a finite gap, which needs new lead integrals.
 
-1. **Choose the point set.** Existing points, plus degenerate ones — and those
-   should be **non-interacting and weakly coupled**. Non-interacting because
-   the exact reference can then certify them at any degeneracy; weakly coupled
-   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
-   population-only kernel looks *better* than a correct one, and only at
-   `Gamma/T = 0.17` is it the six times worse it should be.
-2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
-   retained) solves in about two seconds, so the pipeline is not the problem.
-3. **Certify per point, and record which oracle did it.** Exact NEGF for
-   `U = 0` at any degeneracy; QmeQ for `U != 0` away from degeneracy. Any point
-   with no independent certification is marked as such in the manifest, the way
-   the present bundle marks `RTD2`'s `N_D`.
-4. **Write the spec change without writing the solution.** Delete the
-   non-degeneracy promise; do not replace it with a requirement phrased in the
-   answer's vocabulary — no coherences, no elimination, no secular
-   approximation. State it physically ("devices may have exactly degenerate
-   levels"), which is information a solver gets anyway by diagonalising, and
-   let the numeric grading carry the requirement. Remove the generator's
-   minimum-gap and coherence-ratio screens, which exist to exclude exactly
-   these points.
+Nothing is fixed beyond that order. What each step must satisfy is the
+standard the normal kernels were held to. At `U = 0` the problem is quadratic
+in Nambu space, so an exact Andreev-scattering reference exists and the
+convergence order can be measured against it. That reference is the `"NEGF"`
+method of step 2 extended to Nambu space, which is why step 2 comes first.
+The Fano factor approaching twice its single-electron value where Andreev
+processes dominate is the acceptance check for the counting. The finite-mode
+bridge of `validation/bruteforce/` extends too: a BCS lead of finitely many
+modes is still a Fock space `validation/bruteforce/nz.py` can build.
 
-*Ends when*: every shipped point is either certified by an independent
-implementation or explicitly marked as not, and the spec names no mechanism.
+*Ends when*: a proximitised dot with normal leads is graded against the exact
+Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 
-### 5. Make the trust argument strong enough to stand alone
+### 4. Make the trust argument strong enough to stand alone
 
 The three oracles stay in the authoring pipeline regardless — they cost nothing
 when they are not generating, and they are the only thing that has ever caught
@@ -584,11 +556,39 @@ a silent error here. What would let them be *relied on less*:
    "we believe the interacting degenerate corner" into "it runs nothing the
    graded corners do not".
 
-### 6. A counting-statistics page in `docs/`
+### 5. Regenerate the benchmark points
 
-The one documentation gap the survey found, and nothing has closed it.
+Unequal temperatures landed, so thermal-bias points are available alongside
+the degenerate ones. It waits on step 2, which certifies the non-interacting
+points, and gains from step 4, which is what could certify interacting ones.
+Nothing else here depends on it; it is ordered by that, and moves up if the
+benchmark has a date.
 
-### 7. Building and drawing larger models
+1. **Choose the point set.** Existing points, plus degenerate ones — and those
+   should be **non-interacting and weakly coupled**. Non-interacting because
+   the exact reference can then certify them at any degeneracy; weakly coupled
+   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
+   population-only kernel looks *better* than a correct one, and only at
+   `Gamma/T = 0.17` is it the six times worse it should be.
+2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
+   retained) solves in about two seconds, so the pipeline is not the problem.
+3. **Certify per point, and record which oracle did it.** The `"NEGF"`
+   method for `U = 0` at any degeneracy; QmeQ for `U != 0` away from
+   degeneracy. Any point with no independent certification is marked as such
+   in the manifest, the way the present bundle marks `RTD2`'s `N_D`.
+4. **Write the spec change without writing the solution.** Delete the
+   non-degeneracy promise; do not replace it with a requirement phrased in the
+   answer's vocabulary — no coherences, no elimination, no secular
+   approximation. State it physically ("devices may have exactly degenerate
+   levels"), which is information a solver gets anyway by diagonalising, and
+   let the numeric grading carry the requirement. Remove the generator's
+   minimum-gap and coherence-ratio screens, which exist to exclude exactly
+   these points.
+
+*Ends when*: every shipped point is either certified by an independent
+implementation or explicitly marked as not, and the spec names no mechanism.
+
+### 6. Building and drawing larger models
 
 A Kwant-style layer for describing a device, and for drawing it, above
 `Hubbard`, which today takes named sites, a hopping map and the `chain` and
@@ -605,7 +605,11 @@ that shows), so the builder is for structured *small* devices: its value is
 saying a ring with a flux, a proximitised double dot or a graphene flake
 without transcription errors, not size. Plotting stays an optional
 dependency. A per-site orbital structure is also where a lead pseudospin
-would first appear, so this and step 2 should agree on it.
+would first appear, so this and step 3 should agree on it.
+
+### 7. A counting-statistics page in `docs/` — any time
+
+The one documentation gap the survey found, and nothing has closed it.
 
 ### Deferred indefinitely: order 3
 
