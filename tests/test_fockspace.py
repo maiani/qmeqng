@@ -45,7 +45,7 @@ def test_mode_zero_is_the_most_significant_bit(space):
 
 def test_basis_charges_are_bit_counts(space):
     assert space.basis_charges.tolist() == [
-        bin(state).count("1") for state in range(space.dim)
+        state.bit_count() for state in range(space.dim)
     ]
     assert np.array_equal(
         np.diag(space.number.matrix).real, space.basis_charges

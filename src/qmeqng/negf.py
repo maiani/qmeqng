@@ -454,6 +454,100 @@ def channel_covariance(
     return covariance
 
 
+def joint_cumulants(
+    model: NoninteractingModel,
+    charge_weights: np.ndarray,
+    energy_weights: np.ndarray,
+    radius: float = 0.35, nnodes: int = 32,
+    epsabs: float = 1e-13, epsrel: float = 1e-11,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Means and covariance of counted quantities that weight energy too.
+
+    Counter ``A`` credits an electron entering the dot from channel ``c`` at
+    energy ``E`` with ``a_Ac + b_Ac E``. Charge is ``(w, 0)``, the energy
+    current is ``(0, w)`` and the heat current ``(-w mu, w)``. Scattering is
+    elastic, so ``E`` is a good quantum number of each transfer and the
+    Levitov--Lesovik--Klich kernel takes ``Q = diag(a + b E)`` energy by
+    energy; this is the same formula as :func:`cumulants` with that ``Q``.
+
+    The second cumulant is bilinear in the weights, so the covariance comes
+    from the variances of every counter and of every pair's sum, in one
+    quadrature, as in :func:`channel_covariance`. The transport window is
+    still enough: at ``f = 0`` or ``1`` in every channel the kernel is the
+    identity or has unit determinant whatever ``Q(E)`` is.
+
+    Parameters
+    ----------
+    model
+        The dot and its channels.
+    charge_weights, energy_weights
+        ``(n_counters, n_channels)`` each: ``a`` and ``b``.
+    radius, nnodes, epsabs, epsrel
+        As :func:`cumulants`.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(means, covariance)``: real ``(n_counters,)`` and real symmetric
+        ``(n_counters, n_counters)``, in the ``d Var/dt`` convention.
+    """
+    a = np.atleast_2d(np.asarray(charge_weights, dtype=float))
+    b = np.atleast_2d(np.asarray(energy_weights, dtype=float))
+    n = a.shape[0]
+    pairs = [(k, k) for k in range(n)] + [
+        (k, m) for k in range(n) for m in range(k + 1, n)
+    ]
+
+    lam = radius * np.exp(2.0j * np.pi * np.arange(nnodes) / nnodes)
+    orders = np.arange(3)
+    factorials = np.array([1.0, 1.0, 2.0])
+    identity = np.eye(model.nchannels)
+
+    def integrand(energy: float) -> np.ndarray:
+        # Every pair's kernel at every contour node in one batch; the
+        # arithmetic is _log_det_contour's, vectorised.
+        scattering = model.scattering_matrix(energy)
+        occupation = model.occupations(energy)
+        weights = np.array([
+            (a[k] + b[k] * energy) + ((a[m] + b[m] * energy) if m != k else 0.0)
+            for k, m in pairs
+        ])
+        phases = np.exp(1.0j * lam[None, :, None] * weights[:, None, :])
+        scaled = (scattering[None, None] / phases[..., :, None]) * phases[..., None, :]
+        dressed = np.einsum("ji,pnjk->pnik", scattering.conj(), scaled)
+        kernel = identity + occupation[:, None] * (dressed - identity)
+        sign, logabs = np.linalg.slogdet(kernel)
+        if np.any(sign == 0):
+            raise FloatingPointError(
+                f"det M vanished at E={energy!r} on the counting contour; "
+                "reduce radius."
+            )
+        values = logabs + np.log(sign)
+        closed = np.concatenate([values.imag, values.imag[:, :1]], axis=1)
+        unwrapped = np.unwrap(closed, axis=1)
+        if np.any(np.abs(unwrapped[:, -1] - unwrapped[:, 0]) > 1e-6):
+            raise FloatingPointError(
+                f"ln det M wound around the counting contour at E={energy!r}; "
+                "reduce radius."
+            )
+        logdet = values.real + 1.0j * unwrapped[:, :nnodes]
+        modes = np.fft.fft(logdet, axis=1) / nnodes
+        taylor = modes[:, :3] / radius**orders
+        cumulants = ((-1.0j) ** orders) * factorials * taylor / (2.0 * np.pi)
+        return cumulants[:, 1:].ravel()
+
+    total = np.real(_integrate(
+        integrand, model, model.transport_window(), epsabs, epsrel,
+    )).reshape(len(pairs), 2)
+    means = total[:n, 0]
+    covariance = np.diag(total[:n, 1])
+    for (k, m), (_, value) in zip(pairs[n:], total[n:]):
+        covariance[k, m] = covariance[m, k] = 0.5 * (
+            value - covariance[k, k] - covariance[m, m]
+        )
+    return means, covariance
+
+
 def correlation_matrix(
     model: NoninteractingModel, epsabs: float = 1e-13, epsrel: float = 1e-11,
 ) -> np.ndarray:

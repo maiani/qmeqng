@@ -363,7 +363,7 @@ class FockSpace:
             Integer, ``(dim,)``.
         """
         return np.array(
-            [bin(state).count("1") for state in range(self.dim)], dtype=int
+            [state.bit_count() for state in range(self.dim)], dtype=int
         )
 
     def basis_index(self, occupied: Iterable[str]) -> int:

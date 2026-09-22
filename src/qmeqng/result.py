@@ -49,6 +49,8 @@ class Result:
     energy_array: np.ndarray | None = None
     heat_array: np.ndarray | None = None
     weak_coupling: bool = True
+    cumulant_array: np.ndarray | None = None
+    energy_covariance_array: np.ndarray | None = None
 
     @property
     def populations(self) -> np.ndarray:
@@ -101,6 +103,87 @@ class Result:
         if self.heat_array is None:
             return None
         return dict(zip(self.counters, self.heat_array.tolist()))
+
+    def _energy_block(self, row: int, column: int):
+        if self.energy_covariance_array is None:
+            return None
+        n = len(self.counters)
+        block = self.energy_covariance_array[
+            row * n:(row + 1) * n, column * n:(column + 1) * n
+        ]
+        return {
+            (first, second): float(block[a, b])
+            for a, first in enumerate(self.counters)
+            for b, second in enumerate(self.counters)
+        }
+
+    @property
+    def energy_noise(self) -> dict[tuple[str, str], float] | None:
+        """Zero-frequency covariance of the energy currents, or ``None``.
+
+        Present when ``solve`` was asked for ``energy=True`` and
+        ``counting=True`` with a method that has an energy counting field:
+        ``RTD1``, ``Davies``, ``ULE`` and ``NEGF``.
+
+        Returns
+        -------
+        dict or None
+            ``(name_a, name_b)`` to ``S_EaEb``, ``d Var/dt`` convention.
+        """
+        return self._energy_block(1, 1)
+
+    @property
+    def heat_noise(self) -> dict[tuple[str, str], float] | None:
+        """Zero-frequency covariance of the heat currents, or ``None``.
+
+        Returns
+        -------
+        dict or None
+            ``(name_a, name_b)`` to ``S_QaQb``.
+        """
+        return self._energy_block(2, 2)
+
+    @property
+    def charge_energy_noise(self) -> dict[tuple[str, str], float] | None:
+        """``S_{N_a E_b}``: charge of counter ``a`` against energy of ``b``.
+
+        Returns
+        -------
+        dict or None
+            ``(name_a, name_b)`` to the cross-covariance.
+        """
+        return self._energy_block(0, 1)
+
+    @property
+    def charge_heat_noise(self) -> dict[tuple[str, str], float] | None:
+        """``S_{N_a Q_b}``: charge of counter ``a`` against heat of ``b``.
+
+        Returns
+        -------
+        dict or None
+            ``(name_a, name_b)`` to the cross-covariance.
+        """
+        return self._energy_block(0, 2)
+
+    @property
+    def cumulants(self) -> dict[str, np.ndarray] | None:
+        """``C_1 .. C_n`` of each counter, or ``None``.
+
+        ``None`` unless ``solve(..., cumulant_order=n)`` asked for them.
+        ``C_1`` is the current and ``C_2`` the counter's own noise, the same
+        numbers as :attr:`current` and :attr:`noise` to roundoff.
+
+        Returns
+        -------
+        dict or None
+            Counter name to a real ``(n,)`` array.
+        """
+        if self.cumulant_array is None:
+            return None
+        return {
+            name: np.asarray(row)
+            for name, row in zip(self.counters, self.cumulant_array)
+        }
 
     @property
     def noise(self) -> dict[tuple[str, str], float] | None:

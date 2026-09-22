@@ -568,26 +568,31 @@ class Kernel:
                 total += factor * block
         return total
 
-    def tilted(self, chi: np.ndarray) -> np.ndarray:
+    def tilted(self, chi: np.ndarray, *, derivative: bool = False) -> np.ndarray:
         """``sum_q exp(i q . chi) K_q``: the tilted kernel at a counting field.
 
-        Not used by the cumulant formulas, which take exact moments instead.
-        It exists so a test can differentiate it numerically and confirm that
-        the moments are the derivatives they claim to be.
+        :func:`qmeqng.observables.counting_cumulants` takes cumulants of any
+        order from its leading eigenvalue; the second-cumulant formula of
+        :func:`qmeqng.observables.cumulants` takes exact moments instead.
 
         Parameters
         ----------
         chi
-            ``(n_channels,)``; the counting field.
+            ``(n_channels,)``; the counting field. Complex values are
+            allowed, which is what a Cauchy extraction needs.
+        derivative
+            Tilt ``dK_q/dz`` instead, in the stored orientation.
 
         Returns
         -------
         numpy.ndarray
             Complex, ``(size, size)``.
         """
+        source = self.derivatives if derivative else self.blocks
+        chi = np.asarray(chi)
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for transfer, block in self.blocks.items():
-            total += np.exp(1j * float(np.dot(chi, transfer))) * block
+        for transfer, block in source.items():
+            total += np.exp(1j * np.dot(chi, transfer)) * block
         return total
 
     def transfers(self) -> tuple[TransferVector, ...]:

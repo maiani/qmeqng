@@ -11,13 +11,14 @@ stays the unit of physics -- the eigenbasis is shared across its kernels -- and
 """
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any
 
 
 SCHEMA_VERSION = 2

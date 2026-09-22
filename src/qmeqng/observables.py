@@ -46,6 +46,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import math
+
 import numpy as np
 
 from .kernel import Kernel
@@ -635,3 +637,263 @@ def cumulants(
             covariance[first, second] = value.real
             covariance[second, first] = value.real
     return currents, covariance
+
+
+def _leading_eigenvalue(
+    tilted: np.ndarray, tilted_dz: np.ndarray, start: complex,
+    tolerance: float = 1e-15, iterations: int = 200,
+) -> complex:
+    """The pole ``z = lambda`` of ``[z - K(z)]^{-1}`` continued from ``start``.
+
+    With the memory linearised, ``K(z) = K + z K_z``, the pole solves the
+    fixed point ``lambda = eig[K + lambda K_z]``, taking the eigenvalue
+    closest to the current estimate so the branch is the one that is ``0`` at
+    zero counting field. ``K_z`` is ``O(Gamma / T)``, so the iteration
+    contracts at that rate.
+    """
+    value = complex(start)
+    for _ in range(iterations):
+        eigenvalues = np.linalg.eigvals(tilted + value * tilted_dz)
+        new = complex(eigenvalues[np.argmin(np.abs(eigenvalues - value))])
+        if abs(new - value) <= tolerance * max(1.0, abs(new)):
+            return new
+        value = new
+    raise StationaryStateError(
+        "the leading eigenvalue of the tilted generator did not converge; "
+        "the counting contour may be too large"
+    )
+
+
+def counting_cumulants(
+    tilt, order: int, *, radius: float = 0.3, nodes: int = 32,
+) -> np.ndarray:
+    """Stationary cumulants ``C_1 .. C_order`` along one counting direction.
+
+    The scaled cumulant generating function is the pole ``lambda(s)`` of the
+    tilted resolvent, ``lambda(s) = sum_m C_m (i s)^m / m!``
+    [explainer:eq:eigencumulants]. It is sampled on a circle of radius ``radius``
+    in the complex counting parameter ``s``, following the eigenvalue
+    continuously from ``s = 0``, and its Taylor coefficients are read off by
+    a discrete Fourier transform -- the Cauchy extraction the exact solver
+    uses too, so there is no step size.
+
+    The memory enters as ``K(z) = K + z K_z``. ``K_zz`` is dropped, which
+    costs ``lambda^2 K_zz = O(Gamma^3)``: beyond the order of any kernel here.
+    At second order this reproduces :func:`cumulants` to roundoff.
+
+    Parameters
+    ----------
+    tilt
+        ``s -> (K(s), K_z(s))``, the tilted kernel and its true Laplace
+        derivative on the reduced basis.
+    order
+        The highest cumulant.
+    radius, nodes
+        The counting contour.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(order,)``: ``C_1 .. C_order``.
+    """
+    angles = 2.0 * np.pi * np.arange(nodes) / nodes
+    values = np.empty(nodes, dtype=complex)
+    # Walk out along the real axis first so the branch is the one at s = 0,
+    # then around the circle.
+    estimate = 0.0j
+    for fraction in np.linspace(0.0, 1.0, 9)[1:]:
+        estimate = _leading_eigenvalue(*tilt(fraction * radius), estimate)
+    for index, angle in enumerate(angles):
+        estimate = _leading_eigenvalue(
+            *tilt(radius * np.exp(1j * angle)), estimate
+        )
+        values[index] = estimate
+    modes = np.fft.fft(values) / nodes
+    orders = np.arange(1, order + 1)
+    factorials = np.array([math.factorial(int(m)) for m in orders], dtype=float)
+    taylor = modes[1:order + 1] / radius**orders
+    return np.real((-1.0j) ** orders * factorials * taylor)
+
+
+def higher_cumulants(
+    kernel: Kernel, weight_set: np.ndarray, order: int
+) -> np.ndarray:
+    """``C_1 .. C_order`` of every counter, from :func:`counting_cumulants`.
+
+    Parameters
+    ----------
+    kernel
+        The reduced kernel.
+    weight_set
+        ``(n_counters, n_channels)``.
+    order
+        The highest cumulant.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_counters, order)``.
+    """
+    return np.array([
+        counting_cumulants(charge_tilt(kernel, row), order)
+        for row in np.atleast_2d(np.asarray(weight_set, dtype=float))
+    ])
+
+
+def charge_tilt(kernel: Kernel, weights: np.ndarray):
+    """``s -> (K(s w), K_z(s w))`` for charge-type counting with weights ``w``.
+
+    ``K_z`` is the true Laplace derivative, ``LAPLACE_ORIENTATION`` times the
+    stored one.
+
+    Parameters
+    ----------
+    kernel
+        The reduced kernel.
+    weights
+        ``(n_channels,)``; the counted quantity's channel weighting.
+
+    Returns
+    -------
+    callable
+        For :func:`counting_cumulants`.
+    """
+    weights = np.asarray(weights, dtype=float)
+
+    def tilt(s):
+        chi = s * weights
+        return (
+            kernel.tilted(chi),
+            LAPLACE_ORIENTATION * kernel.tilted(chi, derivative=True),
+        )
+
+    return tilt
+
+
+def energy_tilt(
+    kernel: Kernel, charge_weights: np.ndarray, energy_weights: np.ndarray,
+    energies: np.ndarray,
+):
+    """``s -> (K(s), K_z(s))`` for a counter weighting charge and energy.
+
+    Entry ``i <- j`` of the block with transfer ``q`` carries
+    ``exp(i s [a . q + (b . |q|)(eps_i - eps_j)])`` [explainer:eq:heatfirsttilt]:
+    ``a`` on the signed transfer, as for charge, and ``b`` on the energy it
+    carried, which at one line is pinned at the pair-energy difference
+    [explainer:eq:heatfirstweight]
+    and enters with the unsigned transfer for the same reason as in
+    :func:`energy_current`. The heat current of channel ``c`` is
+    ``a_c = -w_c mu_c``, ``b_c = w_c``.
+
+    This is exact for a first-order kernel in the cut placement, where the
+    flanking resolvents pin the line energy for the tilt as for its first
+    moment. The Laplace derivative is tilted by the same factor; the
+    ``z``-dependence of the pinned energy itself enters the second cumulant at
+    ``O(Gamma^2)``, beyond a first-order kernel's claim.
+
+    Parameters
+    ----------
+    kernel
+        The reduced first-order kernel.
+    charge_weights, energy_weights
+        ``(n_channels,)`` each: ``a`` and ``b``.
+    energies
+        ``(n_states,)``; the eigenenergies.
+
+    Returns
+    -------
+    callable
+        For :func:`counting_cumulants`.
+    """
+    a = np.asarray(charge_weights, dtype=float)
+    b = np.asarray(energy_weights, dtype=float)
+    epsilon = pair_energies(kernel, energies)
+    difference = epsilon[:, None] - epsilon[None, :]
+    phases = {
+        transfer: float(np.dot(a, transfer))
+        + float(np.dot(b, np.abs(transfer))) * difference
+        for transfer in kernel.blocks
+    }
+
+    def tilt(s):
+        size = kernel.basis.size
+        total = np.zeros((size, size), dtype=complex)
+        total_dz = np.zeros((size, size), dtype=complex)
+        for transfer, block in kernel.blocks.items():
+            total += np.exp(1j * s * phases[transfer]) * block
+        for transfer, block in kernel.derivatives.items():
+            phase = phases.get(transfer)
+            if phase is None:
+                phase = float(np.dot(a, transfer)) + float(
+                    np.dot(b, np.abs(transfer))
+                ) * difference
+            total_dz += np.exp(1j * s * phase) * block
+        return total, LAPLACE_ORIENTATION * total_dz
+
+    return tilt
+
+
+def energy_counters(
+    weight_set: np.ndarray, mu: np.ndarray
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """``N``, ``E`` and ``Q`` of every counter, as ``(a, b)`` weight pairs.
+
+    Ordered all charges, then all energies, then all heats. Heat is
+    ``E - mu N`` channel by channel: ``a = -w mu``, ``b = w``.
+
+    Parameters
+    ----------
+    weight_set
+        ``(n_counters, n_channels)``.
+    mu
+        ``(n_channels,)``.
+
+    Returns
+    -------
+    list
+        ``3 n_counters`` pairs.
+    """
+    weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
+    zero = np.zeros(weight_set.shape[1])
+    mu = np.asarray(mu, dtype=float)
+    return (
+        [(row, zero) for row in weight_set]
+        + [(zero, row) for row in weight_set]
+        + [(-row * mu, row) for row in weight_set]
+    )
+
+
+def joint_covariance(tilt_of, counters: list) -> tuple[np.ndarray, np.ndarray]:
+    """Means and covariance of several counters, from their tilts.
+
+    The second cumulant is bilinear in the counting weights, so the covariance
+    is read from the variance of every counter and of every pair's sum, each
+    from :func:`counting_cumulants`.
+
+    Parameters
+    ----------
+    tilt_of
+        ``(a, b) -> tilt``, for weights ``a`` on charge and ``b`` on energy.
+    counters
+        A list of ``(a, b)`` pairs.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(means, covariance)``, real.
+    """
+    n = len(counters)
+    means = np.empty(n)
+    covariance = np.empty((n, n))
+    for k, (a, b) in enumerate(counters):
+        first, second = counting_cumulants(tilt_of(a, b), 2)
+        means[k], covariance[k, k] = first, second
+    for k in range(n):
+        for m in range(k + 1, n):
+            a = counters[k][0] + counters[m][0]
+            b = counters[k][1] + counters[m][1]
+            _, second = counting_cumulants(tilt_of(a, b), 2)
+            covariance[k, m] = covariance[m, k] = 0.5 * (
+                second - covariance[k, k] - covariance[m, m]
+            )
+    return means, covariance

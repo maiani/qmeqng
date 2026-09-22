@@ -18,12 +18,10 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
-      # Pinned, and pinned to the same version QmeQ uses: a lint rule that
-      # changes under us is a diff nobody asked for.
       - name: Install Ruff
-        run: python -m pip install "ruff==0.15.22"
+        run: python -m pip install "ruff>=0.16,<0.17"
 
       - name: Check Python sources
         run: ruff check --output-format=github .

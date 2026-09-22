@@ -39,7 +39,7 @@ provides.
 """
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import cache
 
 import numpy as np
 import pytest
@@ -75,7 +75,7 @@ def uncertainty_coefficients(model, lead=0):
     return classical, quantum
 
 
-@lru_cache(maxsize=None)
+@cache
 def resonant_level_coefficients(level, width, temperature, bias):
     """Cached, because the sweeps below and the search at the end share points
     and each one is a pair of contour-integrated cumulants."""
@@ -84,7 +84,7 @@ def resonant_level_coefficients(level, width, temperature, bias):
     ))
 
 
-@lru_cache(maxsize=None)
+@cache
 def serial_pair_coefficients(hopping, width, temperature, bias):
     return uncertainty_coefficients(two_terminal(
         [[0.0, hopping], [hopping, 0.0]],

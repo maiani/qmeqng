@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import negf
+from . import negf, observables
 from .compat import system_from_qmeq
 from .fockspace import FockSpace
 from .kernel import PairBasis
@@ -230,6 +230,7 @@ def solve_negf(
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool,
+    cumulant_order: int | None = None,
 ) -> Result:
     """Currents, cumulants, heat and the density matrix, exactly.
 
@@ -285,7 +286,30 @@ def solve_negf(
         pairs=basis.pairs[:basis.n_populations],
         n_populations=basis.n_populations,
     )
+    cumulant_array = None
+    if cumulant_order is not None:
+        cumulant_array = np.array([
+            np.real(negf.cumulants(model, row, order=cumulant_order)[1:])
+            for row in weights
+        ])
+    energy_covariance = None
+    if energy and counting:
+        # One quadrature on the channel basis (N_c, E_c), then every
+        # counter's N, E and Q as a linear map of it: the covariance is
+        # bilinear, so this is exact and costs nothing per counter.
+        n = system.n_channels
+        identity, zero = np.eye(n), np.zeros((n, n))
+        _, channel_covariance = negf.joint_cumulants(
+            model, np.vstack([identity, zero]), np.vstack([zero, identity]),
+        )
+        pairs = observables.energy_counters(weights, system.mu)
+        # (a, b) acts on (N, E) as a . N + b . E, since a heat counter's -w mu
+        # multiplies the signed transfer and w the energy it carried.
+        linear = np.array([np.concatenate([a, b]) for a, b in pairs])
+        energy_covariance = linear @ channel_covariance @ linear.T
     return Result(
+        energy_covariance_array=energy_covariance,
+        cumulant_array=cumulant_array,
         method=method.name,
         system=system,
         density=density_matrix(system, negf.correlation_matrix(model)),

@@ -373,8 +373,24 @@ energy current falls as `Gamma^3.0` with a flux, a shared level, a thermal bias
 and an exact degeneracy, and `sum_alpha J_alpha = 0` holds to `1e-12`
 (`tests/test_energy_transport.py`).
 
-What stays open is the energy **counting field**: noise, the charge--energy
-cross-correlation, and the fluctuation theorem below. The direct energy moments
+**First-order energy and heat noise is done.** With `energy=True` and
+`counting=True`, `RTD1`, `Davies`, `ULE` and `NEGF` return every covariance of
+charge, energy and heat, from one engine: the leading eigenvalue of the tilted
+generator with its memory, by a Cauchy contour, which reproduces the analytic
+charge noise to `1e-13` [explainer:eq:eigencumulants]. At one line the tilt
+pins the line energy at the pair-energy difference [explainer:eq:heatfirsttilt],
+so no bandwidth enters. All six covariances converge to the exact ones as
+`Gamma^2.0`, and the fluctuation--dissipation theorem holds exactly for `RTD1`
+and `Davies`, with a flux, while ULE breaks it at `O(Gamma)` relative, beyond
+its order (`tests/test_energy_noise.py`).
+
+What stays open is the second-order energy **counting field**: `RTD2`'s energy
+and heat variance, and the fluctuation theorem below. The route is the
+decomposition `-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
+[explainer:sec:heatfirstnoise]: the dot-attributed part needs no new integral,
+and `2 S_DC + S_CC`, the diagrams with one or two resolvents removed, has to be
+derived. `tests/test_energy_noise.py` carries that FDT check as a strict
+`xfail`. The direct energy moments
 carry a genuine `ln D` in the assembled kernel [explainer:sec:heatreduced], and
 a tilted generator has to reproduce the contact term at first derivative.
 

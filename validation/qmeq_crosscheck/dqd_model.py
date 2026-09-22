@@ -160,6 +160,6 @@ def charge_sectors():
     by total particle number. Mode p occupies bit NMODES-1-p of basis index b."""
     sectors = {n: [] for n in range(NMODES + 1)}
     for b in range(DIM):
-        n = bin(b).count("1")
+        n = b.bit_count()
         sectors[n].append(b)
     return sectors

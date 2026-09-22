@@ -94,7 +94,7 @@ def qmeq_current(model, kerntype: str) -> np.ndarray:
     would otherwise silently change what this comparison means -- which is how
     a pinned comparison drifts without any test going red.
     """
-    approach = kerntype[2:] if kerntype.startswith("py") else kerntype
+    approach = kerntype.removeprefix("py")
     builder = qmeq.Builder(
         **model, dband=1.0e6, kerntype=kerntype, itype=1,
         principal_part="omit" if approach == "Pauli" else "digamma",

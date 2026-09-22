@@ -476,6 +476,7 @@ def _solve_rtd(
     counting: bool,
     energy: bool = False,
     placement: str = "cut",
+    cumulant_order: int | None = None,
 ) -> Result:
     layout = _rtd_layout(system, method)
     lead_resolved = energy and method.order >= 2
@@ -487,7 +488,7 @@ def _solve_rtd(
     )
     return _rtd_result(
         system, method, counters, counting, energy, placement,
-        layout, first, second,
+        layout, first, second, cumulant_order=cumulant_order,
     )
 def _rtd_result(
     system: System,
@@ -499,6 +500,7 @@ def _rtd_result(
     layout: RTDLayout,
     first: Kernel,
     second: Kernel | None,
+    cumulant_order: int | None = None,
 ) -> Result:
     """Reduce, solve and report. Everything here is cheap beside the build."""
     basis, keep, rates = layout.basis, layout.keep, layout.rates
@@ -554,7 +556,22 @@ def _rtd_result(
         partition, kernel.total, state, system.energies, system.n_states,
         reconstruct=method.order >= 2,
     )
+    # The energy counting field needs the line energy pinned, which the cut
+    # placement does at one line. The vertex placement reads it at each
+    # vertex, and at second order it is integrated.
+    energy_covariance = None
+    if energy and counting and method.order == 1 and placement == "cut":
+        _, energy_covariance = observables.joint_covariance(
+            lambda a, b: observables.energy_tilt(reduced, a, b, system.energies),
+            observables.energy_counters(weights, system.mu),
+        )
+    cumulant_array = (
+        None if cumulant_order is None
+        else observables.higher_cumulants(reduced, weights, cumulant_order)
+    )
     return Result(
+        cumulant_array=cumulant_array,
+        energy_covariance_array=energy_covariance,
         energy_array=energies,
         heat_array=heats,
         method=method.name,
@@ -582,6 +599,7 @@ def solve(
     counters: Mapping[str, Mapping[str, float]] | None = None,
     counting: bool = True,
     energy: bool = False,
+    cumulant_order: int | None = None,
 ) -> Result:
     """Solve one system with one method.
 
@@ -614,6 +632,12 @@ def solve(
         [explainer:eq:mom1]. Both are cutoff free, and the bandwidth term that
         polynomial division leaves beside the second cancels between a term's
         two factors.
+    cumulant_order
+        Also return ``C_1 .. C_n`` of every counter as
+        ``result.cumulants``, from the leading eigenvalue of the tilted
+        generator with its memory term (:func:`observables.counting_cumulants`);
+        ``NEGF`` returns the exact ones. ``C_1`` and ``C_2`` agree with
+        ``current`` and ``noise`` to roundoff.
 
     Returns
     -------
@@ -641,9 +665,18 @@ def solve(
             "the System with System.from_hamiltonian, or supply its couplings "
             "array explicitly."
         )
+    if cumulant_order is not None and (
+        int(cumulant_order) != cumulant_order or cumulant_order < 1
+    ):
+        raise MethodError(
+            f"cumulant_order must be a positive integer, got {cumulant_order!r}"
+        )
     counter_arrays = _counter_arrays(system, counters)
     if isinstance(resolved, RTD):
-        return _solve_rtd(system, resolved, counter_arrays, counting, energy)
+        return _solve_rtd(
+            system, resolved, counter_arrays, counting, energy,
+            cumulant_order=cumulant_order,
+        )
     if isinstance(resolved, Redfield):
         return _solve_rtd(
             system,
@@ -652,15 +685,18 @@ def solve(
             counting,
             energy,
             placement="vertex",
+            cumulant_order=cumulant_order,
         )
     if isinstance(resolved, (Davies, ULE)):
         return lindblad.solve_gkls(
-            system, resolved, counter_arrays, counting, energy
+            system, resolved, counter_arrays, counting, energy,
+            cumulant_order=cumulant_order,
         )
     if isinstance(resolved, NEGF):
         try:
             return noninteracting.solve_negf(
-                system, resolved, counter_arrays, counting, energy
+                system, resolved, counter_arrays, counting, energy,
+                cumulant_order=cumulant_order,
             )
         except noninteracting.InteractingSystemError as error:
             raise MethodError(str(error)) from error

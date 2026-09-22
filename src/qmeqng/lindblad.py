@@ -406,6 +406,7 @@ def solve_gkls(
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool = False,
+    cumulant_order: int | None = None,
 ) -> Result:
     """Stationary solve for a GKLS generator; used by :func:`qmeqng.solve`.
 
@@ -457,7 +458,18 @@ def solve_gkls(
 
     density = basis.unpack(state, system.n_states)
     density = 0.5 * (density + density.conj().T)
+    energy_covariance = None
+    if energy and counting:
+        _, energy_covariance = observables.joint_covariance(
+            lambda a, b: observables.energy_tilt(kernel, a, b, system.energies),
+            observables.energy_counters(weights, system.mu),
+        )
     return Result(
+        energy_covariance_array=energy_covariance,
+        cumulant_array=(
+            None if cumulant_order is None
+            else observables.higher_cumulants(kernel, weights, cumulant_order)
+        ),
         energy_array=energies,
         heat_array=heats,
         method=method.name,
