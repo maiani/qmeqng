@@ -6,6 +6,13 @@ plan is "What is open" at the end of this file; the derivations of record are
 the `qmeq-explainer` note, and the findings that changed the code are
 `docs/derivations.md`.
 
+`docs/references.md` is the stable-key list for the external literature. If a
+`bibliography/` directory is present it is a local, gitignored reading stash
+built from that list with `pynakes`: the papers' arXiv LaTeX sources sit in
+`bibliography/references.files/<Key>.source/`, and reading those beats reading
+a PDF. It is absent from a fresh clone by design; `bibliography/README.md` says
+how to rebuild it.
+
 ## Objective
 
 A **readable, generic, verifiable** quantum master equation solver: second-order
