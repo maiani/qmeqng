@@ -48,9 +48,12 @@ def _exponent(values):
 
 @pytest.mark.negf
 @pytest.mark.parametrize("phases", [False, True], ids=["real", "flux"])
-# Redfield is the vertex placement and has no energy current here, so only the
-# cut-placement kernel can be graded against the exact result.
-@pytest.mark.parametrize("method", ["RTD1"])
+# Both placements, because the exact result grades an *order* rather than a
+# value and both claim the same one. They disagree with each other by
+# ``O(Gamma^2)`` -- which is what this test's tolerance is -- so this cannot
+# separate them, and does not try to; ``validation/qmeq_crosscheck`` is what
+# grades the vertex weight itself.
+@pytest.mark.parametrize("method", ["RTD1", "Redfield"])
 def test_the_energy_current_converges_at_second_order(phases, method):
     model = two_levels(phases=phases)
     charge_errors, energy_errors, currents = [], [], []

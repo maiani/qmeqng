@@ -44,9 +44,14 @@ nonzero singular values all scale with ``Gamma``.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from .kernel import Kernel
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime only
+    from .system import System
 
 # The stationary state must be unique. A second singular value this small,
 # relative to the largest, means a decoupled sector and an ill-posed problem --
@@ -77,7 +82,18 @@ class StationaryStateError(RuntimeError):
 
 
 def trace_row(kernel: Kernel) -> np.ndarray:
-    """``<1|``: sums the populations and ignores the coherences."""
+    """``<1|``: sums the populations and ignores the coherences.
+
+    Parameters
+    ----------
+    kernel
+        Supplies the basis; nothing else about it is read.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(basis.size,)``, one on the populations and zero elsewhere.
+    """
     row = np.zeros(kernel.basis.size, dtype=complex)
     row[kernel.basis.populations] = 1.0
     return row
@@ -92,6 +108,24 @@ def stationary_state(generator: np.ndarray, trace: np.ndarray) -> np.ndarray:
     ``Gamma`` squares the condition number, and the defect grows as the coupling
     weakens -- so no choice of operating point avoids it. One step of inverse
     iteration then polishes the null residual without reintroducing the mixing.
+
+    Parameters
+    ----------
+    generator
+        ``(n, n)``; the total kernel, whose right null vector is wanted.
+    trace
+        ``(n,)``; the trace row that normalises it.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(n,)``, normalised to unit trace.
+
+    Raises
+    ------
+    StationaryStateError
+        If the null space is not one dimensional, if the null vector is
+        traceless, or if the polished solution leaves too large a residual.
     """
     values = np.linalg.svd(generator, compute_uv=False)
     if values.size > 1 and values[-2] <= UNIQUENESS_TOLERANCE * values[0]:
@@ -127,7 +161,23 @@ def stationary_state(generator: np.ndarray, trace: np.ndarray) -> np.ndarray:
 def pseudo_inverse(
     generator: np.ndarray, state: np.ndarray, trace: np.ndarray
 ) -> np.ndarray:
-    """``R = Q K^+ Q`` with ``Q = 1 - |state><trace|``."""
+    """``R = Q K^+ Q`` with ``Q = 1 - |state><trace|``.
+
+    Parameters
+    ----------
+    generator
+        ``(n, n)``; the total kernel.
+    state
+        ``(n,)``; its stationary null vector.
+    trace
+        ``(n,)``; the trace row.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``(n, n)``, acting as the inverse on the complement of ``state`` and
+        as zero on it.
+    """
     size = generator.shape[0]
     projector = np.eye(size) - np.outer(state, trace)
     regularised = generator + np.outer(state, trace)
@@ -140,7 +190,25 @@ def current(
     state: np.ndarray,
     weights: np.ndarray,
 ) -> float:
-    """``I = <1| M |rho>`` for one weighted combination of channels."""
+    """``I = <1| M |rho>`` for one weighted combination of channels.
+
+    Parameters
+    ----------
+    kernel
+        Supplies the transfer-resolved blocks and the basis.
+    generator
+        Unused; accepted so that the first- and second-cumulant calls share a
+        signature.
+    state
+        The stationary state on that basis.
+    weights
+        ``(n_channels,)``; the channel weighting of the counted quantity.
+
+    Returns
+    -------
+    float
+        The current of that quantity into the dot.
+    """
     trace = trace_row(kernel)
     return float(np.real(trace @ kernel.moment(weights) @ state))
 
@@ -154,6 +222,18 @@ def pair_energies(kernel: Kernel, energies: np.ndarray) -> np.ndarray:
     not in fact matter: the difference from either endpoint is odd under
     ``(a, b) -> (b, a)`` while ``rho`` is Hermitian, so it is imaginary and the
     real part of :func:`energy_current` discards it. A test asserts that.
+
+    Parameters
+    ----------
+    kernel
+        Supplies the pair basis.
+    energies
+        ``(n_states,)``; the eigenenergies.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(basis.size,)``.
     """
     energies = np.asarray(energies, dtype=float)
     return 0.5 * (
@@ -173,6 +253,23 @@ def energy_current(
     the flanking resolvents pin the line energy to the transition energy, so no
     moment of it is needed and no cutoff enters -- which is also why complex
     tunnel amplitudes are admitted here. Neither holds at second order.
+
+    Parameters
+    ----------
+    kernel
+        A cut-placement kernel. The vertex placement needs
+        :func:`line_energy_current` instead.
+    state
+        The stationary state on that kernel's basis.
+    weights
+        ``(n_channels,)``; the channel weighting of the counted quantity.
+    energies
+        ``(n_states,)``; the eigenenergies.
+
+    Returns
+    -------
+    float
+        The energy current into the dot through the weighted channels.
     """
     epsilon = pair_energies(kernel, energies)
     trace = trace_row(kernel)
@@ -194,18 +291,104 @@ def heat_current(
     [explainer:eq:heatweights], and the ``mu`` piece is a constant, so it
     multiplies the ordinary *signed* charge current of each channel. For a
     counter supported on one lead this is the familiar ``E - mu I``.
+
+    Parameters
+    ----------
+    energy
+        The energy current of the same counter.
+    weights
+        ``(n_channels,)``; that counter's channel weighting.
+    channel_currents
+        ``(n_channels,)``; each channel's own signed charge current.
+    mu
+        ``(n_channels,)``; each channel's chemical potential.
+
+    Returns
+    -------
+    float
+        ``Q = E - sum_c w_c mu_c I_c``.
     """
     weights = np.asarray(weights, dtype=float)
     return float(energy - np.sum(weights * np.asarray(mu, dtype=float)
                                  * np.asarray(channel_currents, dtype=float)))
 
 
-def energy_and_heat(kernel, state, weight_set, system):
+def line_energy_current(
+    kernel: Kernel, state: np.ndarray, weights: np.ndarray
+) -> float:
+    """``E = <1| sum_q (w.q) K^E_q |rho>``, the vertex placement's.
+
+    ``kernel`` is the line-energy kernel of
+    :func:`~qmeqng.rtd.first_order.first_order_kernel`: the same eight terms
+    with each dressed vertex weight multiplied by its own transition energy,
+    which is the energy the line carries when the weight is read there rather
+    than at the cut [explainer:sec:cutplacement].
+
+    The transfer enters **signed** here, where :func:`energy_current` takes it
+    unsigned. That is not a second convention but the same one: the cut's
+    weight ``eps_i - eps_j`` already reverses when the transfer does, and the
+    vertex's transition energy -- defined charge-raising whichever way the line
+    runs -- does not, so the sign has to come from ``q``. On a single level the
+    two agree to machine precision, which is what fixes it.
+
+    Parameters
+    ----------
+    kernel
+        The line-energy kernel, built with ``line_energy=True``. Passing an
+        ordinary kernel silently returns a charge current instead.
+    state
+        The stationary state on that kernel's basis.
+    weights
+        ``(n_channels,)``; the channel weighting of the counted quantity.
+
+    Returns
+    -------
+    float
+        The energy current into the dot through the weighted channels.
+    """
+    return float(np.real(
+        trace_row(kernel) @ kernel.moment(np.asarray(weights, dtype=float))
+        @ state
+    ))
+
+
+def energy_and_heat(
+    kernel: Kernel,
+    state: np.ndarray,
+    weight_set: np.ndarray,
+    system: System,
+    line_kernel: Kernel | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     """``(energy, heat)`` arrays for a whole set of counters.
 
     Heat needs each channel's own charge current, because its weight carries
     that channel's ``mu``; those are the single-channel indicators, which is
     why they are computed here rather than taken from the caller's counters.
+
+    ``line_kernel`` selects the placement. Without it the weight is the pinned
+    pair-energy difference of [explainer:eq:heatfirstweight], which belongs to
+    the cut; with it the weight rides on each vertex instead, which is what a
+    Bloch--Redfield kernel needs.
+
+    Parameters
+    ----------
+    kernel
+        The generator's kernel, used for the trace row and for each channel's
+        signed charge current.
+    state
+        The stationary state on that kernel's basis.
+    weight_set
+        ``(n_counters, n_channels)``; one row per counted quantity.
+    system
+        Supplies ``energies`` for the cut weight and ``mu`` for the heat
+        subtraction.
+    line_kernel
+        The vertex placement's line-energy kernel, or ``None`` for the cut.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(energies, heats)``, each ``(n_counters,)`` and real.
     """
     weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
     trace = trace_row(kernel)
@@ -214,7 +397,9 @@ def energy_and_heat(kernel, state, weight_set, system):
         for indicator in np.eye(kernel.n_channels)
     ])
     energies = np.array([
-        energy_current(kernel, state, row, system.energies)
+        line_energy_current(line_kernel, state, row)
+        if line_kernel is not None
+        else energy_current(kernel, state, row, system.energies)
         for row in weight_set
     ])
     heats = np.array([

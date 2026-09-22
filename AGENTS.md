@@ -282,24 +282,42 @@ already separated from the reduction.
 
 ### 1. Energy and heat — first order landed, second order open
 
-**First order is done.** `solve(..., energy=True)` gives
+**First order is done, in both placements.** `solve(..., energy=True)` gives
 `result.energy_current` and `result.heat_current` for `RTD1`, `Redfield`,
-`Davies` and `ULE`. At one line the flanking resolvents pin the line energy, so
-the counting weight is the transition energy itself and no moment of it is
-needed [explainer:eq:heatfirstweight]. Nothing in that derivation asks the
-tunnel amplitudes to be real, so the capability gap named below is already
-closed at this order: a device with a flux gets a heat current here and `NaN`
-from QmeQ.
+`Davies` and `ULE`. At one line the line energy is fixed rather than
+integrated, and *where* it is fixed is what the closure decides. The cut
+placement has the flanking resolvents pin it at the pair-energy difference
+[explainer:eq:heatfirstweight]. The vertex placement has no such pair
+available, and its weight is the first moment of the same integral that gives
+its rate: by polynomial division that is the vertex's own transition energy
+times the same weight [explainer:eq:mom1], plus a bandwidth constant that is
+branch-odd and cancels between a term's two factors — so it is cutoff free
+too. The transfer then enters *signed*, where the cut's enters unsigned,
+because a charge-raising transition energy does not reverse with the line and
+`eps_i - eps_j` does. Nothing in either derivation asks the tunnel amplitudes
+to be real, so a device with a flux gets a heat current here and `NaN` from
+QmeQ.
 
 It is graded three ways. The exact non-interacting scattering result in
-`validation/negf/` fixes the *order* — the error against it falls as
-`Gamma^2` beside a current that falls as `Gamma`, for charge, energy and heat,
-with and without a flux. QmeQ's `pyPauli` and `pyLindblad` fix the
-transcription at `1e-9`, including on interacting models the exact reference
-cannot reach. `tests/test_energy_transport.py` carries the rest: the single
+`validation/negf/` fixes the *order* for both placements — the error against it
+falls as `Gamma^2` beside a current that falls as `Gamma`, for charge, energy
+and heat, with and without a flux. QmeQ fixes the transcription at `1e-9`,
+including on interacting models the exact reference cannot reach: `pyPauli` and
+`pyLindblad` against the cut placement, and `pyRedfield` against the vertex one
+— which is the only external check on that weight, since the two placements
+agree wherever no same-charge pair is split and the cut's oracles therefore
+cannot see it. `tests/test_energy_transport.py` carries the rest: the single
 level where `E = eps I` exactly, the second law, and the two features that are
 not equally forced — conservation forces the unsigned transfer and is blind to
-the coherence symmetrisation, which is instead shown to be immaterial.
+the coherence symmetrisation, which is instead shown to be immaterial. It also
+carries what the vertex placement costs: conservation. The cut's weight is
+pinned by the resolvents flanking the cut, which is the statement that the
+energy leaving one side arrives at the other, so it conserves identically; the
+vertex placement has no such identity and breaks it at `O(Gamma^2)`, one order
+beyond its claim, and only once the dot is interacting. Conservation and
+agreement with the cut turn out to be independent: the non-interacting
+two-level dot conserves in both placements while the two weights disagree by a
+few per cent.
 
 Asking for `energy=True` at second order raises. That is the remaining work,
 and it is not implementation effort: the moments need the reduced objects `P'`

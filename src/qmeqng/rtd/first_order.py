@@ -115,6 +115,22 @@ def vertex_weight(branch: int, electron_hole: int, scaled: np.ndarray) -> np.nda
     principal-value channel, which is *minus* the Keldysh branch of the vertex
     standing before the cut. ``branch = -1`` is the weight of a vertex acting on
     the ket.
+
+    Parameters
+    ----------
+    branch
+        ``s = +-1``, as above.
+    electron_hole
+        ``eta = +1`` on an electron line, ``-1`` on a hole line. It flips the
+        sign of the argument, which is what turns ``f`` into ``1 - f``.
+    scaled
+        ``(E_upper - E_lower - mu) / T`` for every charge-raising pair, the
+        transition energy in units of that channel's temperature.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, shaped like ``scaled``.
     """
     argument = electron_hole * scaled
     return PI * specfunc.fermi(argument) + branch * 1j * specfunc.phi(argument)
@@ -132,6 +148,19 @@ def vertex_weight_dz(
     this by a factor ``1j``. The sign ``s`` rides on the Fermi derivative only:
     the principal-value derivative carries none, because the ``s`` in the weight
     and the ``s`` in the shift multiply to one.
+
+    Parameters
+    ----------
+    branch, electron_hole, scaled
+        As in :func:`vertex_weight`.
+    temperature
+        That channel's temperature, which is the Jacobian of the scaling: the
+        derivative is taken in energy and ``scaled`` is in units of ``T``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, shaped like ``scaled``.
     """
     argument = electron_hole * scaled
     return (
@@ -207,7 +236,20 @@ def coherence_source(
     it from the operator expression would leave the block and its derivative in
     two different conventions.
 
-    Returns one matrix per transfer vector, shaped ``(n_states, n_coherences)``.
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The full pair basis; the coherent columns are its entries from
+        ``n_populations`` on.
+    derivative
+        Return ``dSigma/dzeta`` at ``zeta = 0`` instead of ``Sigma``.
+
+    Returns
+    -------
+    dict
+        One matrix per transfer vector, each ``(n_states, n_coherences)``.
     """
     energies, charges = system.energies, system.charges
     pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
@@ -346,8 +388,22 @@ def coherence_block(
     it from the operator expression would leave the block and its derivative in
     two different conventions.
 
-    Returns one matrix per transfer vector, shaped ``(n_coherences,
-    n_coherences)``.
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The full pair basis.
+    retained
+        Basis positions of the coherences the reduction keeps, as above.
+        ``None`` builds every slice.
+    derivative
+        Return ``dSigma/dzeta`` at ``zeta = 0`` instead of ``Sigma``.
+
+    Returns
+    -------
+    dict
+        One matrix per transfer vector, each ``(n_coherences, n_coherences)``.
     """
     energies, charges = system.energies, system.charges
     pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
@@ -545,6 +601,7 @@ def first_order_kernel(
     system: System, basis: PairBasis | None = None,
     retained: np.ndarray | None = None,
     placement: str = "cut",
+    line_energy: bool = False,
 ) -> Kernel:
     """The complete two-vertex kernel, transfer resolved, on the pair basis.
 
@@ -578,10 +635,58 @@ def first_order_kernel(
     population label -- which is ``dd`` and ``nd``, and is the whole kernel
     when no same-charge pair is split -- and differ by that pair's splitting
     otherwise.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels. Each channel supplies its own
+        ``mu`` and ``temperature``.
+    basis
+        The pair basis to build on. ``None`` builds the full one from the
+        charge sectors; passing a population-only basis restricts the kernel
+        to ``dd``.
+    retained
+        Basis positions of the coherences the reduction will keep, used to
+        decide which coherence-indexed blocks are worth building. ``None``
+        builds all of them. Ignored at the vertex placement, which has no
+        separately built coherent columns.
+    placement
+        ``"cut"`` or ``"vertex"``; see above. Anything else raises
+        ``ValueError``.
+    line_energy
+        Multiply each dressed vertex weight by that vertex's own transition
+        energy, giving the **counting** kernel whose signed moment is the
+        vertex placement's energy current
+        (:func:`~qmeqng.observables.line_energy_current`) rather than a
+        generator. Requires ``placement="vertex"``; the cut placement's energy
+        weight is the pair-energy difference applied to the ordinary kernel,
+        not a second kernel. The Laplace derivatives are left empty, since the
+        noise would need the line's second moment as well.
+
+    Returns
+    -------
+    Kernel
+        Transfer-resolved blocks on ``basis``, with ``blocks[q]`` the part
+        moving charge ``q`` per channel and ``derivatives`` holding
+        ``dK_q/dz`` (empty when ``line_energy``).
+
+    Raises
+    ------
+    ValueError
+        If ``placement`` is not one of the two names, or if ``line_energy`` is
+        asked for at the cut placement.
     """
     if placement not in ("cut", "vertex"):
         raise ValueError(
             f"placement must be 'cut' or 'vertex', not {placement!r}"
+        )
+    if line_energy and placement != "vertex":
+        raise ValueError(
+            "line_energy is the vertex placement's energy weight. At the cut "
+            "the line is pinned by the flanking resolvents instead, and its "
+            "weight is the pair-energy difference of "
+            "[explainer:eq:heatfirstweight], which observables.energy_current "
+            "applies to the ordinary kernel."
         )
     if basis is None:
         basis = PairBasis.from_charges(system.charges)
@@ -616,13 +721,29 @@ def first_order_kernel(
         conjugate = np.conj(amplitude).T
 
         for electron_hole, transfer in ((+1, +1), (-1, -1)):
-            for dz in (False, True):
+            # A line-energy kernel is a counting object rather than a
+            # generator: no Laplace derivative belongs on it, because the
+            # non-Markovian term of the noise formula would need the second
+            # moment as well and that is the open work of [explainer:sec:heat].
+            for dz in ((False,) if line_energy else (False, True)):
                 if dz:
                     ket = vertex_weight_dz(+1, electron_hole, scaled, temperature)
                     bra = vertex_weight_dz(-1, electron_hole, scaled, temperature)
                 else:
                     ket = vertex_weight(+1, electron_hole, scaled)
                     bra = vertex_weight(-1, electron_hole, scaled)
+                if line_energy:
+                    # The whole vertex weight rides at one energy -- the delta
+                    # pins the line there and the principal value is expanded
+                    # about it -- so the first moment is that energy times the
+                    # same weight. Polynomial division leaves a constant
+                    # ``int f`` beside it [explainer:eq:mom1], carrying the
+                    # bandwidth; it is branch-odd, cancels between the ket and
+                    # bra factors of a term, and is why this is cutoff free.
+                    # The assembled statement is
+                    # [explainer:eq:heatvertexweight].
+                    ket = transition * ket
+                    bra = transition * bra
                 # Each sandwich term is paired with the anticommutator half
                 # built from the *same* two factors, M = R L. Trace
                 # preservation only constrains the sum M + N, so a mismatched

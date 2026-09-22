@@ -27,6 +27,7 @@ import pytest
 import qmeqng as ng
 from qmeqng import lindblad, observables
 from qmeqng.kernel import PairBasis
+from qmeqng.rtd.first_order import first_order_kernel
 from qmeqng.methods import MethodError
 from qmeqng.fockspace import FockSpace
 from qmeqng.system import Channel, System
@@ -41,6 +42,35 @@ SHIFTLESS = [
     pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
     pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
 ]
+
+# ``Redfield`` reads the same weight at each vertex instead of at the cut, and
+# joins every check that does not assume the cut's exact conservation -- which
+# is the one thing the vertex placement gives up, and is asserted separately.
+PLACEMENTS = SHIFTLESS + [pytest.param(ng.Redfield(), id="redfield")]
+
+
+def _split_pair_dot(scale: float):
+    """Two hybridised modes with an interaction, both leads reaching both.
+
+    The configuration in which the placements differ at all: a same-charge pair
+    split by the hopping, so the index the cut leaves untouched is a coherence
+    label, and an interaction, which is what makes the disagreement reach an
+    observable [explainer:sec:cutplacement].
+    """
+    space = FockSpace(["a", "b"])
+    amplitude = np.sqrt(scale)
+    hamiltonian = (
+        0.20 * space.n("a") - 0.35 * space.n("b")
+        + 0.28 * space.transfer("a", "b") + 0.28 * space.transfer("b", "a")
+        + 3.0 * space.n("a") * space.n("b")
+    )
+    channels = [
+        Channel("L", mu=+0.55, temperature=0.25,
+                coupling={"a": amplitude * 0.31, "b": amplitude * 0.17}),
+        Channel("R", mu=-0.55, temperature=0.25,
+                coupling={"a": amplitude * 0.13, "b": amplitude * 0.27}),
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
 
 
 def _totals(result):
@@ -125,7 +155,7 @@ def test_the_coherence_symmetrisation_does_not_change_the_answer(phases):
     assert abs(values[0]) > 1e-9, "a zero would satisfy this vacuously"
 
 
-@pytest.mark.parametrize("method", SHIFTLESS)
+@pytest.mark.parametrize("method", PLACEMENTS)
 def test_heat_is_the_energy_current_less_the_chemical_work(method):
     """``Q = E - mu I``, with each counter's own ``mu``."""
     system = two_levels(phases=True).at(0.05)
@@ -136,7 +166,7 @@ def test_heat_is_the_energy_current_less_the_chemical_work(method):
         assert result.heat_current[name] == pytest.approx(expected, abs=1e-15)
 
 
-@pytest.mark.parametrize("method", SHIFTLESS)
+@pytest.mark.parametrize("method", PLACEMENTS)
 def test_a_single_level_carries_its_own_energy(method):
     """One non-degenerate level: every electron carries ``eps``, so ``E = eps I``.
 
@@ -161,7 +191,7 @@ def test_a_single_level_carries_its_own_energy(method):
         )
 
 
-@pytest.mark.parametrize("method", SHIFTLESS)
+@pytest.mark.parametrize("method", PLACEMENTS)
 def test_the_entropy_production_is_not_negative(method):
     """``sigma = -sum_r Q_r / T_r >= 0``, at a bias and at a thermal bias.
 
@@ -216,20 +246,83 @@ def test_second_order_refuses_rather_than_guessing():
         ng.solve(system, "RTD2", counting=False, energy=True)
 
 
-def test_redfield_refuses_rather_than_reusing_the_cut_weight():
-    """The weight is placement-specific, and Redfield is the other placement.
+def test_the_two_placements_agree_only_where_the_cut_has_nothing_to_choose():
+    """Redfield reads the weight at its vertices, and that is a real difference.
 
-    Its kernel dresses each amplitude at its own transition energy, so the line
-    energy its weight should carry is not the pinned transition energy of
-    [explainer:eq:heatfirstweight]. Reusing that weight anyway produces a
-    number that conserves, respects the second law and is still wrong: QmeQ's
-    ``pyRedfield``, whose *charge* current this package now reproduces to
-    5.6e-16, disagrees with it by about a percent. Conserving is not the same
-    as correct, which is the whole reason this refuses.
+    Where no same-charge pair is split there is no choice to make -- the index
+    the cut leaves untouched is a population label either way -- and the two
+    agree to machine precision. Split the pair and they part, by a few per cent
+    here, which is the same condition that separates the *kernels*
+    [explainer:sec:cutplacement] though not the same size: how far apart the
+    two weights land is a property of the model and not of the splitting alone.
+    So the weight is not a presentational choice, and reusing the cut's on this
+    kernel would give a number that conserves and respects the second law and
+    is still wrong.
     """
+    space = FockSpace(["d"])
+    single = System.from_hamiltonian(space, 0.37 * space.n("d"), [
+        Channel("L", mu=+0.6, temperature=0.1, coupling={"d": 0.2}),
+        Channel("R", mu=-0.6, temperature=0.1, coupling={"d": 0.17}),
+    ])
+    cut = ng.solve(single, "RTD1", counting=False, energy=True)
+    vertex = ng.solve(single, "Redfield", counting=False, energy=True)
+    for name in cut.energy_current:
+        assert vertex.energy_current[name] == pytest.approx(
+            cut.energy_current[name], rel=1e-13
+        )
+
+    split = two_levels(phases=True).at(0.08)
+    cut = ng.solve(split, "RTD1", counting=False, energy=True)
+    vertex = ng.solve(split, "Redfield", counting=False, energy=True)
+    apart = abs(vertex.energy_current["c0"] - cut.energy_current["c0"])
+    assert 1e-3 < apart / abs(cut.energy_current["c0"]) < 1e-1
+
+
+def test_the_vertex_placement_gives_up_conservation_at_its_own_order():
+    """``sum_r E^r`` is not zero for Redfield, and that is the trade.
+
+    The cut's weight is pinned by the flanking resolvents, which is exactly the
+    statement that the energy leaving one side of the cut is the energy
+    arriving at the other, so the cut placement conserves identically. The
+    vertex placement reads each amplitude at its own transition energy and has
+    no such identity available. Asserting the exponent is what separates that
+    from a sign error: the violation is ``O(Gamma^2)``, one order beyond what a
+    first-order kernel claims, while a misplaced weight would break it at
+    ``O(Gamma)`` alongside the current itself.
+
+    It is the interaction that costs it, not the split pair: on the
+    non-interacting two-level dot the vertex placement still conserves to
+    roundoff while disagreeing with the cut by a few per cent, so conservation
+    and agreement are independent properties and neither implies the other.
+    """
+    scales = (0.08, 0.04, 0.02, 0.01)
+    energies, violations = [], []
+    for scale in scales:
+        system = _split_pair_dot(scale)
+        vertex = ng.solve(system, "Redfield", counting=False, energy=True)
+        cut = ng.solve(system, "RTD1", counting=False, energy=True)
+        energies.append(abs(vertex.energy_current["L"]))
+        violations.append(abs(sum(vertex.energy_current.values())))
+        assert abs(sum(cut.energy_current.values())) < 1e-15
+
+    def exponent(values):
+        return np.polyfit(np.log(scales), np.log(values), 1)[0]
+
+    assert exponent(energies) == pytest.approx(1.0, abs=0.1)
+    assert exponent(violations) == pytest.approx(2.0, abs=0.1)
+
+    free = ng.solve(two_levels(phases=True).at(0.08), "Redfield",
+                    counting=False, energy=True)
+    assert abs(sum(free.energy_current.values())) < 1e-15
+
+
+def test_the_cut_placement_refuses_a_line_energy_kernel():
+    """There is no second kernel to build at the cut: the weight is a
+    contraction of the first one, because the line is pinned there."""
     system = two_levels(phases=True).at(0.05)
-    with pytest.raises(MethodError, match="vertex placement"):
-        ng.solve(system, "Redfield", counting=False, energy=True)
+    basis = PairBasis.from_charges(system.charges)
+    with pytest.raises(ValueError, match="vertex placement"):
+        first_order_kernel(system, basis, placement="cut", line_energy=True)
 
 
 def test_the_energy_current_is_absent_unless_asked_for():

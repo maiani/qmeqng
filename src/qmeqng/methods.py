@@ -88,6 +88,13 @@ class RTD:
 
     @property
     def name(self) -> str:
+        """The method's name, as ``Result.method`` reports it.
+
+        Returns
+        -------
+        str
+            ``"RTD"`` followed by the order, e.g. ``"RTD2"``.
+        """
         return f"RTD{self.order}"
 
 
@@ -155,6 +162,12 @@ class Redfield:
     disagreement is ``O(Gamma^2)`` and neither is wrong; they are different
     approximations with the same error order, and
     ``validation/qmeq_crosscheck/`` measures both statements.
+
+    The placement reaches the energy current as well, where it costs something
+    the cut does not: the cut's weight is pinned by the flanking resolvents and
+    therefore conserves identically, while this one is read at each vertex and
+    does not. The failure is ``O(Gamma^2)``, one order beyond what either
+    closure claims, and it appears only once the dot is interacting.
     """
 
     name: str = field(default="Redfield", init=False)
@@ -172,7 +185,23 @@ _NAMED: Mapping[str, Method] = {
 
 
 def resolve_method(method: Method | str) -> Method:
-    """Turn a name into a method object, or pass an object through."""
+    """Turn a name into a method object, or pass an object through.
+
+    Parameters
+    ----------
+    method
+        A method object, or one of the names :func:`solve` accepts.
+
+    Returns
+    -------
+    Method
+        The object, unchanged if one was given.
+
+    Raises
+    ------
+    MethodError
+        If the name is not one of the known ones.
+    """
     if not isinstance(method, str):
         return method
     try:
@@ -327,6 +356,17 @@ def _solve_rtd(
         first = first_order_kernel(
             system, basis, retained_coherences, placement=placement
         )
+    # The vertex placement reads its energy weight at each vertex rather than
+    # at the cut, so it needs a second kernel rather than a second contraction
+    # of the first. Built on the settled basis and retention, so it matches
+    # whichever of the two ``first`` is.
+    line_kernel = (
+        first_order_kernel(
+            system, basis, retained_coherences,
+            placement=placement, line_energy=True,
+        )
+        if energy and placement == "vertex" else None
+    )
     kernel = _rtd_kernel(
         system, method, basis, counting, first, retained_coherences
     )
@@ -357,7 +397,7 @@ def _solve_rtd(
         covariance = None
 
     energies, heats = observables.energy_and_heat(
-        kernel, state, weights, system
+        kernel, state, weights, system, line_kernel=line_kernel
     ) if energy else (None, None)
 
     density = reduction_module.density_matrix(
@@ -410,24 +450,33 @@ def solve(
     energy
         Also compute the energy and heat currents, as
         ``result.energy_current`` and ``result.heat_current``. First order
-        only: the weight is the pinned line energy of
-        [explainer:eq:heatfirstweight], and at second order the line energy is
+        only: at one line the line energy is fixed, and at second order it is
         integrated instead, which needs moments this package does not have.
         Asking for it at second order raises rather than returning a number
         that is wrong by an unbounded amount.
+
+        Each closure carries its own weight, because which energy the line is
+        fixed at depends on where the kernel reads its Fermi factor. ``RTD1``,
+        ``Davies`` and ``ULE`` are the cut placement and take the pinned
+        pair-energy difference of [explainer:eq:heatfirstweight]; ``Redfield``
+        is the vertex placement and takes each vertex's own transition energy,
+        which is the first moment of the same integral that gives its rate
+        [explainer:eq:mom1]. Both are cutoff free, and the bandwidth term that
+        polynomial division leaves beside the second cancels between a term's
+        two factors.
+
+    Returns
+    -------
+    Result
+        Carrying the stationary state, the requested currents, and the
+        diagnostics for whether the point is inside the method's domain.
+
+    Raises
+    ------
+    MethodError
+        If the method name is unknown, if ``energy`` is asked for at second
+        order, or if the stationary state is not unique.
     """
-    if energy and isinstance(resolve_method(method), Redfield):
-        raise MethodError(
-            "energy and heat currents are not available for Redfield. The "
-            "weight is the line energy, and which energy that is depends on "
-            "where the kernel reads its Fermi factor: the pinned transition "
-            "energy of [explainer:eq:heatfirstweight] is the cut placement's, "
-            "and Redfield is the vertex placement, whose weight rides inside "
-            "the same integral that gives its rate and is not derived here. "
-            "The two disagree by about a percent where a same-charge pair is "
-            "split, and by nothing where it is not. Use RTD1 for the cut "
-            "placement."
-        )
     if energy:
         order = getattr(resolve_method(method), "order", 1)
         if order >= 2:

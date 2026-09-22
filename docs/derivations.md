@@ -455,3 +455,49 @@ down. That violation lives at `O(Gamma^2)`, one power beyond the order a
 first-order kernel asserts — the same relationship the Lamb shift has to energy
 conservation, and the reason both are recorded as fitted exponents rather than
 as tolerances.
+
+### 4.5 The vertex placement's energy weight
+
+`Redfield` used to refuse an energy current, on the grounds that the pinned
+pair-energy weight of [explainer:eq:heatfirstweight] belongs to the cut and its
+own weight "rides inside the same integral that produces its rate". That is
+true and is also the derivation, once written out.
+
+The energy counting field inserts the line energy `omega` into the integrand,
+so what the vertex placement needs is the **first moment** of the same integral
+that gives its rate. Polynomial division does it in one step
+[explainer:eq:mom1]:
+
+    int dw  w f(w) / (w - u)  =  int dw f(w)  +  u int dw f(w) / (w - u)
+
+The second term is `u` times the weight already there, with `u` the acting
+vertex's own transition energy — which is what the elementwise dressing
+evaluates it at. The first is a constant: `int f` over the band, carrying `D`.
+It is branch-odd, so it cancels between a term's ket and bra factors, and the
+result is cutoff free — as it must be, since QmeQ's `pyRedfield` energy current
+is identical across three decades of `dband`.
+
+**The transfer enters signed here, where the cut's enters unsigned.** That is
+not a second convention. The cut's weight `eps_i - eps_j` already reverses when
+the transfer does, so signing the blocks as well would count the direction
+twice; the vertex's transition energy is defined charge-raising whichever way
+the line runs, so the direction has to come from `q`. The single level fixes
+it: there no same-charge pair is split, both placements must give `E = eps I`
+exactly, and only the signed reading does.
+
+**What it costs is conservation.** The cut's weight is pinned by the two
+resolvents flanking the cut, which is exactly the statement that the energy
+leaving one side is the energy arriving at the other, so `sum_r E^r = 0`
+identically. The vertex placement has no such identity available and gives it
+up at `O(Gamma^2)` — one order beyond what a first-order kernel claims, the
+same relationship the Lamb shift has to the same law. It is the interaction
+that costs it rather than the split pair: the non-interacting two-level dot
+conserves in both placements while the two weights disagree by a few per cent,
+so conservation and agreement are independent and neither implies the other.
+
+**It is graded from outside.** QmeQ's `pyRedfield` reads its Fermi factor at
+each amplitude too, so its energy and heat currents are the same quantity from
+an independent derivation, and the two agree to `2e-14` — with a flux as well
+as without, which QmeQ's own second order cannot do. That is the only external
+check available on this weight, because the cut's oracles agree with it exactly
+wherever no same-charge pair is split and so cannot see it at all.

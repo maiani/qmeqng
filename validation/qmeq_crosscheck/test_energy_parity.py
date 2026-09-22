@@ -74,7 +74,14 @@ def _theirs(couplings, kerntype):
 @pytest.mark.parametrize(
     "method,kerntype",
     [(ng.ULE(lamb_shift="none"), "pyLindblad"),
-     ("RTD1", "pyPauli")],
+     ("RTD1", "pyPauli"),
+     # The vertex placement's own pairing, and the one that grades the weight
+     # derived for it: ``pyRedfield`` reads its Fermi factor at each amplitude
+     # too, so its energy current is the same quantity, from an independent
+     # derivation. It is the only external check on that weight -- the cut's
+     # oracles cannot see it, because the two placements agree wherever they
+     # can be compared without a split same-charge pair.
+     (ng.Redfield(), "pyRedfield")],
 )
 def test_the_energy_and_heat_currents_match_qmeq(
     couplings, label, method, kerntype
