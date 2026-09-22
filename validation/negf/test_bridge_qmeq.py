@@ -10,11 +10,11 @@ import numpy as np
 
 import qmeq
 
-from .negf_solver import (
+from qmeqng.noninteracting import model_from_qmeq
+from qmeqng.negf import (
     cumulants,
     current_analytic,
     lead_weights,
-    model_from_qmeq,
 )
 
 

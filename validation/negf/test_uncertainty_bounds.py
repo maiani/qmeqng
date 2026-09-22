@@ -44,7 +44,7 @@ from functools import lru_cache
 import numpy as np
 import pytest
 
-from validation.negf.negf_solver import (
+from qmeqng.negf import (
     NoninteractingModel, cumulants, lead_weights,
 )
 

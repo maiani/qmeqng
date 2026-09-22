@@ -9,7 +9,7 @@ branch ordering, its cut energies, its transfer vectors and its coherence
 blocks, at finite interaction and with counting fields, before any continuum
 limit is taken.
 
-This is the check that ``validation/negf`` cannot be. That reference is exact to
+This is the check that ``qmeqng.negf`` cannot be. That reference is exact to
 all orders in the coupling and computes cumulants, but only at ``U = 0``. The
 construction here is exact at any ``U``, because it diagonalises nothing and
 approximates nothing; what it gives up is the continuum, and with it the

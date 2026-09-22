@@ -1,7 +1,7 @@
 # Which method, and where it stops being right
 
-Every method here is a weak-coupling expansion, so each has a domain and a
-failure mode, and none of them announce when you leave it. This page is the
+Every method here but `NEGF` is a weak-coupling expansion, so each has a domain
+and a failure mode, and none of them announce when you leave it. This page is the
 domain and the failure mode. The formulas are the `qmeq-explainer` note's
 business, cited by label; what is still open is
 [AGENTS.md](../AGENTS.md) and [derivations.md](derivations.md), linked rather
@@ -21,6 +21,7 @@ depends on what you are doing with the answer.
 | `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **yes**, by a second integral path | current `Gamma^3`, noise `Gamma^3` |
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
 | `ULE` | 1 | all retained | **guaranteed** | yes | not graded against the exact reference |
+| `NEGF` | exact | the exact state | **guaranteed** | yes | exact, at `U = 0` only |
 
 **`RTD`*X* is a statement about the kernel**, not about an answer: it expands
 the memory kernel to order *X* in the coupling. What that buys you in a number
@@ -156,6 +157,32 @@ geometric mean is not the arithmetic one off the diagonal, so `ULE` and
 `Redfield` differ at relative order `Gamma tau`. They agree on every population
 and every golden-rule rate, because the two means coincide whenever the two
 transition energies do.
+
+## `NEGF` — exact, and only without interactions
+
+The Landauer--Büttiker currents, the Levitov--Lesovik--Klich cumulants and the
+stationary state of a non-interacting system, at all orders in `Gamma`
+(`qmeqng.negf`). The state is exact because a quadratic dot relaxes to a
+Gaussian state, fixed by its one-body correlation matrix. It is the reference
+the other methods are graded against, and it lets one device be compared with
+itself:
+
+```python
+import qmeqng as ng
+
+model = ng.Hubbard(sites=("1",), energy=0.2, charging=0.0)
+leads = [ng.Lead("L", mu=0.3, temperature=1.0, coupling={"1": 0.2}),
+         ng.Lead("R", mu=-0.3, temperature=1.0, coupling={"1": 0.2})]
+exact = ng.solve(model.wire(leads), "NEGF")
+second_order = ng.solve(model.wire(leads), "RTD2")
+```
+
+*Fails* by refusing: an interacting system raises `MethodError`. "Interacting"
+is decided on the `System` -- its Hamiltonian and its tunnelling amplitudes are
+compared against their quadratic parts as operators -- so it catches an
+interaction written directly as an operator expression, and a one-body shift
+written as `U (n - 1)^2`. With the charging energy above, `NEGF` raises and
+`RTD2` answers.
 
 ## The Lamb shift
 

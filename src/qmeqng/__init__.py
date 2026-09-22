@@ -71,7 +71,9 @@ from .kernel import BasisTooLargeError, Kernel, PairBasis
 from .system import Channel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
-from .methods import Davies, MethodError, RTD, Redfield, Result, ULE, solve
+from .methods import (
+    NEGF, Davies, MethodError, RTD, Redfield, Result, ULE, solve,
+)
 from .sweep import solve_coupling_sweep
 
 __version__ = "0.0.1.dev0"
@@ -98,6 +100,7 @@ __all__ = [
     "Davies",
     "MethodError",
     "RTD",
+    "NEGF",
     "Redfield",
     "Result",
     "ULE",

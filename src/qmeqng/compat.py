@@ -10,9 +10,9 @@ Migration is a different matter. A model already written for QmeQ is a real
 thing a user has, so this module reads that vocabulary --
 ``nsingle, hsingle, coulomb, nleads, tleads, mulst, tlst`` -- and returns a
 :class:`~qmeqng.system.System`. One direction, no QmeQ import, no shared state.
-``validation/negf/negf_solver.py`` does the same for the exact reference and for
-the same reason: a convention bug in a shared layer is exactly the class of bug
-a comparison through that layer cannot detect.
+The exact solver reads the same vocabulary through this module too
+(:func:`qmeqng.noninteracting.model_from_qmeq`), so the conversion below
+exists once.
 
 ## The one conversion that matters
 
@@ -90,29 +90,49 @@ class CompatError(ValueError):
     """Raised for a QmeQ model this module will not silently reinterpret."""
 
 
-def _pairs(value: Any, name: str) -> dict[tuple[int, ...], complex]:
-    """Read QmeQ's dict / list-of-rows / dense-array forms into a dict."""
+def _rows(value: Any, name: str) -> dict[tuple[int, ...], complex]:
+    """QmeQ's ``[i, j, ..., value]`` rows, or a dict, into a dict.
+
+    QmeQ reads a ``list`` of rows for every argument, and for ``coulomb`` an
+    ``ndarray`` of rows too (``qdot.make_coulomb_dict``).
+    """
     if value is None:
         return {}
     if isinstance(value, Mapping):
         return {tuple(np.atleast_1d(key).tolist()): complex(entry)
                 for key, entry in value.items()}
     array = np.asarray(value)
-    if array.ndim == 2 and array.shape[1] >= 3:
-        # list-of-rows form: [i, j, value] or [m, n, k, l, value]
-        return {
-            tuple(int(index) for index in row[:-1]): complex(row[-1])
-            for row in array
-        }
-    if array.ndim == 2:
-        # dense matrix form
-        return {
-            (row, column): complex(array[row, column])
-            for row in range(array.shape[0])
-            for column in range(array.shape[1])
-            if array[row, column] != 0.0
-        }
-    raise CompatError(f"cannot read {name} of shape {array.shape}")
+    if array.ndim != 2 or array.shape[1] < 2:
+        raise CompatError(f"cannot read {name} of shape {array.shape} as rows")
+    return {
+        tuple(int(index) for index in row[:-1]): complex(row[-1])
+        for row in array
+    }
+
+
+def _matrix(
+    value: Any, name: str, *, upper_triangle: bool = False
+) -> dict[tuple[int, ...], complex]:
+    """``hsingle`` or ``tleads``: a dict, a ``list`` of rows, or a dense array.
+
+    QmeQ tells the forms apart by type, not by shape (``qdot.make_hsingle_dict``,
+    ``leadstun.make_tleads_dict``): a ``list`` is rows and an ``ndarray`` is the
+    matrix itself. Reading an array by its shape instead misreads a dense
+    three-mode ``hsingle`` as three ``[i, j, value]`` rows, silently. For a dense
+    ``hsingle`` under ``herm_hs`` QmeQ keeps the upper triangle and the diagonal
+    only, and completes the rest by conjugation; ``upper_triangle`` does the
+    first half, and :func:`hamiltonian_from_qmeq` the second.
+    """
+    if not isinstance(value, np.ndarray):
+        return _rows(value, name)
+    if value.ndim != 2:
+        raise CompatError(f"a dense {name} is a matrix; got shape {value.shape}")
+    return {
+        (row, column): complex(value[row, column])
+        for row in range(value.shape[0])
+        for column in range(row if upper_triangle else 0, value.shape[1])
+        if value[row, column] != 0.0
+    }
 
 
 def _lead_values(value: Any, n_leads: int, name: str) -> np.ndarray:
@@ -178,9 +198,15 @@ def hamiltonian_from_qmeq(
     Operator
         ``H_dot`` on ``space``.
     """
-    single = _pairs(hsingle, "hsingle")
-    interaction = _pairs(coulomb, "coulomb")
+    single = _matrix(hsingle, "hsingle", upper_triangle=herm_hs)
+    interaction = _rows(coulomb, "coulomb")
     modes = space.modes
+    for name, entries in (("hsingle", single), ("coulomb", interaction)):
+        for key in entries:
+            if not all(0 <= index < len(modes) for index in key):
+                raise CompatError(
+                    f"{name} entry {key} names a mode outside 0..{len(modes) - 1}"
+                )
 
     hamiltonian = space.zero
     for (first, second), value in single.items():
@@ -247,7 +273,7 @@ def channels_from_qmeq(
     list of Channel
         One per lead index, in that order.
     """
-    amplitudes = _pairs(tleads, "tleads")
+    amplitudes = _matrix(tleads, "tleads")
     potentials = _lead_values(mulst, n_leads, "mulst")
     temperatures = _lead_values(tlst, n_leads, "tlst")
     labels = tuple(names) if names is not None else tuple(
@@ -260,6 +286,8 @@ def channels_from_qmeq(
     for (lead, state), value in amplitudes.items():
         if not 0 <= lead < n_leads:
             raise CompatError(f"tleads names lead {lead} of {n_leads}")
+        if not 0 <= state < space.n_modes:
+            raise CompatError(f"tleads names mode {state} of {space.n_modes}")
         coupling[lead][space.modes[state]] = SQRT_TWO_PI * value
 
     return [

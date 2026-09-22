@@ -31,6 +31,10 @@ class Result:
     away by dividing by a bare splitting. It is zero for a first-order kernel,
     which drops coherences rather than eliminating them, and for a GKLS
     generator, which retains all of them.
+
+    ``weak_coupling`` is whether the method is an expansion in ``Gamma``. It is
+    ``False`` for ``"NEGF"``, which is exact at any coupling, and it is what
+    switches off the weak-coupling screen of :mod:`qmeqng.diagnostics`.
     """
 
     method: str
@@ -44,6 +48,7 @@ class Result:
     eliminated_coherences: int = 0
     energy_array: np.ndarray | None = None
     heat_array: np.ndarray | None = None
+    weak_coupling: bool = True
 
     @property
     def populations(self) -> np.ndarray:

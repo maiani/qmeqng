@@ -18,7 +18,9 @@ how to rebuild it.
 A **readable, generic, verifiable** quantum master equation solver: second-order
 generators and real-time diagrammatic kernels with full counting statistics, for
 an arbitrary particle-number-conserving dot Hamiltonian coupled to
-noninteracting leads.
+noninteracting leads. Superconducting leads are the planned extension after
+energy and heat, and they lift the number-conservation qualifier; see "What is
+open", step 2.
 
 Successor to QmeQ in intent, not a fork of it. We are free to choose better
 conventions, orderings and interfaces, and we do not owe QmeQ API
@@ -34,7 +36,7 @@ achievable. A kernel block nobody can read is a kernel block nobody can verify.
 In scope:
 
 - generic finite Fock-space models with `[H, N] = 0`; the double dot is one
-  model in `models/`, not the subject;
+  `Hubbard` graph among many, not the subject;
 - second-order generators and the three closures — secular/Davies,
   Bloch–Redfield, and the universal Lindblad equation — kept distinct rather
   than conflated;
@@ -49,14 +51,21 @@ In scope:
   coherences;
 - unequal lead temperatures;
 - observables including coherence-sensitive ones, which are the observables
-  that actually discriminate between methods.
+  that actually discriminate between methods;
+- the exact solution of a non-interacting system, `"NEGF"`, as a method beside
+  the expansions, so that a device can be solved perturbatively with its
+  interaction and exactly without it.
+
+Next, not yet built but designed for now:
+
+- superconducting (BCS) leads. They replace charge sectors by parity sectors
+  and add anomalous lead lines, so they touch the block structure the design
+  rests on. That is why new code should not close the door on them; see the
+  rule "Design for leads with internal structure".
 
 Out of scope, and not by accident:
 
 - strong coupling: no RG, no NRG, no Kondo regime;
-- superconducting or BCS leads — they break particle-number conservation and
-  the charge-sector block structure the whole design rests on, so they are a
-  different program;
 - time-dependent driving and Floquet, beyond leaving the door open;
 - electron--phonon coupling and 2vN, which are scope rather than difficulty;
 - being a drop-in QmeQ replacement.
@@ -82,16 +91,16 @@ the honest bar. Quote both; quoting only the first is flattering.
 
 | | qmeq-ng | QmeQ pure Python | QmeQ Cython |
 |---|---|---|---|
-| real amplitudes, current only | 0.16 s | `pyRTD` 0.24 s | `RTD` **0.01 s** |
-| real amplitudes, with counting | 1.20 s | `pyRTDnoise` 20.6 s | `RTDnoise` 16.7 s |
-| flux, current only | 0.55 s | `pyRTD` 5.3 s | `RTD` 1.6 s |
-| flux, with counting | 1.16 s | `pyRTDnoise` 19.7 s | `RTDnoise` 16.7 s |
+| real amplitudes, current only | 0.15 s | `pyRTD` 0.23 s | `RTD` **0.01 s** |
+| real amplitudes, with counting | 0.99 s | `pyRTDnoise` 18.7 s | `RTDnoise` 15.5 s |
+| flux, current only | 0.51 s | `pyRTD` 4.9 s | `RTD` 1.6 s |
+| flux, with counting | 1.09 s | `pyRTDnoise` 19.5 s | `RTDnoise` 15.5 s |
 
 One run, one process; the absolute numbers drift several tens of per cent with
 machine state, which is why the ratios are the claim and the script prints
-them. Against pure Python the bar is beaten by 1.5x to 17x. Against Cython
-there is **one** hole and three wins: the cheap quadrant is ~16x slower (on
-~10 ms, so read that loosely), and the other three are 2.9x to 14x faster than
+them. Against pure Python the bar is beaten by 1.5x to 19x. Against Cython
+there is **one** hole and three wins: the cheap quadrant is ~24x slower (on
+~10 ms, so read that loosely), and the other three are 3.1x to 16x faster than
 compiled QmeQ. Where the two differ by *language* the compiler wins; where they
 differ by *algorithm* the algorithm wins by more than the compiler is worth.
 
@@ -108,9 +117,9 @@ integrals and discard them.
 
 | | current only | with counting | factor |
 |---|---|---|---|
-| QmeQ Cython | 0.01 s | 16.7 s | ~1700x |
-| qmeq-ng, real amplitudes | 0.16 s | 1.20 s | 7.5x |
-| qmeq-ng, with a flux | 0.55 s | 1.16 s | 2.1x |
+| QmeQ Cython | 0.01 s | 15.5 s | ~1500x |
+| qmeq-ng, real amplitudes | 0.15 s | 0.99 s | 6.6x |
+| qmeq-ng, with a flux | 0.51 s | 1.09 s | 2.1x |
 
 **Where the time goes now, and what the floor is.** Regenerate with
 `scripts/benchmark.py --stages`; the wall below carries the profiler's own
@@ -188,6 +197,34 @@ over the data, not merely one call. Do not hand-optimise scalar loops instead;
 that is how the inherited code became unreadable, and it is the option that
 buys least.
 
+**Design for leads with internal structure.** Superconducting leads come
+next [explainer:sec:superconducting], and a lead with a pseudospin (Nambu,
+or a valley or sublattice index) is the general case they belong to. Nothing
+here has to be built for it yet; what new code must not do is make it a
+rewrite:
+
+- *Sectors, not charges.* Group states through the sector abstraction
+  (`System.charge_sectors`, `PairBasis`), not by comparing charges inline, so
+  that parity can replace charge [explainer:eq:paritysectors] and the
+  `Delta N = 2` coherences can be kept rather than discarded.
+- *A line knows what it is.* Lead physics enters where a line is evaluated,
+  from a description of that line, as `second_order.line_integrals` now takes
+  each line's `eta`, opening branch, `mu` and `T`. Do not bake "a line joins
+  opposite `eta` in one channel", or a scalar Fermi occupation, into the
+  enumeration or the assembly. An anomalous line, and more generally a lead
+  correlator that is a matrix over channel and pseudospin, should arrive as a
+  new kind of line.
+- *Closed forms stay behind that boundary.* A finite gap voids the flat band
+  and with it the digamma closed forms, so the assembly must not depend on
+  which integral produced a value.
+- *Name the continuum identities used as shortcuts.* The four-partner
+  insertion relies on a line's bare `1` integrating to zero, which is a
+  flat-band statement (`docs/derivations.md` §4.6). A gapped density of
+  states does not have it.
+- *Amplitudes stay complex and counting stays a weight.* The superconducting
+  phase lives in the tunnel amplitudes, and an Andreev process is a transfer
+  of two carried by the same transfer-vector machinery.
+
 **Blocks are physics; elimination is linear algebra.** Keep them in separate
 modules. Schur complements compose, so one block assembly must serve every
 reduction. A reduction is never allowed to be the only way to obtain a block.
@@ -212,7 +249,13 @@ not in comments. The ones that have already caught real errors here:
 - the unequal-temperature path reproduces the equal-temperature *kernel*, both
   as `ΔT → 0` at a measured rate and outright when forced onto an unbiased
   system, and still converges at `Γ³` against the exact reference at a bias;
-- enlarging the retained coherence set changes nothing at the retained order.
+- enlarging the retained coherence set changes nothing at the retained order;
+- the first- and second-order kernels, evaluated on a lead of finitely many
+  modes, equal the Nakajima--Zwanzig self-energy built from matrices with no
+  diagram in it, block by block and to roundoff (`validation/bruteforce/`).
+  That is the only check that grades an interacting kernel's signs, branch
+  ordering and transfer vectors directly, and it is what showed that the
+  four-partner insertion is a continuum identity.
 
 **Never adjust a reference value to make a test pass.** If arrays must change,
 say which physical or convention change requires it. A characterisation fixture
@@ -261,7 +304,7 @@ dependency of `src/`.
 
     pip install -e .
     pytest tests/                      # physics tests
-    pytest validation/ -q              # needs QmeQ, author-side
+    pytest validation/ -q              # author-side; qmeq_crosscheck needs QmeQ
 
 Second-order points cost seconds each, so a full suite is minutes, not
 seconds. Mark genuinely slow tests rather than deleting coverage. Run the
@@ -272,14 +315,12 @@ and they are what catches transcription errors.
 
 The verification programme is closed: the core library, the QmeQ cross-check,
 the RTD2 validation, the noise, unequal temperatures, second order without the
-non-degeneracy assumption, and the performance pass all landed, and what they
+non-degeneracy assumption, the performance pass, the exact finite-mode
+comparison of both kernel orders, and the exact non-interacting solution as a
+method (`ng.solve(system, "NEGF")`) all landed, and what they
 established lives in `docs/derivations.md`, in the test docstrings, and in the
 numbers above rather than in a plan. What follows is what is left, ordered by
 what unblocks what. "Done" means an executable check passed.
-
-README.md's "Next steps" list predates most of this and is not a plan: the
-first-order kernel is already one enumeration, `W_nn` exists, and blocks are
-already separated from the reduction.
 
 ### 1. Energy and heat — currents landed at both orders, counting statistics open
 
@@ -299,8 +340,8 @@ because a charge-raising transition energy does not reverse with the line and
 to be real, so a device with a flux gets a heat current here and `NaN` from
 QmeQ.
 
-It is graded three ways. The exact non-interacting scattering result in
-`validation/negf/` fixes the *order* for both placements — the error against it
+It is graded three ways. The exact non-interacting scattering result,
+`"NEGF"`, fixes the *order* for both placements — the error against it
 falls as `Gamma^2` beside a current that falls as `Gamma`, for charge, energy
 and heat, with and without a flux. QmeQ fixes the transcription at `1e-9`,
 including on interacting models the exact reference cannot reach: `pyPauli` and
@@ -418,7 +459,7 @@ And two use an oracle:
 5. **QmeQ, for real amplitudes.** Its `energy_current` agrees with this
    package's at `1e-9` against `pyPauli` and `pyLindblad`, which is both a
    cross-package and a cross-kernel check. The flux case has an oracle as well:
-   `validation/negf`'s `current_analytic` takes an `energy_power` and a
+   `qmeqng.negf.current_analytic` takes an `energy_power` and a
    `mu_shift`, so the same Landauer integral returns the energy and heat
    currents and grades the `Gamma^2` error order with a flux as without.
 6. **The fluctuation theorem** of step 3 below, which under a thermal bias
@@ -435,34 +476,27 @@ the stationary state and reproducing the contact term at first derivative, and
 work rather than being redone; what second order adds to 3 is a flux-odd part,
 which is what would make its `-B` half independent of its `+B` half.
 
-### 2. Regenerate the benchmark points
+### 2. Superconducting leads — the next physics after energy and heat
 
-Nothing blocks this now: unequal temperatures landed, so thermal-bias points
-are available alongside the degenerate ones.
+The plan of record is [explainer:sec:superconducting], whose last subsection
+gives the dependency order: parity sectors and a layout that keeps the
+`Delta N = 2` coherences; the large-gap limit [explainer:eq:largegap], which
+eliminates the lead exactly and leaves only normal leads for the existing
+kernels; complex amplitudes throughout; counting weights that tell anomalous
+lines apart; and only then a finite gap, which needs new lead integrals.
 
-1. **Choose the point set.** Existing points, plus degenerate ones — and those
-   should be **non-interacting and weakly coupled**. Non-interacting because
-   the exact reference can then certify them at any degeneracy; weakly coupled
-   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
-   population-only kernel looks *better* than a correct one, and only at
-   `Gamma/T = 0.17` is it the six times worse it should be.
-2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
-   retained) solves in about two seconds, so the pipeline is not the problem.
-3. **Certify per point, and record which oracle did it.** Exact NEGF for
-   `U = 0` at any degeneracy; QmeQ for `U != 0` away from degeneracy. Any point
-   with no independent certification is marked as such in the manifest, the way
-   the present bundle marks `RTD2`'s `N_D`.
-4. **Write the spec change without writing the solution.** Delete the
-   non-degeneracy promise; do not replace it with a requirement phrased in the
-   answer's vocabulary — no coherences, no elimination, no secular
-   approximation. State it physically ("devices may have exactly degenerate
-   levels"), which is information a solver gets anyway by diagonalising, and
-   let the numeric grading carry the requirement. Remove the generator's
-   minimum-gap and coherence-ratio screens, which exist to exclude exactly
-   these points.
+Nothing is fixed beyond that order. What each step must satisfy is the
+standard the normal kernels were held to. At `U = 0` the problem is quadratic
+in Nambu space, so an exact Andreev-scattering reference exists and the
+convergence order can be measured against it. That reference is the `"NEGF"`
+method extended to Nambu space.
+The Fano factor approaching twice its single-electron value where Andreev
+processes dominate is the acceptance check for the counting. The finite-mode
+bridge of `validation/bruteforce/` extends too: a BCS lead of finitely many
+modes is still a Fock space `validation/bruteforce/nz.py` can build.
 
-*Ends when*: every shipped point is either certified by an independent
-implementation or explicitly marked as not, and the spec names no mechanism.
+*Ends when*: a proximitised dot with normal leads is graded against the exact
+Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 
 ### 3. Make the trust argument strong enough to stand alone
 
@@ -502,7 +536,58 @@ a silent error here. What would let them be *relied on less*:
    "we believe the interacting degenerate corner" into "it runs nothing the
    graded corners do not".
 
-### 4. A counting-statistics page in `docs/`
+### 4. Regenerate the benchmark points
+
+Unequal temperatures landed, so thermal-bias points are available alongside
+the degenerate ones. The `"NEGF"` method certifies the non-interacting points,
+and step 3 is what could certify interacting ones.
+Nothing else here depends on it; it is ordered by that, and moves up if the
+benchmark has a date.
+
+1. **Choose the point set.** Existing points, plus degenerate ones — and those
+   should be **non-interacting and weakly coupled**. Non-interacting because
+   the exact reference can then certify them at any degeneracy; weakly coupled
+   because the discrimination is asymptotic: measured at `Gamma/T = 0.67` a
+   population-only kernel looks *better* than a correct one, and only at
+   `Gamma/T = 0.17` is it the six times worse it should be.
+2. **Generate with `qmeqng`.** A benchmark-sized point (16 states, coherences
+   retained) solves in about two seconds, so the pipeline is not the problem.
+3. **Certify per point, and record which oracle did it.** The `"NEGF"`
+   method for `U = 0` at any degeneracy; QmeQ for `U != 0` away from
+   degeneracy. Any point with no independent certification is marked as such
+   in the manifest, the way the present bundle marks `RTD2`'s `N_D`.
+4. **Write the spec change without writing the solution.** Delete the
+   non-degeneracy promise; do not replace it with a requirement phrased in the
+   answer's vocabulary — no coherences, no elimination, no secular
+   approximation. State it physically ("devices may have exactly degenerate
+   levels"), which is information a solver gets anyway by diagonalising, and
+   let the numeric grading carry the requirement. Remove the generator's
+   minimum-gap and coherence-ratio screens, which exist to exclude exactly
+   these points.
+
+*Ends when*: every shipped point is either certified by an independent
+implementation or explicitly marked as not, and the spec names no mechanism.
+
+### 5. Building and drawing larger models
+
+A Kwant-style layer for describing a device, and for drawing it, above
+`Hubbard`, which today takes named sites, a hopping map and the `chain` and
+`ring` shortcuts. What it should add is the vocabulary: lattices and site
+families, hoppings by lattice vector, shapes cut out of a lattice, several
+orbitals per site, and leads attached to a set of sites. The picture should
+show the sites, the bonds with their phases, and which sites each lead
+couples to, with what strength.
+
+Two constraints decide the design. `System` stays the contract, so the
+builder produces one and no kernel ever sees a lattice. And the dot is a
+many-body Fock space, exponential in its modes (`BasisTooLargeError` is where
+that shows), so the builder is for structured *small* devices: its value is
+saying a ring with a flux, a proximitised double dot or a graphene flake
+without transcription errors, not size. Plotting stays an optional
+dependency. A per-site orbital structure is also where a lead pseudospin
+would first appear, so this and step 2 should agree on it.
+
+### 6. A counting-statistics page in `docs/` — any time
 
 The one documentation gap the survey found, and nothing has closed it.
 

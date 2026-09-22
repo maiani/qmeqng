@@ -2,7 +2,7 @@
 
 Everything here grades a number against a formula taken from the literature,
 not against another implementation and not against a stored array. That matters
-because of where the formulas reach. The exact reference in ``validation/negf``
+because of where the formulas reach. The exact reference in ``qmeqng.negf``
 is exact and says nothing at all about an interacting dot; QmeQ is interacting
 but is a second computation of the same approximation, not independent physics.
 The gap between them -- interacting, and above first order, and coherent -- is

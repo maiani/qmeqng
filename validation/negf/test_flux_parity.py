@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 import qmeqng as ng
-from validation.negf.negf_solver import (
+from qmeqng.negf import (
     NoninteractingModel, current_analytic, lead_weights,
 )
 

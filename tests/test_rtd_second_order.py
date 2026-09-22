@@ -303,6 +303,13 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
     the same kernel assembled both ways. They agree to roundoff, which makes
     the insertion a shortcut rather than an assumption, and means the new
     blocks are not relying on a rule nobody has written down.
+
+    The agreement is a property of the continuum. Flipping ``p_0`` flips the
+    diagram's sign and swaps line 0's occupation between ``f`` and ``1 - f``,
+    and the two differ by a bare ``1`` whose integral vanishes on a wide band
+    (``second_order.line_integrals`` gives the derivation). On a lead with
+    finitely many levels it does not, which is why
+    ``validation/bruteforce/discrete_second_order.py`` enumerates this block.
     """
     from itertools import product
 

@@ -10,8 +10,9 @@ in this subject a formula is not checked until it has been evaluated.
 
 ## 1. Three conventions fixed by the exact reference, and by nothing else
 
-`validation/negf/` solves the non-interacting problem exactly, to all orders in
-the coupling, sharing no code with anything under `src/`. So at `U = 0` there is
+The `"NEGF"` method (`qmeqng.negf`) solves the non-interacting problem exactly,
+to all orders in the coupling, on plain arrays read off the same `System` the
+kernels see, and shares none of their convention layers. So at `U = 0` there is
 a true answer, and a method correct through `Gamma^X` must have a residual
 vanishing as `Gamma^(X+1)`. Three conventions were decided that way, each after
 a structural check had failed to see anything wrong.
@@ -318,7 +319,7 @@ diagrams against the equal-temperature closed forms directly.
 
 **And QmeQ is a second oracle at a thermal bias.** Its RTD takes the
 finite-cutoff Ozaki route where this takes the wide-band closed form, and the two
-agree to 1e-15 independently of QmeQ's cutoff. Unlike `validation/negf` it keeps
+agree to 1e-15 independently of QmeQ's cutoff. Unlike `qmeqng.negf` it keeps
 working when `U != 0`, which is the only independent check available there.
 
 A by-product: [explainer:eq:imagpart] is a cutoff-free closed form for the half
@@ -502,6 +503,39 @@ as without, which QmeQ's own second order cannot do. That is the only external
 check available on this weight, because the cut's oracles agree with it exactly
 wherever no same-charge pair is split and so cannot see it at all.
 
+### 4.6 The second-order kernel on a finite lead
+
+`validation/bruteforce/test_discrete_second_order.py` compares the whole
+order-4 kernel against `nz.py`'s `Sigma^(4)` on three modes per channel, block
+by block, to roundoff (`1e-14` measured, `1e-12` asserted): with `U`, a flux, a thermal bias, a counting field and
+the Laplace derivative. Only `second_order.line_integrals` is replaced, by
+
+    J = p_0 sum_{k_0,k_1} (T_0 w_k0)(T_1 w_k1) F_0 F_1
+        prod_c [ z + i (E_c - sum_l S[c,l] omega_l) ]^-1,
+    F_l = f   if p eta = +1 at line l's opening vertex,   1 - f   otherwise.
+
+Tracing the vertex factors `-i p`, the Jordan--Wigner parities and the Wick
+ordering of the lead operators through every order-2 family, the 16
+population families and the 192 coherence ones, gives the
+diagram's sign as `(-1)^crossings p_last p_0`. The package applies the first
+two. In the continuum `p_0` drops out, because `p_0 F_0` is `f` or `-(1 - f)`
+and the bare `1` integrates to zero: line 0 enters every cut it crosses with
+the same sign, so all its poles lie in one half-plane. Two consequences follow:
+
+* **`signed_mu` is not enough to evaluate a diagram off the continuum.** The
+  integral also needs each line's `eta` and the branch of its opening vertex,
+  so `line_integrals` takes them. Choosing `F` by `eta` alone and dropping
+  `p_0`, which is what the continuum's reflection of `omega` does, moves the
+  finite-mode kernel by tens of per cent while every structural invariant
+  still holds.
+* **The four-partner insertion is a continuum identity.** `population_block`
+  fills its `p_0 = -1` entries from the `p_0 = +1` value. On a finite lead that
+  is off by `O(1)`, so the validation enumerates the `dd` block explicitly, as
+  the coherence blocks already do. `test_the_four_partner_insertion_is_a_continuum_identity`
+  asserts the disagreement, so the enumerated block keeps testing something
+  the shipped one does not. The continuum agreement of the two stays graded in
+  `tests/test_rtd_second_order.py`.
+
 ### 4.7 The second-order energy current, and the imaginary part of its contact term
 
 `RTD2` computes the stationary energy current from the definition
@@ -546,7 +580,7 @@ sympy).
 
 ## 5. What published closed forms settled that nothing here could
 
-`validation/negf/` is exact and stops at `U = 0`; QmeQ is interacting and is a
+`qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a
 second computation of the same approximation. The gap between them --
 interacting, above first order, and coherent -- is where all three convention
 errors of §1 hid. A literature scan for analytic results that reach into it

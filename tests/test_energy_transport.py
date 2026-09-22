@@ -279,7 +279,7 @@ def _chain_system(single_particle, coupling, mu, temperature, scale):
 
 
 def _landauer_energy(single_particle, coupling, mu, temperature, scale):
-    from validation.negf.negf_solver import NoninteractingModel, current_analytic
+    from qmeqng.negf import NoninteractingModel, current_analytic
 
     model = NoninteractingModel(
         hamiltonian=single_particle, couplings=np.sqrt(scale) * coupling.T,
