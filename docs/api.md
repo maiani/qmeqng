@@ -237,6 +237,42 @@ result.diagnostics.problems(max_negativity=1e-9) # a stricter positivity bound
 
 ---
 
+## Sweeping the coupling
+
+`solve_coupling_sweep(system, scales, method="RTD2", *, counters=None,
+counting=True)` solves the same dot at several level-width multipliers and
+returns one `Result` per scale, in the order asked for. `system.with_coupling_scale(s)`
+is the single-point version of the same rescaling: amplitudes pick up `sqrt(s)`,
+so rates pick up `s`, and nothing else about the system moves.
+
+```python
+scales = [0.08, 0.04, 0.02, 0.01]
+results = ng.solve_coupling_sweep(system, scales, "RTD2")
+currents = [r.current["L.up"] for r in results]
+```
+
+It is worth a separate call because a kernel of one order in the coupling is
+homogeneous in it:
+
+    K(s) = L_0 + s K^(1) + s^2 K^(2)
+
+so the order-2 kernel — which is the whole cost of a second-order solve to
+within a per cent — is built once and rescaled, rather than rebuilt per point.
+On a 16-state, 4-channel dot a six-point sweep takes about a seventh of the
+time. Nothing is expanded in `Gamma`: `K(s) p(s) = 0` is solved afresh at every
+point, and the reduction, the Schur complement and the cumulants are all redone.
+
+What is *not* reused is the retained coherence set, because `"auto"` compares a
+splitting against a broadening and the broadening is proportional to `s`. A
+sweep that crosses that boundary builds more than once, and the results are the
+same as solving each point on its own — to the conditioning of the stationary
+solve, which on an ill-conditioned dot shows up in the eleventh digit.
+
+The Markovian closures are swept point by point, because they have no expensive
+build to amortise.
+
+---
+
 ## Reading a QmeQ model
 
 `qmeqng.compat.system_from_qmeq` takes QmeQ's constructor arguments —

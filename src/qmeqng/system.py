@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -317,6 +317,42 @@ class System:
             Complex, ``(n_channels, n_states, n_states)``.
         """
         return self.amplitudes / SQRT_TWO_PI
+
+    def with_coupling_scale(self, scale: float) -> System:
+        """The same dot with every level width multiplied by ``scale``.
+
+        A level width is quadratic in a tunnelling amplitude, ``Gamma ~ |M|^2``,
+        so the amplitudes pick up ``sqrt(scale)`` and the rates pick up
+        ``scale``. Nothing else moves: the Hamiltonian, and with it the
+        eigenbasis, the energies and the charges, is untouched, and so are the
+        reservoirs' ``mu`` and ``T``. That is what lets a kernel be rescaled
+        rather than rebuilt across a coupling sweep
+        [:func:`~qmeqng.sweep.solve_coupling_sweep`]. A field added to this
+        class that is also an amplitude has to be scaled here too.
+
+        Parameters
+        ----------
+        scale
+            Non-negative multiplier on every level width.
+
+        Returns
+        -------
+        System
+            A new system; this one is unchanged.
+
+        Raises
+        ------
+        SystemError
+            If ``scale`` is negative or not finite.
+        """
+        if not np.isfinite(scale) or scale < 0.0:
+            raise SystemError(
+                f"a coupling scale must be finite and non-negative, "
+                f"got {scale!r}"
+            )
+        return replace(
+            self, amplitudes=float(np.sqrt(scale)) * self.amplitudes
+        )
 
     # -- construction from a model ----------------------------------------
     @classmethod

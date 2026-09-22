@@ -413,6 +413,40 @@ class Kernel:
             n_channels=self.n_channels,
         )
 
+    def scaled(self, factor: float) -> Kernel:
+        """Every block and derivative multiplied by ``factor``.
+
+        A kernel assembled from diagrams of one order in the lead coupling is
+        homogeneous in that coupling, so a sweep over coupling strengths can
+        build it once and rescale rather than rebuild
+        [:func:`~qmeqng.sweep.solve_coupling_sweep`]. The factor multiplies the
+        blocks and their Laplace derivatives alike, because ``z`` is not a
+        coupling and differentiating commutes with the rescaling.
+
+        Only the blocks and their derivatives are carried across. A field added
+        to this class that is also proportional to the coupling has to be
+        multiplied here too; a caller of the rescaled kernel will then find it
+        at its default rather than silently wrong.
+
+        Parameters
+        ----------
+        factor
+            The multiplier.
+
+        Returns
+        -------
+        Kernel
+            A new kernel on the same basis; this one is unchanged.
+        """
+        return Kernel(
+            basis=self.basis,
+            blocks={q: factor * block for q, block in self.blocks.items()},
+            derivatives={
+                q: factor * block for q, block in self.derivatives.items()
+            },
+            n_channels=self.n_channels,
+        )
+
     @cached_property
     def total(self) -> np.ndarray:
         """``sum_q K_q``: the physical kernel, at zero counting field.

@@ -231,38 +231,166 @@ def _counter_arrays(
     return names, weights
 
 
-def _rtd_kernel(
-    system: System, method: RTD, basis: PairBasis, counting: bool,
-    first: Kernel, retained_coherences: np.ndarray,
-) -> Kernel:
-    """``Sigma`` plus ``L_0``, transfer resolved, at the requested order.
+@dataclass(frozen=True)
+class RTDLayout:
+    """What the reduction decides, before any expensive block is built.
 
-    ``first`` is passed in rather than built here because the caller needs it
-    anyway, for the escape rates that set the retention threshold.
+    Everything here is settled by the population block and the spectrum: which
+    coherences survive elimination, and therefore which basis the kernel is
+    built on and which coherence-indexed second-order blocks are needed at all.
+    Separating it from the build is what lets a caller reuse one expensive
+    second-order kernel across several solves that share a layout
+    [:func:`~qmeqng.sweep.solve_coupling_sweep`].
 
-    ``retained_coherences`` holds the basis positions of the coherences the
-    reduction is going to keep as dynamical variables, and it decides which of
-    the three coherence-indexed second-order blocks get built. They are needed
-    exactly on those positions, and they cost four times the diagram families,
-    so the reduction is decided first and the kernel built to match
-    [explainer:sec:partial].
+    Attributes
+    ----------
+    basis
+        The layout the kernel is built on: the full pair basis, or the
+        population-only slice when nothing coherent survives at order 1.
+    keep
+        Boolean over ``basis``; true on the retained positions.
+    rates
+        ``(n_populations,)`` escape rates, which set the broadening.
+    retained_coherences
+        Positions in ``basis`` of the coherences kept as dynamical variables.
+    population_kernel
+        The order-1 kernel on the population-only slice, built here because the
+        escape rates are its diagonal. It *is* the order-1 kernel whenever
+        ``basis`` is that slice, and :func:`_rtd_first_order` returns it rather
+        than building it again.
     """
-    kernel = first
-    if method.order >= 2:
-        kernel = kernel + second_order_kernel(
-            system, basis, counting=counting,
-            retained=retained_coherences,
+
+    basis: PairBasis
+    keep: np.ndarray
+    rates: np.ndarray
+    retained_coherences: np.ndarray
+    population_kernel: Kernel
+
+    @property
+    def populations_only(self) -> bool:
+        """Whether the kernel basis carries no coherences at all.
+
+        Returns
+        -------
+        bool
+            True when ``basis`` is the population-only slice.
+        """
+        return self.basis.size == self.basis.n_populations
+
+    @property
+    def signature(self) -> tuple:
+        """What two layouts must share to admit the same second-order kernel.
+
+        Returns
+        -------
+        tuple
+            Hashable; the basis shape and the retained positions.
+        """
+        return (
+            self.basis.size,
+            self.basis.n_populations,
+            tuple(int(position) for position in self.retained_coherences),
         )
+
+
+def _rtd_layout(system: System, method: RTD) -> RTDLayout:
+    """Settle which coherences survive, and on which basis the kernel is built."""
+    basis = PairBasis.from_charges(system.charges)
+    n_populations = basis.n_populations
+    # The partition comes first. Retention compares a splitting against a
+    # broadening and the broadening is the escape rates, which are the diagonal
+    # of the population block, so nothing about which coherences survive needs
+    # a coherence block. Assembling them all and masking afterwards is what made
+    # a seven-mode device spend ten seconds answering a question that the
+    # population block answers in nine hundredths of one.
+    populations_only = PairBasis(
+        pairs=basis.pairs[:n_populations], n_populations=n_populations
+    )
+    # The escape rates are a population-block quantity, where the two
+    # placements agree identically, so the partition never needs to know which
+    # kernel is coming.
+    population_kernel = first_order_kernel(system, populations_only)
+    rates = reduction_module.escape_rates(population_kernel.total)
+    mode = method.coherences
+    if method.order < 2 and mode == reduction_module.AUTO:
+        # "auto" means "retain the coherences whose elimination would be
+        # invalid", and at order 1 no elimination is performed: the truncation
+        # does not populate the coherences at all [explainer:eq:K2]. So there
+        # is nothing to retain, and retaining anything anyway would quietly
+        # turn RTD1 into Redfield -- a different approximation, available by
+        # asking for it.
+        mode = reduction_module.ELIMINATE
+    keep = reduction_module.retention_mask(
+        basis, system.energies, rates,
+        mode=mode, threshold=method.degeneracy_threshold,
+    )
+    # The kernel is built to match the reduction, not the other way round:
+    # only the coherences the reduction keeps need their coherence-indexed
+    # blocks, and building them for the rest is what makes a four-mode device
+    # slow. At first order that goes further than skipping ``ff``: the coupling
+    # term is Gamma^2, so with nothing retained no coherence is read at all and
+    # the whole solve belongs on the population basis.
+    positions = np.flatnonzero(keep)
+    retained_coherences = positions[positions >= n_populations]
+    if method.order < 2 and retained_coherences.size == 0:
+        basis, keep = populations_only, keep[:n_populations]
+    return RTDLayout(
+        basis=basis, keep=keep, rates=rates,
+        retained_coherences=retained_coherences,
+        population_kernel=population_kernel,
+    )
+
+
+def _rtd_first_order(
+    system: System, layout: RTDLayout, placement: str = "cut"
+) -> Kernel:
+    """The order-1 kernel on the layout's basis. Linear in the coupling scale."""
+    if layout.populations_only:
+        return layout.population_kernel
+    return first_order_kernel(
+        system, layout.basis, layout.retained_coherences, placement=placement
+    )
+
+
+def _rtd_second_order(
+    system: System, method: RTD, layout: RTDLayout, counting: bool
+) -> Kernel | None:
+    """The order-2 kernel on the layout's basis, or ``None`` at order 1.
+
+    Quadratic in the coupling scale, where :func:`_rtd_first_order` is linear.
+
+    ``layout.retained_coherences`` decides which of the three coherence-indexed
+    second-order blocks get built. They are needed exactly on those positions,
+    and they cost four times the diagram families, so the reduction is decided
+    first and the kernel built to match [explainer:sec:partial].
+
+    This is the expensive call -- on a 16-state, 4-channel point it is the
+    whole solve to within a per cent -- and the only one in the RTD path that
+    is worth reusing across systems that differ solely by a coupling scale.
+    """
+    if method.order < 2:
+        return None
+    return second_order_kernel(
+        system, layout.basis, counting=counting,
+        retained=layout.retained_coherences,
+    )
+
+
+def _rtd_generator(
+    system: System, layout: RTDLayout, first: Kernel, second: Kernel | None
+) -> Kernel:
+    """``Sigma`` plus ``L_0``, transfer resolved, at the requested order."""
+    kernel = first if second is None else first + second
     # L_0 transfers nothing, so it belongs in the q = 0 block; putting it there
     # rather than adding it later keeps `kernel.total` the generator itself and
     # leaves every counting moment untouched, since a zero transfer contributes
     # nothing to any moment.
-    free = basis.free_liouvillian(system.energies)
+    free = layout.basis.free_liouvillian(system.energies)
     zero = tuple([0] * system.n_channels)
     blocks = dict(kernel.blocks)
     blocks[zero] = blocks.get(zero, 0.0) + free
     return Kernel(
-        basis=basis,
+        basis=layout.basis,
         blocks=blocks,
         derivatives=kernel.derivatives,
         n_channels=system.n_channels,
@@ -313,63 +441,40 @@ def _solve_rtd(
     energy: bool = False,
     placement: str = "cut",
 ) -> Result:
-    basis = PairBasis.from_charges(system.charges)
-    n_populations = basis.n_populations
-    # The partition comes first. Retention compares a splitting against a
-    # broadening and the broadening is the escape rates, which are the diagonal
-    # of the population block, so nothing about which coherences survive needs
-    # a coherence block. Assembling them all and masking afterwards is what made
-    # a seven-mode device spend ten seconds answering a question that the
-    # population block answers in nine hundredths of one.
-    populations_only = PairBasis(
-        pairs=basis.pairs[:n_populations], n_populations=n_populations
+    layout = _rtd_layout(system, method)
+    first = _rtd_first_order(system, layout, placement)
+    second = _rtd_second_order(system, method, layout, counting)
+    return _rtd_result(
+        system, method, counters, counting, energy, placement,
+        layout, first, second,
     )
-    # The escape rates are a population-block quantity, where the two
-    # placements agree identically, so the partition never needs to know which
-    # kernel is coming.
-    population_kernel = first_order_kernel(system, populations_only)
-    rates = reduction_module.escape_rates(population_kernel.total)
-    mode = method.coherences
-    if method.order < 2 and mode == reduction_module.AUTO:
-        # "auto" means "retain the coherences whose elimination would be
-        # invalid", and at order 1 no elimination is performed: the truncation
-        # does not populate the coherences at all [explainer:eq:K2]. So there
-        # is nothing to retain, and retaining anything anyway would quietly
-        # turn RTD1 into Redfield -- a different approximation, available by
-        # asking for it.
-        mode = reduction_module.ELIMINATE
-    keep = reduction_module.retention_mask(
-        basis, system.energies, rates,
-        mode=mode, threshold=method.degeneracy_threshold,
-    )
-    # The kernel is built to match the reduction, not the other way round:
-    # only the coherences the reduction keeps need their coherence-indexed
-    # blocks, and building them for the rest is what makes a four-mode device
-    # slow. At first order that goes further than skipping ``ff``: the coupling
-    # term is Gamma^2, so with nothing retained no coherence is read at all and
-    # the whole solve belongs on the population basis.
-    positions = np.flatnonzero(keep)
-    retained_coherences = positions[positions >= n_populations]
-    if method.order < 2 and retained_coherences.size == 0:
-        basis, keep, first = populations_only, keep[:n_populations], population_kernel
-    else:
-        first = first_order_kernel(
-            system, basis, retained_coherences, placement=placement
-        )
+
+
+def _rtd_result(
+    system: System,
+    method: RTD,
+    counters: tuple[tuple[str, ...], np.ndarray],
+    counting: bool,
+    energy: bool,
+    placement: str,
+    layout: RTDLayout,
+    first: Kernel,
+    second: Kernel | None,
+) -> Result:
+    """Reduce, solve and report. Everything here is cheap beside the build."""
+    basis, keep, rates = layout.basis, layout.keep, layout.rates
     # The vertex placement reads its energy weight at each vertex rather than
     # at the cut, so it needs a second kernel rather than a second contraction
     # of the first. Built on the settled basis and retention, so it matches
-    # whichever of the two ``first`` is.
+    # whichever of the two ``layout.first`` is.
     line_kernel = (
         first_order_kernel(
-            system, basis, retained_coherences,
+            system, basis, layout.retained_coherences,
             placement=placement, line_energy=True,
         )
         if energy and placement == "vertex" else None
     )
-    kernel = _rtd_kernel(
-        system, method, basis, counting, first, retained_coherences
-    )
+    kernel = _rtd_generator(system, layout, first, second)
     # The coupling term is Gamma^2. At order 1 it is beyond the truncation, so
     # eliminating a coherence there means dropping it, not Schur-complementing
     # it [explainer:eq:K2].
