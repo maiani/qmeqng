@@ -464,20 +464,19 @@ which is what would make its `-B` half independent of its `+B` half.
 ### 2. The exact non-interacting solution as a method
 
 `ng.solve(system, "NEGF")`: the Landauer/NEGF solution now in
-`validation/negf/`, moved into the package so that a device can be solved
-perturbatively with its interaction and exactly without it, on the same
-object:
+`validation/negf/`, moved into the package as a method. It returns the same
+`Result`, exact at all orders in `Gamma`: currents, cumulants and heat
+currents. It raises `MethodError` when the system is interacting, and does
+nothing cleverer. Comparing a device with its interaction against the same
+device without it means building both, as a user would say them:
 
-    ng.solve(system, "RTD2")
-    ng.solve(system.noninteracting(), "NEGF")
+    ng.solve(Hubbard(..., charging=U).wire(leads), "RTD2")
+    ng.solve(Hubbard(..., charging=0.0).wire(leads), "NEGF")
 
-It returns the same `Result`, exact at all orders in `Gamma`, currents,
-cumulants and heat currents, and raises `MethodError` on an interacting
-system, which is one whose many-body spectrum is not that of its
-single-particle `h`. `System.noninteracting()` reads `h` off the one-particle
-sector, so it works for any `System` and drops the *normal-ordered* quartic
-part; say so in its docstring, because a model written as `U (n - 1)^2`
-keeps a one-body shift.
+"Interacting" is decided on the `System`, not on how it was built: the
+many-body spectrum is compared against the one the single-particle `h`
+generates, with `h` read off the one-particle sector. That covers a
+Hamiltonian written directly as an operator expression too.
 
 One copy, not two, and the independence that made it an oracle is kept by
 construction rather than by duplication:
