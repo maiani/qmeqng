@@ -43,8 +43,9 @@ same temperature,
 since ``sum_a J_E^a = 0`` in a stationary state. So the entropy production of a
 voltage-biased device is a function of its charge currents and its chemical
 potentials, and nothing here has to ask for an energy current at all. The first
-test asserts that identity against the energy route at both orders, because
-everything below depends on it and because it is a second reading of energy
+test asserts that identity against the energy route -- at first order, and at
+second order once ``RTD2`` accepts ``energy=True`` -- because everything below
+depends on it and because it is a second reading of energy
 conservation -- one that would fail if conservation held only up to a
 constant.
 """
@@ -96,7 +97,12 @@ def coefficients(system, result, lead=0):
 
 @pytest.mark.parametrize("method", [
     pytest.param("RTD1", id="rtd1"),
-    pytest.param("RTD2", id="rtd2"),
+    # Strict, so this marker fails the moment RTD2 accepts energy=True and
+    # has to be removed then, rather than outliving the refusal it records.
+    pytest.param("RTD2", id="rtd2", marks=pytest.mark.xfail(
+        raises=ng.MethodError, strict=True,
+        reason="energy and heat currents are first order only",
+    )),
     pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
     pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
 ])
