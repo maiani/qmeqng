@@ -79,6 +79,10 @@ class Diagnostics:
     than zero -- ``covariance_*`` without counting, and the two conservation
     laws when the counters are not one per channel, where no conservation law
     exists to check.
+
+    ``weak_coupling`` is copied from the result. The coupling screen applies
+    only to an expansion in ``Gamma``, so it is skipped for an exact method,
+    whose ``coupling_ratio`` is still measured and reported.
     """
 
     trace_deviation: float
@@ -88,6 +92,7 @@ class Diagnostics:
     coupling_ratio: float
     min_gap_ratio: float
     eliminated_coherences: int
+    weak_coupling: bool
     current_imbalance: float | None
     covariance_asymmetry: float | None
     covariance_row_sum: float | None
@@ -148,7 +153,7 @@ class Diagnostics:
                 f"{self.negativity:.2e} of the largest -- the truncated kernel "
                 "has left the physical region",
             )
-        if self.coupling_ratio > max_coupling_ratio:
+        if self.weak_coupling and self.coupling_ratio > max_coupling_ratio:
             note(
                 self.coupling_ratio / max_coupling_ratio,
                 f"Gamma_max / T = {self.coupling_ratio:.3f} exceeds "
@@ -279,6 +284,7 @@ def diagnose(result: Result) -> Diagnostics:
             system.energies, system.charges, rates
         ),
         eliminated_coherences=int(result.eliminated_coherences),
+        weak_coupling=bool(result.weak_coupling),
         current_imbalance=imbalance,
         covariance_asymmetry=asymmetry,
         covariance_row_sum=row_sum,

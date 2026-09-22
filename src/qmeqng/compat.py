@@ -10,9 +10,9 @@ Migration is a different matter. A model already written for QmeQ is a real
 thing a user has, so this module reads that vocabulary --
 ``nsingle, hsingle, coulomb, nleads, tleads, mulst, tlst`` -- and returns a
 :class:`~qmeqng.system.System`. One direction, no QmeQ import, no shared state.
-``validation/negf/negf_solver.py`` does the same for the exact reference and for
-the same reason: a convention bug in a shared layer is exactly the class of bug
-a comparison through that layer cannot detect.
+The exact solver reads the same vocabulary through this module too
+(:func:`qmeqng.noninteracting.model_from_qmeq`), so the conversion below
+exists once.
 
 ## The one conversion that matters
 

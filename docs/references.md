@@ -145,7 +145,7 @@ themselves are in `src/qmeqng/specfunc.py`.
 Published formulas this package must reproduce. Each entry names the equation,
 the regime it holds in, and the test that evaluates it, because an oracle
 quoted without its regime is a tolerance waiting to be widened. Between them
-they cover the sector the two solvers do not: `validation/negf` is exact and
+they cover the sector the two solvers do not: `qmeqng.negf` is exact and
 stops at `U = 0`, QmeQ is interacting and is a second computation of the same
 approximation.
 

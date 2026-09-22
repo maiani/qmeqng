@@ -10,8 +10,9 @@ in this subject a formula is not checked until it has been evaluated.
 
 ## 1. Three conventions fixed by the exact reference, and by nothing else
 
-`validation/negf/` solves the non-interacting problem exactly, to all orders in
-the coupling, sharing no code with anything under `src/`. So at `U = 0` there is
+The `"NEGF"` method (`qmeqng.negf`) solves the non-interacting problem exactly,
+to all orders in the coupling, on plain arrays read off the same `System` the
+kernels see, and shares none of their convention layers. So at `U = 0` there is
 a true answer, and a method correct through `Gamma^X` must have a residual
 vanishing as `Gamma^(X+1)`. Three conventions were decided that way, each after
 a structural check had failed to see anything wrong.
@@ -318,7 +319,7 @@ diagrams against the equal-temperature closed forms directly.
 
 **And QmeQ is a second oracle at a thermal bias.** Its RTD takes the
 finite-cutoff Ozaki route where this takes the wide-band closed form, and the two
-agree to 1e-15 independently of QmeQ's cutoff. Unlike `validation/negf` it keeps
+agree to 1e-15 independently of QmeQ's cutoff. Unlike `qmeqng.negf` it keeps
 working when `U != 0`, which is the only independent check available there.
 
 A by-product: [explainer:eq:imagpart] is a cutoff-free closed form for the half
@@ -539,7 +540,7 @@ the same sign, so all its poles lie in one half-plane. Two consequences follow:
 
 ## 5. What published closed forms settled that nothing here could
 
-`validation/negf/` is exact and stops at `U = 0`; QmeQ is interacting and is a
+`qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a
 second computation of the same approximation. The gap between them --
 interacting, above first order, and coherent -- is where all three convention
 errors of §1 hid. A literature scan for analytic results that reach into it

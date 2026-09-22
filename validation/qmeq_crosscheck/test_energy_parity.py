@@ -1,6 +1,6 @@
 """Energy and heat currents against QmeQ's first-order kernels.
 
-The exact reference in ``validation/negf`` grades the *order* of the error and
+The exact reference in ``qmeqng.negf`` grades the *order* of the error and
 reaches only non-interacting models. This grades the transcription, at machine
 precision, and reaches interacting ones: QmeQ's ``pyPauli`` and ``pyLindblad``
 compute the same first-order energy current from an independently written
@@ -221,7 +221,7 @@ def _three_lead_theirs(scale, kerntype, *, reversed_):
     # With real amplitudes, or with two leads, no rate sees the difference --
     # ``pyPauli`` reproduces ``Davies`` to 4e-16 under either choice. Here it is
     # 13% of the current, and the choice is fixed by the sign of the flux-odd
-    # part against ``validation/negf``, which is the only phase-sensitive
+    # part against ``qmeqng.negf``, which is the only phase-sensitive
     # anchor available.
     hop = FLUX_HOP if reversed_ else np.conj(FLUX_HOP)
     amplitude = np.sqrt(scale) * (

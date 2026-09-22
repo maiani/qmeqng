@@ -25,7 +25,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import diagnostics, lindblad, observables, reduce as reduction_module
+from . import diagnostics, lindblad, noninteracting, observables
+from . import reduce as reduction_module
 from .kernel import Kernel, PairBasis
 from .result import Result
 from .rtd.first_order import first_order_kernel
@@ -173,7 +174,29 @@ class Redfield:
     name: str = field(default="Redfield", init=False)
 
 
-Method = RTD | Davies | ULE | Redfield
+@dataclass(frozen=True)
+class NEGF:
+    """The exact solution of a non-interacting system, at all orders in ``Gamma``.
+
+    Landauer--Büttiker currents, Levitov--Lesovik--Klich cumulants and the
+    Gaussian stationary state, from :mod:`qmeqng.negf`. It has no coupling
+    domain, so it is what the weak-coupling methods here converge to, and a
+    device can be solved perturbatively with its interaction and exactly
+    without it:
+
+        ng.solve(Hubbard(..., charging=U).wire(leads), "RTD2")
+        ng.solve(Hubbard(..., charging=0.0).wire(leads), "NEGF")
+
+    It raises :class:`MethodError` on an interacting system and does nothing
+    cleverer. "Interacting" is decided on the ``System``, by comparing its
+    Hamiltonian and its tunnelling amplitudes against their quadratic parts;
+    :mod:`qmeqng.noninteracting` says how.
+    """
+
+    name: str = field(default="NEGF", init=False)
+
+
+Method = RTD | Davies | ULE | Redfield | NEGF
 
 _NAMED: Mapping[str, Method] = {
     "RTD1": RTD(order=1),
@@ -181,6 +204,7 @@ _NAMED: Mapping[str, Method] = {
     "Davies": Davies(),
     "ULE": ULE(),
     "Redfield": Redfield(),
+    "NEGF": NEGF(),
 }
 
 
@@ -546,7 +570,7 @@ def solve(
         The eigensystem and its channels.
     method
         A method object, or one of ``"RTD1"``, ``"RTD2"``, ``"Davies"``,
-        ``"ULE"``, ``"Redfield"``. Unknown names raise.
+        ``"ULE"``, ``"Redfield"``, ``"NEGF"``. Unknown names raise.
     counters
         ``{name: {channel: weight}}``. Defaults to one counter per channel.
     counting
@@ -580,7 +604,8 @@ def solve(
     ------
     MethodError
         If the method name is unknown, if ``energy`` is asked for at second
-        order, or if the stationary state is not unique.
+        order, if the stationary state is not unique, or if ``"NEGF"`` is
+        asked of an interacting system.
     """
     if energy:
         order = getattr(resolve_method(method), "order", 1)
@@ -609,4 +634,11 @@ def solve(
         return lindblad.solve_gkls(
             system, resolved, counter_arrays, counting, energy
         )
+    if isinstance(resolved, NEGF):
+        try:
+            return noninteracting.solve_negf(
+                system, resolved, counter_arrays, counting, energy
+            )
+        except noninteracting.InteractingSystemError as error:
+            raise MethodError(str(error)) from error
     raise MethodError(f"unhandled method {resolved!r}")

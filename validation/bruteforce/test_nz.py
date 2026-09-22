@@ -1,6 +1,6 @@
 """What the finite-mode construction is, checked against itself.
 
-``validation/negf`` has a file like this one for the same reason: a reference is
+``qmeqng.negf`` has a file like this one for the same reason: a reference is
 only worth what its own conventions are worth, and those have to be pinned by
 something other than the code they are meant to certify. Nothing here imports
 ``qmeqng``.
@@ -51,7 +51,7 @@ COUPLINGS = (0.08, 0.04, 0.02)
 def model() -> FiniteLeadModel:
     """Two interacting dot modes, two channels, two lead levels each.
 
-    Interacting, so ``validation/negf`` cannot reach it. Complex hopping and
+    Interacting, so ``qmeqng.negf`` cannot reach it. Complex hopping and
     complex couplings, so a conjugation error has somewhere to show. Two
     channels at different ``mu`` and different ``T``, so nothing can be
     absorbed into a single reservoir.

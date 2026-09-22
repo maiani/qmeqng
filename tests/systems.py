@@ -2,7 +2,7 @@
 
 Deliberately built through the public API, so that a test which fails tells you
 something about the library and not about the test's own scaffolding. The
-non-interacting ones are the ones the exact reference in ``validation/negf`` can
+non-interacting ones are the ones the exact reference in ``qmeqng.negf`` can
 grade; the interacting ones exercise blockade and pair tunnelling, where that
 reference stops. Some of the interacting ones are nonetheless graded from
 outside, by published closed forms rather than by a solver -- see

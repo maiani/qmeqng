@@ -4,14 +4,15 @@ Independent checks. Nothing in `src/` may import from this directory.
 
 ## `negf/` -- the exact non-interacting reference
 
-An exact scattering/NEGF solution for the non-interacting limit, taken from
-QmeQ's test suite and standalone: it imports only NumPy and SciPy, neither this
-package nor QmeQ. `test_negf_solver.py` pins its own conventions (33 tests,
-passing here).
+The tests of the exact scattering/NEGF solution for the non-interacting limit.
+The solver itself, taken from QmeQ's test suite, is now the `"NEGF"` method in
+the package (`src/qmeqng/negf.py`, reached through
+`src/qmeqng/noninteracting.py`). It works on plain arrays and shares none of
+the kernels' convention layers; `test_negf_solver.py` pins its own conventions.
 
-This is the most valuable thing in the repository that this project did not
-write, because it is the only certification anchor that does not come from the
-code being certified. It is exact at `U = 0`, **at all orders in Gamma**, for
+It is the most valuable thing in the repository that this project did not
+write, because it is the certification anchor that does not come from the code
+being certified. It is exact at `U = 0`, **at all orders in Gamma**, for
 arbitrary complex hopping, non-collinear Zeeman fields, arbitrary bias, and
 **unequal lead temperatures** -- and it computes cumulants, not just currents.
 That makes it the anchor for three things the explainer note lists as open:

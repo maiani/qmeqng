@@ -21,7 +21,7 @@ reproduce that system's observables, which is stronger than a ``dT -> 0`` limit
 because every argument stays generic instead of approaching a boundary. The
 limit is asserted too, as a rate rather than a tolerance.
 
-**The physics.** ``validation/negf`` is exact at unequal lead temperatures and
+**The physics.** ``qmeqng.negf`` is exact at unequal lead temperatures and
 shares no code with ``src/``, so the residual of a method complete through
 ``Gamma^2`` must vanish as ``Gamma^3`` there too. That is the acceptance test,
 and it is the one that would catch a map that is self-consistent and wrong.
@@ -39,7 +39,7 @@ from qmeqng.rtd import integrals, pole_integrals, unequal_integrals
 from qmeqng.rtd import unequal_temperature as scalar
 from qmeqng.rtd.second_order import second_order_kernel
 from qmeqng.system import System
-from validation.negf.negf_solver import (
+from qmeqng.negf import (
     NoninteractingModel,
     cumulants,
     current_analytic,
@@ -589,7 +589,7 @@ def _fitted_order(errors, scales=SCALES):
     ids=["single", "levels", "flux", "irrational", "three"],
 )
 def test_the_current_still_gains_an_order_at_a_thermal_bias(label, model, tail):
-    """The acceptance test. ``validation/negf`` is exact at unequal lead
+    """The acceptance test. ``qmeqng.negf`` is exact at unequal lead
     temperatures and shares no code with ``src/``, so a kernel complete through
     ``Gamma^2`` must have a residual falling as ``Gamma^3`` -- at a thermal bias
     exactly as at one temperature.

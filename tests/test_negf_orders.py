@@ -1,10 +1,13 @@
 """Every method graded against an exact reference, by convergence order.
 
-``validation/negf`` solves the non-interacting problem exactly, to all orders in
-the coupling, from the Levitov--Lesovik--Klich determinant -- and it shares no
-code with anything under ``src/``. So at ``U = 0`` there is a true answer, and a
+The ``"NEGF"`` method solves the non-interacting problem exactly, to all orders
+in the coupling, from the Levitov--Lesovik--Klich determinant, on plain arrays
+read off the same ``System`` the kernels see (:mod:`qmeqng.negf`,
+:mod:`qmeqng.noninteracting`). So at ``U = 0`` there is a true answer, and a
 method that claims to be correct through ``Gamma^X`` must have a residual that
-vanishes as ``Gamma^(X+1)``.
+vanishes as ``Gamma^(X+1)``. Going through ``ng.solve`` also grades the
+adapter: an orientation error in reading the couplings off the ``System`` is a
+time reversal, and the fluxed cases below would converge to the wrong answer.
 
 This is the test that decides physics questions in this package. Three
 conventions were settled by it and by nothing else:
@@ -29,12 +32,6 @@ import numpy as np
 import pytest
 
 import qmeqng as ng
-from validation.negf.negf_solver import (
-    NoninteractingModel,
-    cumulants,
-    current_analytic,
-)
-
 from systems import degenerate_pair, rotate_modes, single_level, two_levels
 
 pytestmark = pytest.mark.negf
@@ -44,26 +41,29 @@ pytestmark = pytest.mark.negf
 SCALES = np.array([0.08, 0.04, 0.02, 0.01, 0.005, 0.0025])
 
 
-def _exact(model, scale, weights):
-    reference = NoninteractingModel(
-        hamiltonian=model.single_particle,
-        couplings=model.couplings_at(scale).T,
-        mu=model.mu,
-        temperature=model.temperature,
-        lead_of_channel=np.arange(model.mu.size),
+# The exact reference depends only on the model and the coupling, and every
+# method below is graded against the same few, so each is solved once.
+_EXACT: dict[tuple, ng.Result] = {}
+
+
+def _exact(model, scale, counting) -> ng.Result:
+    key = (
+        model.single_particle.tobytes(), model.coupling.tobytes(),
+        model.mu.tobytes(), np.asarray(model.temperature).tobytes(),
+        float(scale), counting,
     )
-    return reference, weights
+    if key not in _EXACT:
+        _EXACT[key] = ng.solve(model.at(scale), "NEGF", counting=counting)
+    return _EXACT[key]
 
 
 def exact_current(model, scale) -> float:
-    reference, weights = _exact(model, scale, np.array([1.0, 0.0]))
-    return float(current_analytic(reference, weights))
+    return _exact(model, scale, counting=False).current["c0"]
 
 
 def exact_cumulants(model, scale) -> tuple[float, float]:
-    reference, weights = _exact(model, scale, np.array([1.0, 0.0]))
-    values = cumulants(reference, weights, order=2)
-    return float(np.real(values[1])), float(np.real(values[2]))
+    result = _exact(model, scale, counting=True)
+    return result.current["c0"], result.noise[("c0", "c0")]
 
 
 def fitted_order(errors: np.ndarray, scales: np.ndarray = SCALES) -> float:

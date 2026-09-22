@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 from scipy.integrate import quad
 
-from .negf_solver import (
+from qmeqng.noninteracting import model_from_qmeq
+from qmeqng.negf import (
     NoninteractingModel,
     cumulants,
     current_analytic,
     lead_weights,
-    model_from_qmeq,
 )
 
 
@@ -169,10 +169,11 @@ def test_qmeq_adapter_handles_an_arbitrary_noninteracting_multiterminal_dot():
     np.array([[0, 1, 1, 0, 0.2]]),
 ])
 def test_qmeq_adapter_refuses_interactions(coulomb):
-    with pytest.raises(ValueError, match="coulomb=0"):
+    with pytest.raises(ValueError, match="non-interacting"):
         model_from_qmeq(
-            nsingle=1, hsingle={(0, 0): 0.0}, coulomb=coulomb,
-            nleads=1, tleads={(0, 0): 0.1}, mulst={0: 0.0}, tlst={0: 1.0},
+            nsingle=2, hsingle={(0, 0): 0.0, (1, 1): 0.3}, coulomb=coulomb,
+            nleads=1, tleads={(0, 0): 0.1, (0, 1): 0.1}, mulst={0: 0.0},
+            tlst={0: 1.0},
         )
 
 
@@ -182,7 +183,7 @@ def test_qmeq_adapter_refuses_interactions(coulomb):
 def test_scattering_matrix_is_unitary(flux):
     """Check 1: S(E) is unitary to machine precision across the window."""
     model, _ = interference_double_dot(flux_left=flux)
-    low, high = model.energy_window()
+    low, high = model.transport_window()
     identity = np.eye(model.nchannels)
     worst = 0.0
     for energy in np.linspace(low, high, 501):
@@ -486,17 +487,30 @@ def test_equilibrium_carries_no_current_at_unequal_couplings():
         assert abs(value) < 1e-12
 
 
-def test_energy_window_is_wide_enough():
-    """The default window is a choice; widening it must not move the answer."""
-    model = single_resonant_level(0.05, 0.05, bias=40.0)
+@pytest.mark.parametrize(
+    "gamma, level", [(0.05, 0.0), (8.0, 30.0)], ids=["weak", "broad and far"],
+)
+def test_the_transport_window_is_wide_enough(gamma, level):
+    """The thermal window must not move the answer, however broad the level.
+
+    The transport integrands vanish exponentially wherever every reservoir
+    agrees on the occupation, so the window is a few temperatures around the
+    chemical potentials. The second case puts a level eight widths wide thirty
+    temperatures outside it, where a window set by the levels would be needed
+    if that argument were wrong, and compares against one that reaches ten
+    level widths past every level.
+    """
+    model = single_resonant_level(gamma, gamma, level=level, bias=4.0)
     weights = np.array([1.0, 0.0])
     default = cumulants(model, weights, order=2)
-    low, high = model.energy_window()
+    low, high = model.transport_window()
+    reach = 10.0 * 2.0 * gamma          # ten widths of the level
     widened = cumulants(
-        model, weights, order=2, window=(2.0 * low, 2.0 * high)
+        model, weights, order=2,
+        window=(min(low, level - reach), max(high, level + reach)),
     )
-    assert widened[1].real == pytest.approx(default[1].real, rel=1e-10)
-    assert widened[2].real == pytest.approx(default[2].real, rel=1e-9)
+    assert widened[1].real == pytest.approx(default[1].real, rel=1e-9, abs=1e-15)
+    assert widened[2].real == pytest.approx(default[2].real, rel=1e-8, abs=1e-15)
 
 
 def _thermal_bias_level(level):

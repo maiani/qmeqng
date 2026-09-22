@@ -10,7 +10,7 @@ stays as the package wrote it.
 
 What it can see that the rest of the suite cannot: the kernel is compared
 *block by block* at finite ``U``, with a flux, before any continuum limit. The
-exact scattering reference in ``validation/negf`` reaches none of that -- it is
+exact scattering reference in ``qmeqng.negf`` reaches none of that -- it is
 ``U = 0`` and it grades currents rather than kernels -- and the structural
 invariants elsewhere constrain the kernel without ever saying what it should be.
 

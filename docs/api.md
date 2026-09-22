@@ -192,11 +192,13 @@ ng.RTD(order=2, coherences="auto", degeneracy_threshold=5.0)
 ng.Davies(lamb_shift="secular")
 ng.ULE(lamb_shift="ule")
 ng.Redfield()
+ng.NEGF()
 ```
 
 Strings are sugar where they are unambiguous: `"RTD1"`, `"RTD2"`, `"Davies"`,
-`"ULE"`, `"Redfield"`. An unknown name raises; it does not fall back to
-something else. What each one is derived for, and where it stops being right, is
+`"ULE"`, `"Redfield"`, `"NEGF"`. An unknown name raises; it does not fall back
+to something else. `NEGF` is not an expansion: it is the exact solution of a
+non-interacting system, and it raises `MethodError` on an interacting one. What each one is derived for, and where it stops being right, is
 [a page of its own](methods.md).
 
 **`Result`** — frozen, named, and complete:
@@ -214,6 +216,7 @@ something else. What each one is derived for, and where it stops being right, is
 | `diagnostics` | the domain screens; see below |
 | `counters`, `method`, `system` | what produced it |
 | `retained_coherences`, `eliminated_coherences`, `escape_rates` | what the reduction did |
+| `weak_coupling` | whether the method is an expansion in `Gamma`; `False` for `NEGF` |
 
 There is no privileged set of built-in observables: charge, spin and any other
 linear combination are the same call with different `counters`, and anything
@@ -226,7 +229,8 @@ current conservation, a symmetric positive-semidefinite covariance with
 zero row sums), whose violation is a defect; and *domain conditions*
 (`Gamma_max/T`, and the smallest same-charge splitting over the broadening),
 whose violation means nothing is wrong with the code and the answer is still
-wrong. The limits are arguments, because caching a reference value deserves a
+wrong. The coupling screen is skipped for `NEGF`, which is exact at any
+coupling; its `coupling_ratio` is still reported. The limits are arguments, because caching a reference value deserves a
 stricter bound than plotting a sweep.
 
 ```python

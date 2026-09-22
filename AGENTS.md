@@ -20,7 +20,7 @@ generators and real-time diagrammatic kernels with full counting statistics, for
 an arbitrary particle-number-conserving dot Hamiltonian coupled to
 noninteracting leads. Superconducting leads are the planned extension after
 energy and heat, and they lift the number-conservation qualifier; see "What is
-open", step 3.
+open", step 2.
 
 Successor to QmeQ in intent, not a fork of it. We are free to choose better
 conventions, orderings and interfaces, and we do not owe QmeQ API
@@ -50,7 +50,10 @@ In scope:
   coherences;
 - unequal lead temperatures;
 - observables including coherence-sensitive ones, which are the observables
-  that actually discriminate between methods.
+  that actually discriminate between methods;
+- the exact solution of a non-interacting system, `"NEGF"`, as a method beside
+  the expansions, so that a device can be solved perturbatively with its
+  interaction and exactly without it.
 
 Next, not yet built but designed for now:
 
@@ -311,8 +314,9 @@ and they are what catches transcription errors.
 
 The verification programme is closed: the core library, the QmeQ cross-check,
 the RTD2 validation, the noise, unequal temperatures, second order without the
-non-degeneracy assumption, the performance pass, and the exact finite-mode
-comparison of both kernel orders all landed, and what they
+non-degeneracy assumption, the performance pass, the exact finite-mode
+comparison of both kernel orders, and the exact non-interacting solution as a
+method (`ng.solve(system, "NEGF")`) all landed, and what they
 established lives in `docs/derivations.md`, in the test docstrings, and in the
 numbers above rather than in a plan. What follows is what is left, ordered by
 what unblocks what. "Done" means an executable check passed.
@@ -335,8 +339,8 @@ because a charge-raising transition energy does not reverse with the line and
 to be real, so a device with a flux gets a heat current here and `NaN` from
 QmeQ.
 
-It is graded three ways. The exact non-interacting scattering result in
-`validation/negf/` fixes the *order* for both placements — the error against it
+It is graded three ways. The exact non-interacting scattering result,
+`"NEGF"`, fixes the *order* for both placements — the error against it
 falls as `Gamma^2` beside a current that falls as `Gamma`, for charge, energy
 and heat, with and without a flux. QmeQ fixes the transcription at `1e-9`,
 including on interacting models the exact reference cannot reach: `pyPauli` and
@@ -444,10 +448,10 @@ And two use an oracle:
 5. **QmeQ, for real amplitudes.** Its `energy_current` agrees with this
    package's at `1e-9` against `pyPauli` and `pyLindblad`, which is both a
    cross-package and a cross-kernel check. The flux case has an oracle as well:
-   `validation/negf`'s `current_analytic` takes an `energy_power` and a
+   `qmeqng.negf.current_analytic` takes an `energy_power` and a
    `mu_shift`, so the same Landauer integral returns the energy and heat
    currents and grades the `Gamma^2` error order with a flux as without.
-6. **The fluctuation theorem** of step 4 below, which under a thermal bias
+6. **The fluctuation theorem** of step 3 below, which under a thermal bias
    cannot be *stated* without the energy counting field: the symmetry carries
    two affinities, `A_N = mu_L/T_L - mu_R/T_R` and `A_E = 1/T_R - 1/T_L`, and
    the second vanishes only at equal temperatures. Charge counting alone
@@ -461,41 +465,7 @@ closes on top of it. Checks 1-5 pass today and become regression tests for that
 work rather than being redone; what second order adds to 3 is a flux-odd part,
 which is what would make its `-B` half independent of its `+B` half.
 
-### 2. The exact non-interacting solution as a method
-
-`ng.solve(system, "NEGF")`: the Landauer/NEGF solution now in
-`validation/negf/`, moved into the package as a method. It returns the same
-`Result`, exact at all orders in `Gamma`: currents, cumulants and heat
-currents. It raises `MethodError` when the system is interacting, and does
-nothing cleverer. Comparing a device with its interaction against the same
-device without it means building both, as a user would say them:
-
-    ng.solve(Hubbard(..., charging=U).wire(leads), "RTD2")
-    ng.solve(Hubbard(..., charging=0.0).wire(leads), "NEGF")
-
-"Interacting" is decided on the `System`, not on how it was built: the
-many-body spectrum is compared against the one the single-particle `h`
-generates, with `h` read off the one-particle sector. That covers a
-Hamiltonian written directly as an operator expression too.
-
-One copy, not two, and the independence that made it an oracle is kept by
-construction rather than by duplication:
-
-- the solver core imports NumPy and SciPy only, never `qmeqng`, and a test
-  asserts that from its imports;
-- the `System` to model conversion is the only code that touches the
-  package, and it is where a shared convention error would enter, as the
-  `conj(g)` one did in `validation/bruteforce/nz.py`. It is graded on its
-  own against a case known by hand, the single level's Lorentzian
-  transmission;
-- `tests/test_negf_orders.py` keeps grading `RTD1` and `RTD2` against it,
-  now importing from the package instead of from `validation/`.
-
-*Ends when*: `"NEGF"` is a method with that firewall test, the
-`validation/negf/` tests pass against the moved module, and nothing under
-`tests/` imports from `validation/` for it.
-
-### 3. Superconducting leads — the next physics after energy and heat
+### 2. Superconducting leads — the next physics after energy and heat
 
 The plan of record is [explainer:sec:superconducting], whose last subsection
 gives the dependency order: parity sectors and a layout that keeps the
@@ -508,7 +478,7 @@ Nothing is fixed beyond that order. What each step must satisfy is the
 standard the normal kernels were held to. At `U = 0` the problem is quadratic
 in Nambu space, so an exact Andreev-scattering reference exists and the
 convergence order can be measured against it. That reference is the `"NEGF"`
-method of step 2 extended to Nambu space, which is why step 2 comes first.
+method extended to Nambu space.
 The Fano factor approaching twice its single-electron value where Andreev
 processes dominate is the acceptance check for the counting. The finite-mode
 bridge of `validation/bruteforce/` extends too: a BCS lead of finitely many
@@ -517,7 +487,7 @@ modes is still a Fock space `validation/bruteforce/nz.py` can build.
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 
-### 4. Make the trust argument strong enough to stand alone
+### 3. Make the trust argument strong enough to stand alone
 
 The three oracles stay in the authoring pipeline regardless — they cost nothing
 when they are not generating, and they are the only thing that has ever caught
@@ -555,11 +525,11 @@ a silent error here. What would let them be *relied on less*:
    "we believe the interacting degenerate corner" into "it runs nothing the
    graded corners do not".
 
-### 5. Regenerate the benchmark points
+### 4. Regenerate the benchmark points
 
 Unequal temperatures landed, so thermal-bias points are available alongside
-the degenerate ones. It waits on step 2, which certifies the non-interacting
-points, and gains from step 4, which is what could certify interacting ones.
+the degenerate ones. The `"NEGF"` method certifies the non-interacting points,
+and step 3 is what could certify interacting ones.
 Nothing else here depends on it; it is ordered by that, and moves up if the
 benchmark has a date.
 
@@ -587,7 +557,7 @@ benchmark has a date.
 *Ends when*: every shipped point is either certified by an independent
 implementation or explicitly marked as not, and the spec names no mechanism.
 
-### 6. Building and drawing larger models
+### 5. Building and drawing larger models
 
 A Kwant-style layer for describing a device, and for drawing it, above
 `Hubbard`, which today takes named sites, a hopping map and the `chain` and
@@ -604,9 +574,9 @@ that shows), so the builder is for structured *small* devices: its value is
 saying a ring with a flux, a proximitised double dot or a graphene flake
 without transcription errors, not size. Plotting stays an optional
 dependency. A per-site orbital structure is also where a lead pseudospin
-would first appear, so this and step 3 should agree on it.
+would first appear, so this and step 2 should agree on it.
 
-### 7. A counting-statistics page in `docs/` — any time
+### 6. A counting-statistics page in `docs/` — any time
 
 The one documentation gap the survey found, and nothing has closed it.
 
