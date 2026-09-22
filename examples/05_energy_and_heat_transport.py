@@ -10,11 +10,12 @@ Two quantities carry that information:
 * the **heat current** ``Q = E - mu I``, the part that is not chemical work,
   and the one that enters the second law.
 
-``solve(..., energy=True)`` computes both. They are first order only: the
-weight is the energy of the tunnelling line, and at one line that energy is
-pinned by the resolvents flanking it, so no integral over it is needed. At
-second order it is integrated instead, and asking for it there raises rather
-than returning a first-order answer under a second-order name.
+``solve(..., energy=True)`` computes both. At first order the weight is the
+energy of the tunnelling line, pinned by the resolvents flanking it, so no
+integral over it is needed. At second order the line energy is integrated, and
+``RTD2`` computes the stationary current from the conservation identity instead
+-- the lead-resolved kernel contracted with the dot energy, plus a contact term
+-- which is exact through ``Gamma^2``. This tutorial stays at first order.
 """
 from __future__ import annotations
 

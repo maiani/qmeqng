@@ -376,6 +376,10 @@ def reduce_kernel(
         transfer: block[inner].copy()
         for transfer, block in kernel.derivatives.items()
     }
+    lead_blocks = (
+        None if kernel.lead_blocks is None
+        else kernel.lead_blocks[:, retained][:, :, retained].copy()
+    )
 
     if include_coupling and eliminated.size:
         resolvent = bare_resolvent_diagonal(basis, energies, eliminated)
@@ -402,6 +406,16 @@ def reduce_kernel(
                     term = term + (left_out * resolvent) @ right_back_dz[back]
                 derivatives[key] = derivatives.get(key, 0.0) + term
 
+        if lead_blocks is not None:
+            # W_alpha is assigned by the leftmost vertex. In the Schur path
+            # that is the retained<-eliminated block; the returning block is
+            # summed over all reservoirs. Thus this is the same reduction as
+            # the stationary kernel, not a separate current approximation.
+            right_total = kernel.total[back]
+            for channel in range(kernel.n_channels):
+                left = kernel.lead_blocks[channel][out]
+                lead_blocks[channel] += (left * resolvent) @ right_total
+
     reduced_basis = PairBasis(
         pairs=basis.pairs[retained], n_populations=basis.n_populations
     )
@@ -410,6 +424,7 @@ def reduce_kernel(
         blocks=blocks,
         derivatives=derivatives,
         n_channels=kernel.n_channels,
+        lead_blocks=lead_blocks,
     )
     return reduced, reduction
 

@@ -495,6 +495,7 @@ def population_block(
     amplitude_floor: float,
     temperature: float,
     unequal: bool = False,
+    lead_blocks: np.ndarray | None = None,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_dd``: four vertices, a population in and a population out.
 
@@ -588,6 +589,15 @@ def population_block(
                     target(blocks, key), target_rows, columns,
                     sign * value, mirror,
                 )
+                if lead_blocks is not None:
+                    # Vertices are ordered from the initial (rightmost) to the
+                    # final (leftmost) one.  The latter assigns W_alpha in the
+                    # local-conservation current identity.
+                    lead = row.channels[family.line_of_vertex[-1]]
+                    _add_value(
+                        lead_blocks[lead], target_rows, columns,
+                        sign * value, mirror,
+                    )
                 _add_derivative(
                     target(derivative_blocks, key), target_rows, columns,
                     sign * derivative, mirror,
@@ -605,6 +615,7 @@ def coherence_blocks(
     amplitude_floor: float,
     temperature: float,
     unequal: bool = False,
+    lead_blocks: np.ndarray | None = None,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and ``Sigma^(2)_ss``, together.
 
@@ -765,6 +776,12 @@ def coherence_blocks(
                 target(blocks, key), positions, columns,
                 sign * value_block[start:stop][keep], mirror,
             )
+            if lead_blocks is not None:
+                lead = row.channels[family.line_of_vertex[-1]]
+                _add_value(
+                    lead_blocks[lead], positions, columns,
+                    sign * value_block[start:stop][keep], mirror,
+                )
             if counting:
                 _add_derivative(
                     target(derivative_blocks, key), positions, columns,
@@ -780,6 +797,7 @@ def second_order_kernel(
     counting: bool = True,
     amplitude_floor: float | None = None,
     retained: np.ndarray | None = None,
+    lead_resolved: bool = False,
 ) -> Kernel:
     """The second-order self-energy, transfer resolved, with its derivative.
 
@@ -831,6 +849,10 @@ def second_order_kernel(
         Drop diagram rows whose amplitude product falls below this.
     retained
         Basis positions of the coherences the reduction keeps.
+    lead_resolved
+        Also retain the physical kernel resolved by its leftmost reservoir
+        vertex. Needed by the stationary energy-current identity; off by
+        default because it costs one dense matrix per channel.
 
     Returns
     -------
@@ -847,12 +869,17 @@ def second_order_kernel(
         amplitude_floor = AMPLITUDE_FLOOR_SCALE * temperature**2
 
     # One named call per block, so that the assembly says what it is building.
+    lead_blocks = (
+        np.zeros((system.n_channels, basis.size, basis.size), dtype=complex)
+        if lead_resolved else None
+    )
     blocks, derivative_blocks = population_block(
         system, basis,
         counting=counting,
         amplitude_floor=amplitude_floor,
         temperature=temperature,
         unequal=unequal,
+        lead_blocks=lead_blocks,
     )
     if retained is not None and len(np.atleast_1d(retained)):
         extra, extra_derivatives = coherence_blocks(
@@ -862,6 +889,7 @@ def second_order_kernel(
             amplitude_floor=amplitude_floor,
             temperature=temperature,
             unequal=unequal,
+            lead_blocks=lead_blocks,
         )
         for store, source in (
             (blocks, extra), (derivative_blocks, extra_derivatives),
@@ -877,4 +905,5 @@ def second_order_kernel(
         blocks=blocks,
         derivatives=derivative_blocks,
         n_channels=system.n_channels,
+        lead_blocks=lead_blocks,
     )

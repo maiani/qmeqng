@@ -502,6 +502,46 @@ as without, which QmeQ's own second order cannot do. That is the only external
 check available on this weight, because the cut's oracles agree with it exactly
 wherever no same-charge pair is split and so cannot see it at all.
 
+### 4.7 The second-order energy current, and the imaginary part of its contact term
+
+`RTD2` computes the stationary energy current from the definition
+`J_alpha = -d<H_alpha>/dt`, through the exact identity
+[explainer:eq:energyward]
+
+    J_alpha = Tr(H_D W_alpha rho) + i sum_{beta != alpha} <[H_T,alpha, H_T,beta]>,
+
+with `W_alpha` the kernel whose last vertex is in `alpha`. The first term needs
+no new integral; contracted with `N` instead of `H_D`, `W_alpha` reproduces the
+transfer-vector charge current to `1e-16`, flux included. The second is a
+lead--lead correlation, `2 Im sum_beta <X>` with
+`X = sum v_am conj(v_bm) a_b^dag a_a`, and Langreth's rules with the isolated
+dot's Lehmann Green's functions give it per transition and pair of leads
+[explainer:eq:contactcomplex]:
+
+    J^C_ab = -(P_l + P_u)/(2 pi) Re w [phi(x_a) - phi(x_b) + ln(T_b/T_a)]
+             - (1/2) Im w [(P_l + P_u)(f_a + f_b) - P_u],
+    w = s_ab conj(M^a_ul) M^b_ul,   s_ab = sum_m conj(g_bm) g_am.
+
+**The imaginary part was the error.** The first line is QmeQ's contact kernel,
+which assumes the tunnel products real. Extending it to a phase by writing the
+second bracket as a boundary value, `tanh(x_a/2) + tanh(x_b/2)`, puts `1` where
+the occupation ratio `P_u / (P_l + P_u)` belongs: right only when the transition
+starts empty. Every real-amplitude check passes with it, because `Im w = 0`
+there. Against the exact Landauer energy current it converged as `Gamma^2.34`
+on a fluxed two-level dot and `Gamma^1.78` on a fluxed chain with a level
+shared by both leads, while the charge current converged at `Gamma^3`. The
+derived form gives `Gamma^3.0` on both, under a thermal bias, and at an exact
+degeneracy, where `O(1)` coherences of `rho` enter through the same Lehmann
+terms. It was located by layer, as the smallest one that failed: `W_alpha`
+passed against the charge current, and a chain with no shared level, where the
+contact term vanishes identically, converged at `Gamma^3` with a flux.
+
+Checked in `tests/test_energy_transport.py` (the orders, conservation, and the
+vanishing without a shared level) and
+`qmeq-explainer/verification/check_contact_energy_kernel.py` (the operator
+identity with exact matrices; the closed form and its independence of `D` in
+sympy).
+
 ---
 
 ## 5. What published closed forms settled that nothing here could

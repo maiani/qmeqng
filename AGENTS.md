@@ -40,8 +40,9 @@ In scope:
   than conflated;
 - RTD kernels at order 1 and 2. Order 3 is enumerated but its integrals are
   deferred indefinitely: nothing depends on them;
-- counting statistics for charge and spin. Energy and heat are first order
-  today and second order open, and the checks they unlock — energy
+- counting statistics for charge and spin. Energy and heat currents are
+  there at first and second order; their counting statistics are open, and the
+  checks they unlock — energy
   conservation, the second law, Onsager reciprocity, the fluctuation theorem
   under a thermal bias — are the reason, not the heat cumulants;
 - the reductions: population-only, partial (slow/fast), and full retention of
@@ -280,7 +281,7 @@ README.md's "Next steps" list predates most of this and is not a plan: the
 first-order kernel is already one enumeration, `W_nn` exists, and blocks are
 already separated from the reduction.
 
-### 1. Energy and heat — first order landed, second order open
+### 1. Energy and heat — currents landed at both orders, counting statistics open
 
 **First order is done, in both placements.** `solve(..., energy=True)` gives
 `result.energy_current` and `result.heat_current` for `RTD1`, `Redfield`,
@@ -319,12 +320,22 @@ agreement with the cut turn out to be independent: the non-interacting
 two-level dot conserves in both placements while the two weights disagree by a
 few per cent.
 
-Asking for `energy=True` at second order raises. That is the remaining work,
-and it is not implementation effort: the moments need the reduced objects `P'`
-and `Q'`, which the note lists as open, and energy-counted diagrams carry
-cutoff dependence up to `D^2` and `ln^2 D`, so `D` has to stay symbolic until
-assembly. Second moments — thermoelectric and `dT`-driven noise, the
-charge--energy cross-correlation — are behind the same wall.
+**Second order is done for the stationary currents.** `RTD2` takes the
+definition `J_alpha = -d<H_alpha>/dt` through the exact identity
+[explainer:eq:energyward]: the lead-resolved kernel contracted with `H_D`, plus
+a contact term `i sum_beta <[H_T,alpha, H_T,beta]>` derived from its definition
+[explainer:eq:contactcomplex]. No energy moment of a diagram is needed and
+`ln D` cancels pair by pair. The contact term's imaginary part carries the
+occupation ratio `P_u / (P_l + P_u)` of the transition; a tunnel phase makes it
+matter, and dropping it costs the order. The error against the exact Landauer
+energy current falls as `Gamma^3.0` with a flux, a shared level, a thermal bias
+and an exact degeneracy, and `sum_alpha J_alpha = 0` holds to `1e-12`
+(`tests/test_energy_transport.py`).
+
+What stays open is the energy **counting field**: noise, the charge--energy
+cross-correlation, and the fluctuation theorem below. The direct energy moments
+carry a genuine `ln D` in the assembled kernel [explainer:sec:heatreduced], and
+a tilted generator has to reproduce the contact term at first derivative.
 
 Heat counting needs energy moments of the same diagrams. It was once bundled
 with order 3 as one item, which made it look like a bet on measuring a heat
@@ -418,9 +429,9 @@ And two use an oracle:
    is wanted. This is the one still open, and it is behind the second-order
    wall above rather than behind effort.
 
-*Ends when*: `energy=True` is accepted at second order — which needs the
-reduced objects `P'` and `Q'` and a symbolic `D` held through assembly — and 6
-closes on top of it. Checks 1-5 pass today and become regression tests for that
+*Ends when*: an energy counting field exists at second order, cutoff free on
+the stationary state and reproducing the contact term at first derivative, and
+6 closes on top of it. Checks 1-5 pass today and become regression tests for that
 work rather than being redone; what second order adds to 3 is a flux-odd part,
 which is what would make its `-B` half independent of its `+B` half.
 

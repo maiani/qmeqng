@@ -154,6 +154,10 @@ class System:
         ``(dim, n_states)`` columns in the Fock basis, when the system came from
         a Hamiltonian; ``None`` when it was built from arrays. Needed only to
         evaluate an operator given in the Fock basis.
+    couplings
+        ``(n_channels, n_modes)`` single-particle amplitudes ``g_{c,p}``, when
+        known.  The stationary RTD2 energy-current contact term needs their
+        inter-channel overlaps; ordinary kernels do not.
     """
 
     energies: np.ndarray
@@ -163,6 +167,7 @@ class System:
     temperature: np.ndarray
     channel_names: tuple[str, ...]
     eigenvectors: np.ndarray | None = field(default=None)
+    couplings: np.ndarray | None = field(default=None)
 
     def __post_init__(self) -> None:
         n_states = self.energies.shape[0]
@@ -177,6 +182,15 @@ class System:
             actual = np.asarray(getattr(self, name)).shape
             if actual != shape:
                 raise SystemError(f"{name} must have shape {shape}, got {actual}")
+        if self.couplings is not None:
+            couplings = np.asarray(self.couplings)
+            if couplings.ndim != 2 or couplings.shape[0] != n_channels:
+                raise SystemError(
+                    "couplings must have shape (n_channels, n_modes), got "
+                    f"{couplings.shape}"
+                )
+            if not np.all(np.isfinite(couplings)):
+                raise SystemError("single-particle couplings must be finite")
         if n_channels == 0:
             raise SystemError(
                 "a system needs at least one channel; with none the generator "
@@ -350,9 +364,36 @@ class System:
                 f"a coupling scale must be finite and non-negative, "
                 f"got {scale!r}"
             )
-        return replace(
-            self, amplitudes=float(np.sqrt(scale)) * self.amplitudes
+        amplitude_scale = float(np.sqrt(scale))
+        couplings = (
+            None
+            if self.couplings is None
+            else amplitude_scale * self.couplings
         )
+        return replace(
+            self,
+            amplitudes=amplitude_scale * self.amplitudes,
+            couplings=couplings,
+        )
+
+    @property
+    def scaled_couplings(self) -> np.ndarray | None:
+        """``g / sqrt(2 pi)`` in the diagram-rule normalisation.
+
+        The contact contribution to the second-order energy current contains
+        both a many-body tunnelling matrix element and the single-particle
+        coupling from which it was made.  Keeping the latter explicitly avoids
+        attempting an inverse many-body transformation, which is not unique.
+
+        Returns
+        -------
+        numpy.ndarray or None
+            Complex, ``(n_channels, n_modes)``, or ``None`` for an array-built
+            system that did not supply the microscopic couplings.
+        """
+        if self.couplings is None:
+            return None
+        return np.asarray(self.couplings, dtype=complex) / SQRT_TWO_PI
 
     # -- construction from a model ----------------------------------------
     @classmethod
@@ -452,6 +493,9 @@ class System:
             ),
             channel_names=tuple(channel.name for channel in channels),
             eigenvectors=vectors,
+            couplings=np.asarray([
+                channel.amplitude_vector(space) for channel in channels
+            ], dtype=complex).reshape(len(channels), space.n_modes),
         )
 
     # -- observables -------------------------------------------------------

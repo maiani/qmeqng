@@ -71,9 +71,9 @@ class Result:
     def energy_current(self) -> dict[str, float] | None:
         """Energy into the dot through each counter, or ``None``.
 
-        ``None`` unless ``solve(..., energy=True)`` asked for it, because it is
-        a first-order-only observable [explainer:eq:heatfirstcurrent] and a
-        silent zero would be worse than its absence.
+        ``None`` unless ``solve(..., energy=True)`` asked for it. RTD2 uses the
+        stationary continuity identity [explainer:eq:energyward], with the
+        contact term of [explainer:eq:contactcomplex].
 
         Returns
         -------

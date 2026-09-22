@@ -108,6 +108,7 @@ def restrict(system: System, keep: Sequence[int]) -> System:
         mu=system.mu[keep],
         temperature=system.temperature[keep],
         channel_names=tuple(system.channel_names[c] for c in keep),
+        couplings=None if system.couplings is None else system.couplings[keep],
     )
 
 

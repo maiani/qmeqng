@@ -372,12 +372,17 @@ class Kernel:
         ``{q: dK_q/dz}`` at ``z = 0``, same keys.
     n_channels
         Length of every transfer vector.
+    lead_blocks
+        Optional ``(n_channels, size, size)`` decomposition by the reservoir
+        of the leftmost tunnelling vertex.  It is assembled only for the RTD2
+        stationary energy current; counting statistics do not need it.
     """
 
     basis: PairBasis
     blocks: Mapping[TransferVector, np.ndarray]
     derivatives: Mapping[TransferVector, np.ndarray]
     n_channels: int
+    lead_blocks: np.ndarray | None = None
 
     @classmethod
     def zeros(cls, basis: PairBasis, n_channels: int) -> Kernel:
@@ -406,11 +411,15 @@ class Kernel:
             blocks[transfer] = blocks.get(transfer, 0.0) + block
         for transfer, block in other.derivatives.items():
             derivatives[transfer] = derivatives.get(transfer, 0.0) + block
+        lead_blocks = None
+        if self.lead_blocks is not None and other.lead_blocks is not None:
+            lead_blocks = self.lead_blocks + other.lead_blocks
         return Kernel(
             basis=self.basis,
             blocks=blocks,
             derivatives=derivatives,
             n_channels=self.n_channels,
+            lead_blocks=lead_blocks,
         )
 
     def scaled(self, factor: float) -> Kernel:

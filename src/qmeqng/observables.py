@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .kernel import Kernel
+from . import specfunc
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime only
     from .system import System
@@ -352,12 +353,166 @@ def line_energy_current(
     ))
 
 
+def rtd2_energy_currents(
+    kernel: Kernel, state: np.ndarray, system: System
+) -> np.ndarray:
+    """Stationary RTD2 energy current into the dot, one value per channel.
+
+    From the definition ``J_alpha = -d<H_alpha>/dt`` and the exact operator
+    identity [explainer:eq:energyward], a stationary state gives
+
+    ``J_alpha = i <[H_T,alpha, H_D]> + i sum_{beta != alpha} <[H_T,alpha, H_T,beta]>``.
+
+    The first term is ``Tr(H_D W_alpha rho)``, with ``W_alpha`` the kernel
+    whose last (leftmost) vertex is in channel ``alpha``; ``kernel.lead_blocks``
+    carries it through the same coherence reduction as the generator. The
+    second, the contact term, is :func:`_contact_energy_currents`.
+
+    Parameters
+    ----------
+    kernel
+        The reduced RTD2 kernel, with ``lead_blocks`` present.
+    state
+        Its stationary state, on ``kernel.basis``.
+    system
+        Supplies energies, temperatures, chemical potentials, the many-body
+        amplitudes and the microscopic single-particle couplings.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real energy current into the dot for every channel.
+
+    Raises
+    ------
+    ValueError
+        Without ``lead_blocks``, or without the single-particle couplings.
+    """
+    if kernel.lead_blocks is None:
+        raise ValueError("RTD2 energy current needs a lead-resolved kernel")
+    if system.couplings is None:
+        raise ValueError(
+            "RTD2 energy current needs the single-particle channel couplings; "
+            "build the System with System.from_hamiltonian or supply couplings"
+        )
+    energy_row = np.zeros(kernel.basis.size, dtype=complex)
+    energy_row[kernel.basis.populations] = system.energies
+    dot_term = np.array([
+        float(np.real(energy_row @ block @ state))
+        for block in kernel.lead_blocks
+    ])
+    density = np.zeros((system.n_states, system.n_states), dtype=complex)
+    for position, (ket, bra) in enumerate(kernel.basis.pairs):
+        density[int(ket), int(bra)] = state[position]
+    return dot_term + _contact_energy_currents(density, system)
+
+
+def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
+    """``i sum_{beta != alpha} <[H_T,alpha, H_T,beta]>`` to leading order.
+
+    With ``H_T,alpha = sum_{k m} (v_{alpha k m} d_m^dag a_{alpha k} + h.c.)``,
+    two channels commute to a pure lead--lead operator,
+
+        [H_T,alpha, H_T,beta] = X^dag - X,
+        X = sum_{m k q} v_{alpha k m} conj(v_{beta q m}) a_{beta q}^dag a_{alpha k},
+
+    so the contact current is ``2 Im sum_beta <X>``. The lead--lead correlation
+    is second order in the tunnelling. Langreth's rules on
+    ``g_alpha Gamma^alpha G Gamma^beta g_beta``, with the wide-band lead
+    functions ``-i Gamma/2``, ``+i Gamma/2`` and ``i f Gamma``, give
+
+        <X> = -i int dw/2pi Tr[ f_beta Gamma^a G^r Gamma^b / 2
+                               + Gamma^a G^< Gamma^b / 4
+                               - f_alpha Gamma^a G^a Gamma^b / 2 ],
+
+    ``Gamma^c = g_c g_c^dag`` in this package's normalisation, and ``G`` the
+    isolated dot's Green's function in the stationary state ``rho``: that is
+    already the leading order, since the prefactor is ``O(Gamma^2)``.
+
+    In the eigenbasis ``Gamma^a R Gamma^b`` traces to ``s_ab r_ab``, with
+    ``s_ab = sum_m conj(g_bm) g_am`` and ``r_ab`` a product of two many-body
+    amplitudes weighted by ``rho``. Each Lehmann term has a transition energy
+    ``Delta`` and gives ``int dw f(w)/(w - Delta +- i0) = -Phi -+ i pi f(Delta)``,
+    ``Phi = phi(x) + ln(D / 2 pi T)`` at ``x = (Delta - mu)/T``. The two
+    ``Phi`` enter as ``Phi_alpha - Phi_beta``, so ``ln D`` cancels pair by pair
+    at any thermal bias [explainer:eq:contactphidifference]; what is left is
+
+        <X> = -i/2pi sum_terms s_ab { r_ab [phi(x_a) - phi(x_b)
+                                              + ln(T_b / T_a)
+                                              - i pi (f_a + f_b)] / 2
+                                      + i pi l_ab / 2 },
+
+    with ``l_ab`` the part of ``r_ab`` whose ``rho`` sits on the upper state,
+    from ``G^<``. For populations only, ``r = (P_l + P_u) conj(M^a_ul) M^b_ul``
+    and ``l = P_u conj(M^a_ul) M^b_ul``. A real tunnel product makes the
+    ``f`` and ``l`` terms purely real in ``<X>`` and they drop out of
+    ``Im <X>``; with a flux they do not, and the occupation ratio
+    ``2 P_u / (P_l + P_u)`` they carry is what a boundary-value term written
+    with ``tanh`` misses.
+
+    Coherences of ``rho`` enter through the same Lehmann terms, with the
+    transition energy measured from the mean of the two coherent states: at a
+    degeneracy they are ``O(1)`` and belong at this order.
+    """
+    amplitudes = system.amplitudes
+    couplings = np.asarray(system.couplings, dtype=complex)
+    energies = system.energies
+    sectors = system.charge_sectors
+    result = np.zeros(system.n_channels)
+    for alpha in range(system.n_channels):
+        for beta in range(system.n_channels):
+            if beta == alpha:
+                continue
+            overlap = np.sum(np.conj(couplings[beta]) * couplings[alpha])
+            if overlap == 0.0:
+                continue
+            m_a, m_b = amplitudes[alpha], amplitudes[beta]
+            total = 0.0j
+            for charge, lower in sectors.items():
+                upper = sectors.get(charge + 1)
+                if upper is None or upper.size == 0 or lower.size == 0:
+                    continue
+                # Part 1: rho on the lower sector, the dot passes through b up.
+                # Part 2: rho on the upper sector, through b down; it is also
+                # the G^< weight l_ab.
+                for kets, others, from_upper in (
+                    (lower, upper, False), (upper, lower, True),
+                ):
+                    for a in kets:
+                        for a_prime in kets:
+                            weight = density[a_prime, a]
+                            if weight == 0.0:
+                                continue
+                            for b in others:
+                                if from_upper:
+                                    r = weight * m_b[a, b] * m_a[b, a_prime]
+                                    delta = 0.5 * (energies[a] + energies[a_prime]) - energies[b]
+                                else:
+                                    r = weight * m_a[a, b] * m_b[b, a_prime]
+                                    delta = energies[b] - 0.5 * (energies[a] + energies[a_prime])
+                                if r == 0.0:
+                                    continue
+                                x_a = (delta - system.mu[alpha]) / system.temperature[alpha]
+                                x_b = (delta - system.mu[beta]) / system.temperature[beta]
+                                bracket = 0.5 * r * (
+                                    specfunc.phi(x_a) - specfunc.phi(x_b)
+                                    + np.log(system.temperature[beta] / system.temperature[alpha])
+                                    - 1j * np.pi * (specfunc.fermi(x_a) + specfunc.fermi(x_b))
+                                )
+                                if from_upper:
+                                    bracket = bracket + 0.5j * np.pi * r
+                                total += overlap * bracket
+            result[alpha] += 2.0 * float(np.imag(-1j / (2.0 * np.pi) * total))
+    return result
+
+
 def energy_and_heat(
     kernel: Kernel,
     state: np.ndarray,
     weight_set: np.ndarray,
     system: System,
     line_kernel: Kernel | None = None,
+    second_order: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(energy, heat)`` arrays for a whole set of counters.
 
@@ -384,6 +539,9 @@ def energy_and_heat(
         subtraction.
     line_kernel
         The vertex placement's line-energy kernel, or ``None`` for the cut.
+    second_order
+        Use the stationary RTD2 continuity identity, including its contact
+        term, rather than the pinned one-line weight.
 
     Returns
     -------
@@ -396,12 +554,16 @@ def energy_and_heat(
         float(np.real(trace @ kernel.moment(indicator) @ state))
         for indicator in np.eye(kernel.n_channels)
     ])
-    energies = np.array([
-        line_energy_current(line_kernel, state, row)
-        if line_kernel is not None
-        else energy_current(kernel, state, row, system.energies)
-        for row in weight_set
-    ])
+    if second_order:
+        per_channel_energy = rtd2_energy_currents(kernel, state, system)
+        energies = weight_set @ per_channel_energy
+    else:
+        energies = np.array([
+            line_energy_current(line_kernel, state, row)
+            if line_kernel is not None
+            else energy_current(kernel, state, row, system.energies)
+            for row in weight_set
+        ])
     heats = np.array([
         heat_current(value, row, per_channel, system.mu)
         for value, row in zip(energies, weight_set)

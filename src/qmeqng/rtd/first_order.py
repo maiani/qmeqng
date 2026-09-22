@@ -98,6 +98,7 @@ Redfield approach -- it would be this function under another name.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -602,6 +603,7 @@ def first_order_kernel(
     retained: np.ndarray | None = None,
     placement: str = "cut",
     line_energy: bool = False,
+    lead_resolved: bool = False,
 ) -> Kernel:
     """The complete two-vertex kernel, transfer resolved, on the pair basis.
 
@@ -662,6 +664,10 @@ def first_order_kernel(
         weight is the pair-energy difference applied to the ordinary kernel,
         not a second kernel. The Laplace derivatives are left empty, since the
         noise would need the line's second moment as well.
+    lead_resolved
+        Also retain the physical kernel from each channel separately. This is
+        needed only by the stationary second-order energy-current identity and
+        is off by default to avoid one extra dense matrix per channel.
 
     Returns
     -------
@@ -790,9 +796,33 @@ def first_order_kernel(
             coherence_block(system, basis, retained, derivative=True),
         )
 
+    lead_blocks = None
+    if lead_resolved:
+        # The transfer-zero block contains same-side terms from every channel
+        # and cannot be split after assembly. Re-evaluating this inexpensive
+        # two-vertex kernel with one nonzero channel at a time keeps the
+        # specialised coherence builders single-purpose. It happens only for
+        # RTD2 with energy=True.
+        lead_blocks = np.zeros(
+            (system.n_channels, basis.size, basis.size), dtype=complex
+        )
+        for channel in range(system.n_channels):
+            amplitudes = np.zeros_like(system.amplitudes)
+            amplitudes[channel] = system.amplitudes[channel]
+            isolated = replace(system, amplitudes=amplitudes)
+            lead_blocks[channel] = first_order_kernel(
+                isolated,
+                basis,
+                retained,
+                placement=placement,
+                line_energy=line_energy,
+                lead_resolved=False,
+            ).total
+
     return Kernel(
         basis=basis,
         blocks=blocks,
         derivatives=derivatives,
         n_channels=system.n_channels,
+        lead_blocks=lead_blocks,
     )

@@ -259,7 +259,6 @@ class RTDLayout:
         ``basis`` is that slice, and :func:`_rtd_first_order` returns it rather
         than building it again.
     """
-
     basis: PairBasis
     keep: np.ndarray
     rates: np.ndarray
@@ -342,18 +341,29 @@ def _rtd_layout(system: System, method: RTD) -> RTDLayout:
 
 
 def _rtd_first_order(
-    system: System, layout: RTDLayout, placement: str = "cut"
+    system: System,
+    layout: RTDLayout,
+    placement: str = "cut",
+    lead_resolved: bool = False,
 ) -> Kernel:
     """The order-1 kernel on the layout's basis. Linear in the coupling scale."""
-    if layout.populations_only:
+    if layout.populations_only and not lead_resolved:
         return layout.population_kernel
     return first_order_kernel(
-        system, layout.basis, layout.retained_coherences, placement=placement
+        system,
+        layout.basis,
+        layout.retained_coherences,
+        placement=placement,
+        lead_resolved=lead_resolved,
     )
 
 
 def _rtd_second_order(
-    system: System, method: RTD, layout: RTDLayout, counting: bool
+    system: System,
+    method: RTD,
+    layout: RTDLayout,
+    counting: bool,
+    lead_resolved: bool = False,
 ) -> Kernel | None:
     """The order-2 kernel on the layout's basis, or ``None`` at order 1.
 
@@ -373,6 +383,7 @@ def _rtd_second_order(
     return second_order_kernel(
         system, layout.basis, counting=counting,
         retained=layout.retained_coherences,
+        lead_resolved=lead_resolved,
     )
 
 
@@ -394,6 +405,7 @@ def _rtd_generator(
         blocks=blocks,
         derivatives=kernel.derivatives,
         n_channels=system.n_channels,
+        lead_blocks=kernel.lead_blocks,
     )
 
 
@@ -442,14 +454,17 @@ def _solve_rtd(
     placement: str = "cut",
 ) -> Result:
     layout = _rtd_layout(system, method)
-    first = _rtd_first_order(system, layout, placement)
-    second = _rtd_second_order(system, method, layout, counting)
+    lead_resolved = energy and method.order >= 2
+    first = _rtd_first_order(
+        system, layout, placement, lead_resolved=lead_resolved
+    )
+    second = _rtd_second_order(
+        system, method, layout, counting, lead_resolved=lead_resolved
+    )
     return _rtd_result(
         system, method, counters, counting, energy, placement,
         layout, first, second,
     )
-
-
 def _rtd_result(
     system: System,
     method: RTD,
@@ -501,8 +516,14 @@ def _rtd_result(
         ])
         covariance = None
 
+    energy_kernel = reduced if method.order >= 2 else kernel
     energies, heats = observables.energy_and_heat(
-        kernel, state, weights, system, line_kernel=line_kernel
+        energy_kernel,
+        state,
+        weights,
+        system,
+        line_kernel=line_kernel,
+        second_order=method.order >= 2,
     ) if energy else (None, None)
 
     density = reduction_module.density_matrix(
@@ -553,12 +574,12 @@ def solve(
         Compute the second cumulant as well as the first. Skipping it avoids
         the counting integrals and the pseudo-inverse.
     energy
-        Also compute the energy and heat currents, as
-        ``result.energy_current`` and ``result.heat_current``. First order
-        only: at one line the line energy is fixed, and at second order it is
-        integrated instead, which needs moments this package does not have.
-        Asking for it at second order raises rather than returning a number
-        that is wrong by an unbounded amount.
+        Also compute the stationary energy and heat currents, as
+        ``result.energy_current`` and ``result.heat_current``. At RTD2 these
+        use the stationary energy-continuity identity: the dot-energy
+        contraction of the lead-resolved kernel plus its cutoff-free contact
+        term [explainer:eq:energyward, explainer:eq:contactcomplex]. This supplies the mean current,
+        not energy-current noise or a finite energy counting field.
 
         Each closure carries its own weight, because which energy the line is
         fixed at depends on where the kernel reads its Fermi factor. ``RTD1``,
@@ -579,20 +600,21 @@ def solve(
     Raises
     ------
     MethodError
-        If the method name is unknown, if ``energy`` is asked for at second
-        order, or if the stationary state is not unique.
+        If the method name is unknown or the stationary state is not unique.
     """
-    if energy:
-        order = getattr(resolve_method(method), "order", 1)
-        if order >= 2:
-            raise MethodError(
-                "energy and heat currents are first order only. At second "
-                "order the line energy is integrated rather than pinned, and "
-                "its moments (the reduced objects P\' and Q\' of the note\'s "
-                "Sec. 14) are open. Use RTD1, Redfield, Davies or ULE, or "
-                "drop energy=True."
-            )
     resolved = resolve_method(method)
+    if (
+        energy
+        and isinstance(resolved, RTD)
+        and resolved.order >= 2
+        and system.couplings is None
+    ):
+        raise MethodError(
+            "RTD2 energy and heat currents need the microscopic "
+            "single-particle channel couplings for the contact term. Build "
+            "the System with System.from_hamiltonian, or supply its couplings "
+            "array explicitly."
+        )
     counter_arrays = _counter_arrays(system, counters)
     if isinstance(resolved, RTD):
         return _solve_rtd(system, resolved, counter_arrays, counting, energy)

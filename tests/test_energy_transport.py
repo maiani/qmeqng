@@ -28,11 +28,12 @@ import qmeqng as ng
 from qmeqng import lindblad, observables
 from qmeqng.kernel import PairBasis
 from qmeqng.rtd.first_order import first_order_kernel
-from qmeqng.methods import MethodError
 from qmeqng.fockspace import FockSpace
 from qmeqng.system import Channel, System
 
-from systems import serial_double_dot, three_leads, time_reversed, two_levels
+from systems import (
+    degenerate_pair, serial_double_dot, three_leads, time_reversed, two_levels,
+)
 
 # Redfield is absent on purpose, and ``test_redfield_refuses_rather_than
 # _reusing_the_cut_weight`` says why: it is the vertex placement, and the
@@ -235,15 +236,132 @@ def test_the_lamb_shift_breaks_conservation_at_its_own_order():
     assert exponent(violations) == pytest.approx(2.0, abs=0.1)
 
 
-def test_second_order_refuses_rather_than_guessing():
-    """At second order the line energy is integrated, not pinned.
+# -- second order: continuity plus the contact term ---------------------------
 
-    The moments that would need is open work, so asking for it raises instead
-    of returning a first-order answer under a second-order name.
+SECOND_ORDER_SCALES = np.array([0.02, 0.01, 0.005, 0.0025])
+
+
+def _chain(phase_on_shared: bool, temperatures=(0.5, 0.5)):
+    """Three levels in a chain, lead L on levels 0 and 1, lead R on 1 and 2.
+
+    Level 1 is shared, so the two tunnelling Hamiltonians do not commute and
+    the contact term is non-zero; the hop phase and a coupling phase close a
+    loop, so its tunnel products are complex.
     """
-    system = two_levels().at(0.05)
-    with pytest.raises(MethodError, match="first order"):
-        ng.solve(system, "RTD2", counting=False, energy=True)
+    hop = 0.15 * np.exp(0.7j)
+    single_particle = np.array(
+        [[0.2, hop, 0.0], [np.conj(hop), -0.25, 0.12], [0.0, 0.12, 0.05]]
+    )
+    shared = 0.4 * np.exp(-0.6j) if phase_on_shared else 0.4
+    coupling = np.array([[0.7, 0.5 * np.exp(1.1j), 0.0], [0.0, shared, 0.6]])
+    return single_particle, coupling, np.array([0.6, -0.6]), np.array(temperatures)
+
+
+def _chain_system(single_particle, coupling, mu, temperature, scale):
+    space = FockSpace([f"m{j}" for j in range(3)])
+    hamiltonian = space.zero
+    for j in range(3):
+        for k in range(3):
+            if single_particle[j, k] == 0:
+                continue
+            term = (space.n(f"m{j}") if j == k
+                    else space.transfer(f"m{j}", f"m{k}"))
+            hamiltonian = hamiltonian + single_particle[j, k] * term
+    channels = [
+        Channel(
+            f"c{c}", mu=float(mu[c]), temperature=float(temperature[c]),
+            coupling={f"m{j}": np.sqrt(scale) * coupling[c, j]
+                      for j in range(3) if coupling[c, j] != 0},
+        )
+        for c in range(2)
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+def _landauer_energy(single_particle, coupling, mu, temperature, scale):
+    from validation.negf.negf_solver import NoninteractingModel, current_analytic
+
+    model = NoninteractingModel(
+        hamiltonian=single_particle, couplings=np.sqrt(scale) * coupling.T,
+        mu=mu, temperature=temperature, lead_of_channel=np.arange(mu.size),
+    )
+    return current_analytic(model, np.array([1.0, 0.0]), energy_power=1)
+
+
+def _fixture_case(model):
+    """A ``tests/systems`` fixture as ``(system at scale, exact at scale)``."""
+    return (
+        model.at,
+        lambda scale: _landauer_energy(
+            model.single_particle, model.couplings_at(1.0), model.mu,
+            np.asarray(model.temperature), scale,
+        ),
+    )
+
+
+def _chain_case(*arguments):
+    parameters = _chain(*arguments)
+    return (
+        lambda scale: _chain_system(*parameters, scale),
+        lambda scale: _landauer_energy(*parameters, scale),
+    )
+
+
+SECOND_ORDER_CASES = {
+    "two levels, real": lambda: _fixture_case(two_levels(phases=False)),
+    "two levels, flux": lambda: _fixture_case(two_levels(phases=True)),
+    "shared level, flux": lambda: _chain_case(True),
+    "shared level, flux, thermal bias": lambda: _chain_case(True, (0.4, 0.8)),
+    "degenerate, flux": lambda: _fixture_case(degenerate_pair(0.0, phases=True)),
+}
+
+
+@pytest.mark.parametrize("label", list(SECOND_ORDER_CASES))
+def test_the_second_order_energy_current_converges_at_third_order(label):
+    """``Gamma^3`` against the exact Landauer energy current, flux included.
+
+    The error of an ``O(Gamma^2)`` current is ``O(Gamma^3)``. What each case
+    adds: a flux makes the contact term's tunnel products complex, a shared
+    level makes the contact term non-zero, a thermal bias gives the two
+    ``Phi`` in [explainer:eq:contactphidifference] different temperatures, and
+    exact degeneracy puts ``O(1)`` coherences of the stationary state into the
+    contact term. The flux case with a shared level is the one the complex
+    contraction [explainer:eq:contactcomplex] decides: a boundary-value term
+    that drops the occupation ratio converges only as ``Gamma^1.8`` there.
+    """
+    system_at, exact_at = SECOND_ORDER_CASES[label]()
+    errors = []
+    for scale in SECOND_ORDER_SCALES:
+        system = system_at(scale)
+        result = ng.solve(system, "RTD2", counting=False, energy=True)
+        errors.append(
+            abs(result.energy_current[system.channel_names[0]] - exact_at(scale))
+        )
+    order = np.polyfit(np.log(SECOND_ORDER_SCALES), np.log(errors), 1)[0]
+    assert order == pytest.approx(3.0, abs=0.1), f"{label}: order {order:.2f}"
+
+
+def test_the_second_order_energy_current_is_conserved_with_a_flux_and_a_bias():
+    """``sum_alpha J_alpha = 0``: the contact term is antisymmetric pair by pair."""
+    system = _chain_system(*_chain(True, (0.4, 0.8)), 0.02)
+    result = ng.solve(system, "RTD2", counting=False, energy=True)
+    energies = np.array(list(result.energy_current.values()))
+    assert abs(energies.sum()) < 1e-11 * np.abs(energies).max()
+
+
+def test_the_contact_term_vanishes_without_a_shared_level():
+    """``[H_T,alpha, H_T,beta]`` is proportional to ``sum_m conj(g_bm) g_am``.
+
+    With no level coupled to two leads it is zero, so the whole second-order
+    energy current is the dot-energy contraction of the lead-resolved kernel.
+    """
+    single_particle, coupling, mu, temperature = _chain(True)
+    coupling = coupling.copy()
+    coupling[1, 1] = 0.0
+    system = _chain_system(single_particle, coupling, mu, temperature, 0.02)
+    density = np.diag(np.full(system.n_states, 1.0 / system.n_states))
+    contact = observables._contact_energy_currents(density.astype(complex), system)
+    assert np.all(contact == 0.0)
 
 
 def test_the_two_placements_agree_only_where_the_cut_has_nothing_to_choose():

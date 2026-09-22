@@ -23,15 +23,15 @@ in the same order, and 08-09 are models QmeQ has no tutorial for.
 | `08_spinless_double_dot.py` | `spins=None`, and a sweep of interdot hopping against gate |
 | `09_chains_and_rings.py` | chains and rings, the exponential wall, and what the degeneracy warning is for |
 
-## `05` is first order only
+## `05` stays at first order
 
 `solve(..., energy=True)` gives `result.energy_current` and
-`result.heat_current`. Both are first order only, and asking for them at second
-order raises rather than returning a first-order answer under a second-order
-name. The reason is in the note: the counting weight is the energy of the
-tunnelling line, and at one line the flanking resolvents pin it, so no moment
-of it is needed and no cutoff enters. At second order it is integrated instead,
-and those moments are open work.
+`result.heat_current`. At first order the counting weight is the energy of the
+tunnelling line, which the flanking resolvents pin, so no moment of it is
+needed and no cutoff enters. `RTD2` gives the same two currents through
+`Gamma^2` from the stationary conservation identity; what is still open there
+is the energy *counting statistics*, the noise and the joint charge--energy
+cumulants.
 
 One consequence is worth knowing, because it is where this package goes past
 QmeQ rather than matching it: nothing in the first-order derivation asks the
