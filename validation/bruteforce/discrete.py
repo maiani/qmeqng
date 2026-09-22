@@ -172,7 +172,7 @@ def lead_modes(
     lead: DiscreteLead,
     chemical_potentials: Sequence[float],
     couplings: Sequence[np.ndarray],
-    temperature: float,
+    temperature: float | Sequence[float],
 ) -> list[LeadMode]:
     """The same lead, as the microscopic modes :mod:`.nz` takes.
 
@@ -185,7 +185,8 @@ def lead_modes(
     couplings
         One ``(n_dot_modes,)`` vector of single-particle amplitudes per channel.
     temperature
-        The shared temperature.
+        The shared temperature, or one per channel. Each channel's modes sit at
+        ``mu_c + T_c u_k``, so a thermal bias stretches the grid per channel.
 
     Returns
     -------
@@ -193,19 +194,22 @@ def lead_modes(
         ``n_channels * n_modes`` levels.
     """
     filled = lead.filled()
+    temperatures = np.broadcast_to(
+        np.asarray(temperature, dtype=float), (len(chemical_potentials),)
+    )
     modes: list[LeadMode] = []
-    for channel, (mu, coupling) in enumerate(
-        zip(chemical_potentials, couplings, strict=True)
+    for channel, (mu, coupling, channel_temperature) in enumerate(
+        zip(chemical_potentials, couplings, temperatures, strict=True)
     ):
         for position, share, value in zip(
             lead.positions, lead.weights, filled, strict=True
         ):
             modes.append(LeadMode(
                 channel=channel,
-                energy=float(mu) + temperature * float(position),
+                energy=float(mu) + channel_temperature * float(position),
                 occupation=float(value),
                 # The one place the change of units appears.
-                coupling=np.sqrt(share * temperature / TWO_PI)
+                coupling=np.sqrt(share * channel_temperature / TWO_PI)
                 * np.asarray(coupling, dtype=complex),
             ))
     return modes
@@ -264,7 +268,7 @@ def brute_force_model(
     lead: DiscreteLead,
     chemical_potentials: Sequence[float],
     couplings: Sequence[np.ndarray],
-    temperature: float,
+    temperature: float | Sequence[float],
 ) -> FiniteLeadModel:
     """The finite-mode model matching a system, ready for :meth:`.nz.FiniteLeadModel.self_energy`."""
     return FiniteLeadModel(

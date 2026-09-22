@@ -135,8 +135,10 @@ class DiagramRows:
     g: np.ndarray
     y: np.ndarray
     cut_energies: np.ndarray    # (3, n_rows) raw cut energies
-    signed_mu: np.ndarray       # (2, n_rows) each line's mu times its eta
+    line_mu: np.ndarray         # (2, n_rows) each line's lead chemical potential
     line_temperature: np.ndarray  # (2, n_rows) each line's lead temperature
+    line_electron_hole: np.ndarray  # (2, n_rows) eta of each line's opening vertex
+    line_opening_branch: np.ndarray  # (2, n_rows) p of each line's opening vertex
 
     @property
     def size(self) -> int:
@@ -148,6 +150,20 @@ class DiagramRows:
             One row per diagram instance, not per family.
         """
         return int(self.amplitude_real.size)
+
+    @property
+    def signed_mu(self) -> np.ndarray:
+        """``eta_l mu_l``, each line's chemical potential with its own sign.
+
+        The combination the closed forms take. It is derived rather than
+        stored because it is lossy: at ``mu = 0`` it forgets ``eta``.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(2, n_rows)``.
+        """
+        return self.line_electron_hole * self.line_mu
 
 
 def _label_states(
@@ -244,19 +260,26 @@ def _rows_for(
     potentials = np.array([system.mu[channel] for channel in channels])
     offsets = signs @ potentials
     arguments = (cut_energies - offsets[:, None]) / temperature
-    # Each line's chemical potential carrying its own electron-hole sign, which
-    # is what the pole expansion takes. The sign is the eta of the line's
-    # earlier vertex, the same one the cut offsets use.
-    line_mu = np.array([
-        family.electron_hole[family.matching[line][0]] * potentials[line]
-        for line in range(len(family.matching))
-    ])
     # Each line's own lead temperature. Equal to `temperature` for every line
     # unless the leads are thermally biased, which is the whole difference
     # between the two integral paths in `_evaluate`.
     line_temperature = np.array([
         system.temperature[channel] for channel in channels
     ])
+    # The line's opening vertex -- its earlier one -- fixes both its eta, the
+    # sign the cut offsets use, and its occupation; see `line_integrals`.
+    opening = [first for first, _ in family.matching]
+    line_electron_hole = np.array(
+        [family.electron_hole[vertex] for vertex in opening], dtype=float
+    )
+    line_opening_branch = np.array(
+        [family.branch[vertex] for vertex in opening], dtype=float
+    )
+
+    def per_row(values: np.ndarray) -> np.ndarray:
+        return np.broadcast_to(
+            values[:, None], (len(values), states.shape[1])
+        ).copy()
 
     return DiagramRows(
         family=family,
@@ -269,13 +292,83 @@ def _rows_for(
         g=arguments[1],
         x=arguments[2],
         cut_energies=cut_energies,
-        signed_mu=np.broadcast_to(
-            line_mu[:, None], (len(line_mu), states.shape[1])
-        ).copy(),
-        line_temperature=np.broadcast_to(
-            line_temperature[:, None], (len(line_temperature), states.shape[1])
-        ).copy(),
+        line_mu=per_row(potentials.astype(float)),
+        line_temperature=per_row(line_temperature),
+        line_electron_hole=per_row(line_electron_hole),
+        line_opening_branch=per_row(line_opening_branch),
     )
+
+
+def line_integrals(
+    exchange: bool,
+    energies: np.ndarray,
+    electron_hole: np.ndarray,
+    opening_branch: np.ndarray,
+    mu: np.ndarray,
+    temperature: np.ndarray,
+    shift: bool,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """``J`` of a column of diagrams, from what their lines are.
+
+    The one place the lines of a diagram are turned into the arguments of
+    :mod:`qmeqng.rtd.unequal_integrals`: the middle branch index is the branch
+    of line 1's opening vertex, which at order 2 is vertex 1 in both
+    topologies, and each chemical potential is signed by its line's ``eta``
+    [explainer:eq:specialisation].
+
+    ## Why the opening branch of line 0 is taken and not read
+
+    A line's occupation is set by its opening vertex: ``f`` where
+    ``p eta = +1`` there and ``1 - f`` where ``p eta = -1``, from the order in
+    which its two lead operators meet the reservoir state. Tracing the vertex
+    factors, the Jordan--Wigner parities and the Wick ordering through every
+    order-2 family, the diagram's sign is ``(-1)^crossings p_last p_0``;
+    ``(-1)^crossings`` is the family's :attr:`~diagrams.DiagramFamily.sign`,
+    ``p_last`` is applied at insertion, and ``p_0`` is left here. Line 0 opens
+    with ``eta = +1``, so ``p_0 F_0`` is ``f`` for ``p_0 = +1`` and ``-(1 - f)``
+    for ``p_0 = -1``.
+
+    Those differ by the line's bare ``1``, whose frequency integral vanishes on
+    a wide band: the line enters every cut it crosses with the same sign, so
+    all its poles lie in one half-plane. The continuum ``J`` is therefore
+    independent of ``p_0``, which is what lets :func:`population_block` fill
+    its ``p_0 = -1`` partners from the ``p_0 = +1`` value
+    [explainer:eq:fourpartners]. On a lead with finitely many levels the sum
+    replacing that integral does not vanish, and an evaluation there has to
+    read ``opening_branch[0]``; it is passed for that reason.
+
+    Parameters
+    ----------
+    exchange
+        ``True`` for the crossed topology, ``False`` for the nested one.
+    energies
+        ``(3, n_rows)`` raw cut energies, ``E_ket - E_bra`` at each cut.
+    electron_hole, opening_branch
+        ``(2, n_rows)`` each: ``eta`` and ``p`` of each line's opening vertex.
+    mu, temperature
+        ``(2, n_rows)`` each: each line's lead chemical potential and
+        temperature.
+    shift
+        Also return the derivative under a uniform shift of the cut energies.
+
+    Returns
+    -------
+    tuple
+        ``(J, dJ/dE)``, complex and ``(n_rows,)``, with ``J = J' + i J''``.
+        The second is ``None`` unless ``shift``.
+    """
+    arguments = (
+        exchange, opening_branch[1], energies[0], energies[1], energies[2],
+        electron_hole[0] * mu[0], temperature[0],
+        electron_hole[1] * mu[1], temperature[1],
+    )
+    if not shift:
+        first, second = unequal_integrals.diagram_integrals(*arguments)
+        return first + 1.0j * second, None
+    first, first_shift, second, second_shift = (
+        unequal_integrals.diagram_integrals_with_shift(*arguments)
+    )
+    return first + 1.0j * second, first_shift + 1.0j * second_shift
 
 
 def _evaluate(
@@ -354,12 +447,11 @@ def _evaluate(
         signs = np.concatenate([
             np.full(row.size, float(row.family.sign)) for row in selected
         ])
+        def stack_lines(name):
+            return np.concatenate([getattr(row, name) for row in selected], axis=1)
+
         real = stack("amplitude_real")
         imaginary = stack("amplitude_imag")
-        energies = np.concatenate(
-            [row.cut_energies for row in selected], axis=1
-        )
-        line_mu = np.concatenate([row.signed_mu for row in selected], axis=1)
 
         magnitude = np.abs(real).max(initial=0.0)
         phased = np.abs(imaginary).max(initial=0.0) > (
@@ -380,33 +472,25 @@ def _evaluate(
         # identity the closed forms rest on needs one exponential scale
         # [explainer:sec:dTbreaks].
         if unequal or counting or phased:
-            line_t = np.concatenate(
-                [row.line_temperature for row in selected], axis=1
+            integral, integral_shift = line_integrals(
+                exchange,
+                stack_lines("cut_energies"),
+                stack_lines("line_electron_hole"),
+                stack_lines("line_opening_branch"),
+                stack_lines("line_mu"),
+                stack_lines("line_temperature"),
+                shift=counting,
             )
-            arguments = (
-                exchange, branch, energies[0], energies[1], energies[2],
-                line_mu[0], line_t[0], line_mu[1], line_t[1],
-            )
-            if counting:
-                first, first_shift, second, second_shift = (
-                    unequal_integrals.diagram_integrals_with_shift(*arguments)
-                )
-            else:
-                first, second = unequal_integrals.diagram_integrals(*arguments)
-                first_shift = second_shift = None
         else:
-            first = (math.pi / temperature) * closed_form(
+            integral = (math.pi / temperature) * closed_form(
                 branch, stack("x"), stack("g"), stack("y")
-            )
-            second = np.zeros_like(first)
-            first_shift = second_shift = None
+            ) + 0.0j
+            integral_shift = None
 
         amplitude = signs * (real + 1.0j * imaginary)
-        values.append(amplitude * (first + 1.0j * second))
+        values.append(amplitude * integral)
         if counting:
-            derivatives.append(
-                -amplitude * (first_shift + 1.0j * second_shift)
-            )
+            derivatives.append(-amplitude * integral_shift)
         else:
             derivatives.append(np.zeros_like(values[-1]))
     return values, derivatives

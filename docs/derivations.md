@@ -502,6 +502,39 @@ as without, which QmeQ's own second order cannot do. That is the only external
 check available on this weight, because the cut's oracles agree with it exactly
 wherever no same-charge pair is split and so cannot see it at all.
 
+### 4.6 The second-order kernel on a finite lead
+
+`validation/bruteforce/test_discrete_second_order.py` compares the whole
+order-4 kernel against `nz.py`'s `Sigma^(4)` on three modes per channel, block
+by block, to roundoff (`1e-14` measured, `1e-12` asserted): with `U`, a flux, a thermal bias, a counting field and
+the Laplace derivative. Only `second_order.line_integrals` is replaced, by
+
+    J = p_0 sum_{k_0,k_1} (T_0 w_k0)(T_1 w_k1) F_0 F_1
+        prod_c [ z + i (E_c - sum_l S[c,l] omega_l) ]^-1,
+    F_l = f   if p eta = +1 at line l's opening vertex,   1 - f   otherwise.
+
+Tracing the vertex factors `-i p`, the Jordan--Wigner parities and the Wick
+ordering of the lead operators through every order-2 family, the 16
+population families and the 192 coherence ones, gives the
+diagram's sign as `(-1)^crossings p_last p_0`. The package applies the first
+two. In the continuum `p_0` drops out, because `p_0 F_0` is `f` or `-(1 - f)`
+and the bare `1` integrates to zero: line 0 enters every cut it crosses with
+the same sign, so all its poles lie in one half-plane. Two consequences follow:
+
+* **`signed_mu` is not enough to evaluate a diagram off the continuum.** The
+  integral also needs each line's `eta` and the branch of its opening vertex,
+  so `line_integrals` takes them. Choosing `F` by `eta` alone and dropping
+  `p_0`, which is what the continuum's reflection of `omega` does, moves the
+  finite-mode kernel by tens of per cent while every structural invariant
+  still holds.
+* **The four-partner insertion is a continuum identity.** `population_block`
+  fills its `p_0 = -1` entries from the `p_0 = +1` value. On a finite lead that
+  is off by `O(1)`, so the validation enumerates the `dd` block explicitly, as
+  the coherence blocks already do. `test_the_four_partner_insertion_is_a_continuum_identity`
+  asserts the disagreement, so the enumerated block keeps testing something
+  the shipped one does not. The continuum agreement of the two stays graded in
+  `tests/test_rtd_second_order.py`.
+
 ---
 
 ## 5. What published closed forms settled that nothing here could

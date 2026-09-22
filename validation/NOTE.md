@@ -50,8 +50,20 @@ structure -- the wide-band line integral -- with the same finite sum. The
 comparison in `test_discrete.py` is then *exact*: same modes, same `z`, no
 continuum limit and no convergence study, with the state labelling, the
 amplitudes, the branch signs, the transfer vectors and the placement of the
-weight at the cut left exactly as `src/` wrote them. It is the only check here
-that compares a kernel *block by block* at finite `U`, with a flux.
+weight at the cut left exactly as `src/` wrote them.
+
+`discrete_second_order.py` does the same at order 4, replacing only
+`second_order.line_integrals` by a double sum over the modes.
+`test_discrete_second_order.py` compares the whole second-order kernel, every
+block and both topologies, to roundoff, with `U`, a flux, a thermal bias, a
+counting field and the Laplace derivative. Two continuum identities do not
+survive a finite lead, and the module says so where it works around them: a
+line's occupation follows the branch of its opening vertex, not its `eta`
+alone; and the population block's four-partner insertion is replaced by
+explicit enumeration (`docs/derivations.md` §4.6).
+
+These two are the only checks here that compare a kernel *block by block* at
+finite `U`, with a flux.
 
 The first thing it caught was in the reference rather than in the package: `nz.py`
 had the electron-entering amplitude as `conj(g)` where its own documented
