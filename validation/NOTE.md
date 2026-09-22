@@ -44,6 +44,23 @@ code with them; it checks both that the residual falls as `lambda^2`, so
 nothing of the wrong order is present, and that Richardson extrapolation lands
 on the directly constructed self-energy, so the coefficient is right too.
 
+`discrete.py` makes this package's own diagrams answer the same question, by
+replacing the one scalar that carries a first-order diagram's whole lead
+structure -- the wide-band line integral -- with the same finite sum. The
+comparison in `test_discrete.py` is then *exact*: same modes, same `z`, no
+continuum limit and no convergence study, with the state labelling, the
+amplitudes, the branch signs, the transfer vectors and the placement of the
+weight at the cut left exactly as `src/` wrote them. It is the only check here
+that compares a kernel *block by block* at finite `U`, with a flux.
+
+The first thing it caught was in the reference rather than in the package: `nz.py`
+had the electron-entering amplitude as `conj(g)` where its own documented
+convention calls for `g` -- the time reverse of the intended model. Neither
+`test_nz.py` nor any real-amplitude check could see it, because both of the
+former's constructions call the same `tunnelling()` and the two models differ
+only by a phase. That is the argument for two implementations rather than one,
+made against this directory's own code.
+
 ## `qmeq_crosscheck/` -- comparison against QmeQ
 
 Maps an operating point onto QmeQ's builder and compares assembled observables.

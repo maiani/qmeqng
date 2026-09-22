@@ -208,8 +208,12 @@ class FiniteLeadModel:
         total = np.zeros((self.dimension, self.dimension), dtype=complex)
         for index, mode in enumerate(self.modes):
             phase = np.exp(1j * tilt * float(self.weights[mode.channel]))
+            # `g` is the coefficient of `d^dag`, so the electron-entering
+            # term carries it unconjugated. Writing conj(g) here instead maps
+            # the model to its time reverse: same spectrum, same |g|^2, same
+            # rates, opposite flux, and no real-amplitude test can see it.
             entering = sum(
-                np.conj(mode.coupling[p]) * self._dot[p].T
+                mode.coupling[p] * self._dot[p].T
                 for p in range(self.n_dot_modes)
             ) @ self._lead[index]
             total += phase * entering + np.conj(phase) * entering.conj().T
