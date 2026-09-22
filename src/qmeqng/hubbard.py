@@ -41,7 +41,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Union
 
 import numpy as np
 
@@ -49,10 +48,10 @@ from .fockspace import FockSpace, Operator
 from .leads import Lead, channels_of
 from .system import System
 
-Scalar = Union[float, complex]
-PerSite = Union[Scalar, Mapping[str, Scalar]]
-FieldValue = Union[float, Sequence[float]]
-PerSiteField = Union[FieldValue, Mapping[str, FieldValue]]
+Scalar = float | complex
+PerSite = Scalar | Mapping[str, Scalar]
+FieldValue = float | Sequence[float]
+PerSiteField = FieldValue | Mapping[str, FieldValue]
 Pair = tuple[str, str]
 
 SPINFUL: tuple[str, str] = ("up", "dn")
@@ -129,7 +128,7 @@ class Hubbard:
     hopping: Mapping[Pair, Scalar] = field(default_factory=dict)
     zeeman: PerSiteField = 0.0
     charging: PerSite = 0.0
-    interaction: Union[Scalar, Mapping[Pair, Scalar]] = 0.0
+    interaction: Scalar | Mapping[Pair, Scalar] = 0.0
     spins: Sequence[str] | None = SPINFUL
 
     def __post_init__(self) -> None:
@@ -155,11 +154,24 @@ class Hubbard:
     # -- shape -------------------------------------------------------------
     @property
     def spinful(self) -> bool:
+        """Whether the model carries a spin label.
+
+        Returns
+        -------
+        bool
+            ``True`` when a Zeeman field or a spinful interaction was given.
+        """
         return bool(self.spins) and len(self.spins) == 2
 
     @property
     def modes(self) -> tuple[str, ...]:
-        """Mode names: ``"site.spin"`` when spinful, bare site names otherwise."""
+        """Mode names: ``"site.spin"`` when spinful, bare site names otherwise.
+
+        Returns
+        -------
+        tuple of str
+            In the order :meth:`space` lays them out.
+        """
         if not self.spins:
             return tuple(self.sites)
         return tuple(
@@ -167,7 +179,13 @@ class Hubbard:
         )
 
     def space(self) -> FockSpace:
-        """The Fock space this model lives on."""
+        """The Fock space this model lives on.
+
+        Returns
+        -------
+        FockSpace
+            Built from :meth:`modes`.
+        """
         return FockSpace(self.modes)
 
     def _modes_of(self, site: str) -> tuple[str, ...]:
@@ -193,6 +211,22 @@ class Hubbard:
         ``interaction`` here is *nearest neighbour*, unlike the scalar accepted
         by the constructor, because on a chain that is what a single number
         almost always means.
+
+        Parameters
+        ----------
+        n_sites
+            How many sites, at least one.
+        hopping
+            The uniform nearest-neighbour amplitude.
+        interaction
+            The uniform nearest-neighbour density-density term.
+        prefix
+            Site names are ``f"{prefix}{index}"``, indexed from one.
+
+        Returns
+        -------
+        Hubbard
+            With the chain's sites and bonds filled in.
         """
         sites = tuple(f"{prefix}{index}" for index in range(1, n_sites + 1))
         bonds = tuple(zip(sites, sites[1:]))
@@ -217,6 +251,28 @@ class Hubbard:
 
         Needs at least three sites -- on two, the closing bond would be the
         same bond as the opening one and would double the hopping silently.
+
+        Parameters
+        ----------
+        n_sites
+            How many sites, at least three.
+        hopping
+            The uniform amplitude on every bond, including the closing one.
+        interaction
+            The uniform density-density term on every bond.
+        prefix
+            Site names are ``f"{prefix}{index}"``, indexed from one.
+
+        Returns
+        -------
+        Hubbard
+            With the ring's sites and bonds filled in.
+
+        Raises
+        ------
+        ValueError
+            On fewer than three sites, where the closing bond would double the
+            opening one.
         """
         if n_sites < 3:
             raise ValueError(
@@ -237,7 +293,18 @@ class Hubbard:
 
     # -- the Hamiltonian ---------------------------------------------------
     def hamiltonian(self, space: FockSpace | None = None) -> Operator:
-        """``H`` as an operator on :meth:`space`."""
+        """``H`` as an operator on :meth:`space`.
+
+        Parameters
+        ----------
+        space
+            The space to build on; ``None`` uses :meth:`space`.
+
+        Returns
+        -------
+        Operator
+            ``H`` on that space.
+        """
         space = space or self.space()
         sites = tuple(self.sites)
         energies = _per_site(self.energy, sites)
@@ -315,6 +382,16 @@ class Hubbard:
         A plunger gate shifts all levels together, which is why this is a
         method. For anything less uniform, use
         ``dataclasses.replace(model, energy=...)``.
+
+        Parameters
+        ----------
+        gate
+            How far to lower every on-site energy.
+
+        Returns
+        -------
+        Hubbard
+            A copy; the original is unchanged.
         """
         energies = _per_site(self.energy, tuple(self.sites))
         return replace(
@@ -328,6 +405,16 @@ class Hubbard:
 
         The leads decide the geometry: coupling them to the two ends of a chain
         makes a two-terminal wire, coupling both to one site makes a dot.
+
+        Parameters
+        ----------
+        leads
+            The leads to attach. Their couplings decide the geometry.
+
+        Returns
+        -------
+        System
+            Diagonalised, with one channel per lead and spin label.
         """
         space = self.space()
         return System.from_hamiltonian(
@@ -349,6 +436,20 @@ def biased(
     A convenience for the two-terminal sweep that every transport calculation
     runs, and no more: the first lead takes the plus sign. For three or more
     reservoirs set each ``mu`` explicitly -- there is no convention to guess.
+
+    Parameters
+    ----------
+    leads
+        Exactly two leads, the first taken as the source.
+    bias
+        The source sits at ``+bias/2`` and the drain at ``-bias/2``.
+    thermal_bias
+        Added to the source's temperature and subtracted from the drain's.
+
+    Returns
+    -------
+    list of Lead
+        Copies; the originals are unchanged.
     """
     if len(leads) != 2:
         raise ValueError(

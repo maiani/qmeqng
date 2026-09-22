@@ -47,11 +47,24 @@ class Result:
 
     @property
     def populations(self) -> np.ndarray:
-        """The real diagonal of the density matrix."""
+        """The real diagonal of the density matrix.
+
+        Returns
+        -------
+        numpy.ndarray
+            Real, ``(n_states,)``, summing to one.
+        """
         return np.real(np.diag(self.density))
 
     @property
     def current(self) -> dict[str, float]:
+        """Particle current into the dot through each counter.
+
+        Returns
+        -------
+        dict
+            Counter name to its current, positive into the dot.
+        """
         return dict(zip(self.counters, self.current_array.tolist()))
 
     @property
@@ -61,6 +74,11 @@ class Result:
         ``None`` unless ``solve(..., energy=True)`` asked for it, because it is
         a first-order-only observable [explainer:eq:heatfirstcurrent] and a
         silent zero would be worse than its absence.
+
+        Returns
+        -------
+        dict or None
+            Counter name to the energy current into the dot, or ``None``.
         """
         if self.energy_array is None:
             return None
@@ -68,13 +86,27 @@ class Result:
 
     @property
     def heat_current(self) -> dict[str, float] | None:
-        """``Q = E - mu I`` through each counter, or ``None``."""
+        """``Q = E - mu I`` through each counter, or ``None``.
+
+        Returns
+        -------
+        dict or None
+            Counter name to the heat current into the dot, or ``None``.
+        """
         if self.heat_array is None:
             return None
         return dict(zip(self.counters, self.heat_array.tolist()))
 
     @property
     def noise(self) -> dict[tuple[str, str], float] | None:
+        """Zero-frequency current cross-correlators, or ``None``.
+
+        Returns
+        -------
+        dict or None
+            ``(name_a, name_b)`` to ``S_AB``, or ``None`` when the solve was
+            asked for the first cumulant only.
+        """
         if self.noise_array is None:
             return None
         return {
@@ -89,6 +121,11 @@ class Result:
 
         See :mod:`qmeqng.diagnostics`. ``result.diagnostics.check()`` raises on
         anything that failed; ``print(result.diagnostics)`` lists it.
+
+        Returns
+        -------
+        Diagnostics
+            The measured screens; nothing is raised until ``check()`` is called.
         """
         return diagnostics_module.diagnose(self)
 
@@ -99,6 +136,17 @@ class Result:
         not diagonal in the energy eigenbasis reads them, and those are exactly
         the observables that discriminate between methods
         [explainer:eq:obs_rtd].
+
+        Parameters
+        ----------
+        operator
+            An :class:`~qmeqng.fockspace.Operator` or a dense matrix on the Fock
+            basis the system was built from.
+
+        Returns
+        -------
+        float
+            ``Re tr(operator rho)``.
         """
         matrix = self.system.in_eigenbasis(operator)
         return float(np.real(np.trace(matrix @ self.density)))

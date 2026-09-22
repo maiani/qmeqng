@@ -92,7 +92,23 @@ class PairBasis:
 
     @classmethod
     def from_charges(cls, charges: np.ndarray) -> PairBasis:
-        """Build the layout for states with the given charges."""
+        """Build the layout for states with the given charges.
+
+        Parameters
+        ----------
+        charges
+            ``(n_states,)``; the particle number of each eigenstate.
+
+        Returns
+        -------
+        PairBasis
+            Populations first, then the same-charge coherences.
+
+        Raises
+        ------
+        BasisTooLargeError
+            If the pair basis would exceed the size this package will build.
+        """
         charges = np.asarray(charges, dtype=int)
         n_states = charges.size
         diagonal = [(state, state) for state in range(n_states)]
@@ -119,25 +135,57 @@ class PairBasis:
 
     @property
     def size(self) -> int:
+        """Number of entries in the layout.
+
+        Returns
+        -------
+        int
+            Populations plus retained coherences.
+        """
         return int(self.pairs.shape[0])
 
     @property
     def n_coherences(self) -> int:
+        """Number of coherence entries.
+
+        Returns
+        -------
+        int
+            ``size - n_populations``.
+        """
         return self.size - self.n_populations
 
     @property
     def populations(self) -> slice:
-        """The ``d`` block: a slice, because populations come first."""
+        """The ``d`` block: a slice, because populations come first.
+
+        Returns
+        -------
+        slice
+            The leading block of the layout.
+        """
         return slice(0, self.n_populations)
 
     @property
     def coherences(self) -> slice:
-        """The ``n`` block."""
+        """The ``n`` block.
+
+        Returns
+        -------
+        slice
+            The trailing block of the layout.
+        """
         return slice(self.n_populations, self.size)
 
     @cached_property
     def index(self) -> dict[tuple[int, int], int]:
-        """``(a, b) -> position``."""
+        """``(a, b) -> position``.
+
+        Returns
+        -------
+        dict
+            ``(ket, bra)`` state-index pair to its position in the layout.
+        """
         return {
             (int(first), int(second)): position
             for position, (first, second) in enumerate(self.pairs)
@@ -149,6 +197,11 @@ class PairBasis:
 
         ``rho[perm] == conj(rho)`` for any Hermitian density matrix in this
         layout, which is how Hermiticity is asserted without unpacking.
+
+        Returns
+        -------
+        numpy.ndarray
+            Integer, ``(size,)``.
         """
         lookup = self.index
         return np.array(
@@ -173,6 +226,17 @@ class PairBasis:
         Its inverse on the coherence block is the bare resolvent that the exact
         elimination uses, ``[z - L_0]^-1 -> -i / (E_a - E_b)`` as ``z -> 0``
         [explainer:eq:bareres].
+
+        Parameters
+        ----------
+        energies
+            ``(n_states,)``; the eigenenergies.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size,)`` -- the diagonal only, since ``L_0`` is diagonal
+            on this basis.
         """
         energies = np.asarray(energies, dtype=float)
         gaps = energies[self.pairs[:, 0]] - energies[self.pairs[:, 1]]
@@ -193,6 +257,19 @@ class PairBasis:
         ``(size, len(columns))`` slice of the same matrix. A caller that is
         going to overwrite the other columns should not pay for them: the
         basis grows as ``binom(2n, n)`` and this product is its square.
+
+        Parameters
+        ----------
+        left, right
+            ``(n_states, n_states)``; the two multiplying matrices.
+        columns
+            Which columns to build, as a slice or an index array. ``None`` builds
+            all of them.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, n_columns)``.
         """
         source = self.pairs if columns is None else self.pairs[columns]
         rows_left = self.pairs[:, 0][:, None]
@@ -204,7 +281,20 @@ class PairBasis:
     def left_multiply(
         self, matrix: np.ndarray, columns: np.ndarray | slice | None = None
     ) -> np.ndarray:
-        """Matrix of ``rho -> matrix @ rho``."""
+        """Matrix of ``rho -> matrix @ rho``.
+
+        Parameters
+        ----------
+        matrix
+            ``(n_states, n_states)``.
+        columns
+            Which columns to build; ``None`` builds all of them.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, n_columns)``.
+        """
         return self.superoperator(
             matrix, np.eye(matrix.shape[0], dtype=complex), columns
         )
@@ -212,17 +302,55 @@ class PairBasis:
     def right_multiply(
         self, matrix: np.ndarray, columns: np.ndarray | slice | None = None
     ) -> np.ndarray:
-        """Matrix of ``rho -> rho @ matrix``."""
+        """Matrix of ``rho -> rho @ matrix``.
+
+        Parameters
+        ----------
+        matrix
+            ``(n_states, n_states)``.
+        columns
+            Which columns to build; ``None`` builds all of them.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, n_columns)``.
+        """
         return self.superoperator(
             np.eye(matrix.shape[0], dtype=complex), matrix, columns
         )
 
     def pack(self, density: np.ndarray) -> np.ndarray:
-        """Read a density matrix into this layout."""
+        """Read a density matrix into this layout.
+
+        Parameters
+        ----------
+        density
+            ``(n_states, n_states)``.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size,)``. Entries this layout does not carry are dropped.
+        """
         return density[self.pairs[:, 0], self.pairs[:, 1]]
 
     def unpack(self, vector: np.ndarray, n_states: int) -> np.ndarray:
-        """Write a vector in this layout back into a density matrix."""
+        """Write a vector in this layout back into a density matrix.
+
+        Parameters
+        ----------
+        vector
+            ``(size,)``.
+        n_states
+            The dimension to write back into.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(n_states, n_states)``; positions absent from the layout are
+            left at zero.
+        """
         density = np.zeros((n_states, n_states), dtype=complex)
         density[self.pairs[:, 0], self.pairs[:, 1]] = vector
         return density
@@ -253,6 +381,20 @@ class Kernel:
 
     @classmethod
     def zeros(cls, basis: PairBasis, n_channels: int) -> Kernel:
+        """An all-zero kernel on one basis.
+
+        Parameters
+        ----------
+        basis
+            The layout to build on.
+        n_channels
+            How many channels the transfer vectors count.
+
+        Returns
+        -------
+        Kernel
+            With no blocks and no derivatives.
+        """
         return cls(basis=basis, blocks={}, derivatives={}, n_channels=n_channels)
 
     def __add__(self, other: Kernel) -> Kernel:
@@ -273,12 +415,24 @@ class Kernel:
 
     @cached_property
     def total(self) -> np.ndarray:
-        """``sum_q K_q``: the physical kernel, at zero counting field."""
+        """``sum_q K_q``: the physical kernel, at zero counting field.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``.
+        """
         return self._sum(self.blocks)
 
     @cached_property
     def total_derivative(self) -> np.ndarray:
-        """``sum_q dK_q/dz``."""
+        """``sum_q dK_q/dz``.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``; all zero for a memoryless generator.
+        """
         return self._sum(self.derivatives)
 
     def _sum(self, source: Mapping[TransferVector, np.ndarray]) -> np.ndarray:
@@ -296,6 +450,18 @@ class Kernel:
         current kernel; with ``+-1/2`` on a spin pair it is the spin-current
         kernel. There is no privileged set of counted quantities
         [explainer:eq:kweight].
+
+        Parameters
+        ----------
+        weights
+            ``(n_channels,)``; the channel weighting of the counted quantity.
+        derivative
+            Take the moment of ``dK_q/dz`` instead of of ``K_q``.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``.
         """
         source = self.derivatives if derivative else self.blocks
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
@@ -315,6 +481,16 @@ class Kernel:
         here as well would count the direction twice, and the result would not
         be conserved. Hence ``|q|``: this selects the transfers that used the
         weighted channels, without orienting them.
+
+        Parameters
+        ----------
+        weights
+            ``(n_channels,)``; the channel weighting of the counted quantity.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``.
         """
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
         for transfer, block in self.blocks.items():
@@ -328,7 +504,18 @@ class Kernel:
     def second_moment(
         self, left_weights: np.ndarray, right_weights: np.ndarray
     ) -> np.ndarray:
-        """``sum_q (u . q)(v . q) K_q``: the second counting moment."""
+        """``sum_q (u . q)(v . q) K_q``: the second counting moment.
+
+        Parameters
+        ----------
+        left_weights, right_weights
+            ``(n_channels,)`` each; the two counted quantities.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``.
+        """
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
         for transfer, block in self.blocks.items():
             factor = float(np.dot(left_weights, transfer)) * float(
@@ -344,6 +531,16 @@ class Kernel:
         Not used by the cumulant formulas, which take exact moments instead.
         It exists so a test can differentiate it numerically and confirm that
         the moments are the derivatives they claim to be.
+
+        Parameters
+        ----------
+        chi
+            ``(n_channels,)``; the counting field.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(size, size)``.
         """
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
         for transfer, block in self.blocks.items():
@@ -351,5 +548,11 @@ class Kernel:
         return total
 
     def transfers(self) -> tuple[TransferVector, ...]:
-        """Every transfer vector that carries a nonzero block."""
+        """Every transfer vector that carries a nonzero block.
+
+        Returns
+        -------
+        list
+            Every transfer vector with a nonzero block, as tuples of integers.
+        """
         return tuple(sorted(self.blocks))

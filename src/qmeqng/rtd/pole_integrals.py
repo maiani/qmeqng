@@ -224,6 +224,26 @@ def imaginary_part(
     ``mu1`` and ``mu2`` are the two lines' chemical potentials already carrying
     their electron--hole signs, matching the argument convention of the closed
     forms.
+
+    Parameters
+    ----------
+    exchange
+        ``True`` for the crossed topology, ``False`` for the nested one.
+    branch
+        ``(n_rows,)``; the middle branch index.
+    energy1, energy2, energy3
+        ``(n_rows,)`` each; the three cut energies.
+    temperature
+        The shared lead temperature.
+    mu1, mu2
+        The two lines' chemical potentials.
+    contour_scale
+        How far the Ozaki contour reaches, as a convergence parameter.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_rows,)``.
     """
     branch, energy1, energy2, energy3, mu1, mu2 = np.broadcast_arrays(
         np.asarray(branch, dtype=float),
@@ -264,7 +284,18 @@ def imaginary_part_with_shift(
     mu2: np.ndarray,
     contour_scale: float = CONTOUR_SCALE,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(Im J, d Im J / d delta)`` for a column of diagrams."""
+    """``(Im J, d Im J / d delta)`` for a column of diagrams.
+
+    Parameters
+    ----------
+    exchange, branch, energy1, energy2, energy3, temperature, mu1, mu2, contour_scale
+        As :func:`imaginary_part`.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(Im J, d Im J / d delta)``, each real and ``(n_rows,)``.
+    """
     branch, energy1, energy2, energy3, mu1, mu2 = np.broadcast_arrays(
         np.asarray(branch, dtype=float),
         np.asarray(energy1, dtype=float),

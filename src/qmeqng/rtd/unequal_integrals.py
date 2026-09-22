@@ -311,16 +311,35 @@ def _crossed(a1, a2, a3, mu1, t1, mu2, t2, **options):
 
 
 def master_minus(
-    exchange: bool, a1, a2, a3, mu1, t1, mu2, t2, *,
+    exchange: bool, a1: np.ndarray, a2: np.ndarray, a3: np.ndarray,
+    mu1: float, t1: float, mu2: float, t2: float, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
-):
+) -> np.ndarray:
     """``(M^-, L)`` for either topology, at the cut constants as given.
 
     Exposed so that ``tests/test_rtd_unequal.py`` can check the pieces against
     :mod:`qmeqng.rtd.unequal_temperature` and against quadrature, and check that
     ``L`` cancels between branch partners rather than assuming it. A kernel
     calls :func:`diagram_integrals`.
+
+    Parameters
+    ----------
+    exchange
+        ``True`` for the crossed topology, ``False`` for the nested one.
+    a1, a2, a3
+        ``(n_rows,)`` each; the three cut constants.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    terms
+        Residue terms before the integral tail takes over.
+    nodes, reach
+        Quadrature nodes and reach for that tail.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(n_rows,)``.
     """
     family = _crossed if exchange else _nested
     return family(
@@ -357,8 +376,9 @@ def _evaluate_chunk(exchange, branch, energies, mu1, t1, mu2, t2, shift, options
 
 
 def diagram_integrals(
-    exchange: bool, branch, energy1, energy2, energy3,
-    mu1, t1, mu2, t2, *,
+    exchange: bool, branch: np.ndarray, energy1: np.ndarray,
+    energy2: np.ndarray, energy3: np.ndarray,
+    mu1: float, t1: float, mu2: float, t2: float, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -372,6 +392,26 @@ def diagram_integrals(
     ``mu1`` and ``mu2`` are the two lines' chemical potentials already carrying
     their electron--hole signs, and ``t1``, ``t2`` their temperatures, matching
     the argument convention of the equal-temperature path.
+
+    Parameters
+    ----------
+    exchange
+        ``True`` for the crossed topology, ``False`` for the nested one.
+    branch
+        ``(n_rows,)``; the middle branch index.
+    energy1, energy2, energy3
+        ``(n_rows,)`` each; the three cut energies.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    terms
+        Residue terms before the integral tail takes over.
+    nodes, reach
+        Quadrature nodes and reach for that tail.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(J', J'')``, each real and ``(n_rows,)``.
     """
     options = dict(terms=terms, nodes=nodes, reach=reach)
     branch, *rest = _prepare(
@@ -392,12 +432,34 @@ def diagram_integrals(
 
 
 def diagram_integrals_with_shift(
-    exchange: bool, branch, energy1, energy2, energy3,
-    mu1, t1, mu2, t2, *,
+    exchange: bool, branch: np.ndarray, energy1: np.ndarray,
+    energy2: np.ndarray, energy3: np.ndarray,
+    mu1: float, t1: float, mu2: float, t2: float, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """``(J', dJ'/dE, J'', dJ''/dE)`` under a uniform shift of the cut energies."""
+    """``(J', dJ'/dE, J'', dJ''/dE)`` under a uniform shift of the cut energies.
+
+    Parameters
+    ----------
+    exchange
+        ``True`` for the crossed topology, ``False`` for the nested one.
+    branch
+        ``(n_rows,)``; the middle branch index.
+    energy1, energy2, energy3
+        ``(n_rows,)`` each; the three cut energies.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    terms
+        Residue terms before the integral tail takes over.
+    nodes, reach
+        Quadrature nodes and reach for that tail.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(J', dJ'/dE, J'', dJ''/dE)``, each real and ``(n_rows,)``.
+    """
     options = dict(terms=terms, nodes=nodes, reach=reach)
     branch, *rest = _prepare(
         branch, energy1, energy2, energy3, mu1, t1, mu2, t2

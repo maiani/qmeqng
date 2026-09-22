@@ -140,6 +140,18 @@ def fermi(w: complex, mu: float, temperature: float) -> complex:
     ``specfunc.fermi`` is the real, vectorised, overflow-safe version; this one
     has to accept a complex ``w`` because the cut constants are complex, so it
     guards the real part instead.
+
+    Parameters
+    ----------
+    w
+        Complex argument.
+    mu, temperature
+        The channel's chemical potential and temperature.
+
+    Returns
+    -------
+    complex
+        Scalar.
     """
     z = (w - mu) / temperature
     if z.real > 500.0:
@@ -158,6 +170,18 @@ def single_line(w: complex, mu: float, temperature: float) -> complex:
 
     The branch sign follows ``Im w``, which is what makes this a retarded
     object: the cut constants of a retarded kernel have ``Im a_1, Im a_3 < 0``.
+
+    Parameters
+    ----------
+    w
+        Complex argument.
+    mu, temperature
+        The channel's chemical potential and temperature.
+
+    Returns
+    -------
+    complex
+        Scalar.
     """
     sign = 1.0 if w.imag > 0.0 else -1.0
     return (
@@ -167,7 +191,20 @@ def single_line(w: complex, mu: float, temperature: float) -> complex:
 
 
 def single_line_derivative(w: complex, mu: float, temperature: float) -> complex:
-    """``d I_T / d w`` [explainer:eq:dI]; the bandwidth logarithm drops out."""
+    """``d I_T / d w`` [explainer:eq:dI]; the bandwidth logarithm drops out.
+
+    Parameters
+    ----------
+    w
+        Complex argument.
+    mu, temperature
+        The channel's chemical potential and temperature.
+
+    Returns
+    -------
+    complex
+        Scalar.
+    """
     sign = 1.0 if w.imag > 0.0 else -1.0
     occupation = fermi(w, mu, temperature)
     return (
@@ -180,7 +217,7 @@ def single_line_derivative(w: complex, mu: float, temperature: float) -> complex
 
 
 def commensurate_temperatures(
-    temperatures, *,
+    temperatures: np.ndarray, *,
     tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
 ) -> tuple[np.ndarray, float]:
     """Put every reservoir on one grid: ``(multiples, quantum)`` with
@@ -267,6 +304,26 @@ def commensurate(
     error of order ``1 / q^2``, so the cost grows as the inverse square root of
     the tolerance. A ratio the user typed as a simple fraction snaps exactly and
     costs nothing.
+
+    Parameters
+    ----------
+    first, second
+        The two temperatures, in any order.
+    tolerance
+        How far ``second`` may be nudged to make the ratio rational.
+    cost_limit
+        Largest denominator the common period may carry.
+
+    Returns
+    -------
+    tuple
+        ``(p, q, adjusted_second)`` with ``first / adjusted_second == p / q``.
+
+    Raises
+    ------
+    CommensurateError
+        If no rational ratio inside ``tolerance`` costs less than
+        ``cost_limit``.
     """
     if first <= 0.0 or second <= 0.0:
         raise ValueError("temperatures must be positive")
@@ -320,6 +377,20 @@ def two_fermi(
     period, so the residues differ between periods only through the rational
     factor and the sum over periods is a digamma difference. Evaluated at the
     snapped ``T2`` of :func:`commensurate`, so the common period is exact.
+
+    Parameters
+    ----------
+    a1, a2, a3
+        The three cut constants.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    tolerance, cost_limit
+        Passed to :func:`commensurate`.
+
+    Returns
+    -------
+    complex
+        ``P``, the piece the two periods obstruct.
     """
     p, q, t2 = commensurate(t1, t2, tolerance=tolerance, cost_limit=cost_limit)
     period = 2j * math.pi * q * t1
@@ -361,6 +432,20 @@ def residue_sum(
     no principal value. The tail is taken as an integral from the midpoint,
     which is the Euler--Maclaurin leading term and is what makes a few hundred
     explicit terms enough.
+
+    Parameters
+    ----------
+    a1, a2, a3
+        The three cut constants.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    terms
+        How many residue terms before the integral tail takes over.
+
+    Returns
+    -------
+    complex
+        ``Q``, summed with that tail.
     """
     ratio = t1 / t2
     gamma = a2 - mu2 - mu1
@@ -390,6 +475,18 @@ def resolvent_pair(
     whole bandwidth dependence of ``M``, and it is a *lower-order* structure --
     which is why the branch partner reproduces it and the logarithm cancels at
     any thermal bias [explainer:sec:dTsafe].
+
+    Parameters
+    ----------
+    a1, a3
+        The two cut constants the line runs against.
+    mu1, t1
+        That line's chemical potential and temperature.
+
+    Returns
+    -------
+    complex
+        ``L``, cutoff free.
     """
     if abs(a1 - a3) < COINCIDENCE_FLOOR:
         return single_line_derivative(a1, mu1, t1)
@@ -410,6 +507,23 @@ def master(
     bandwidth term ``-ln(D / 2 pi T2) L`` is not negligible -- it is *cancelled*,
     between branch partners, and an assembly that adds these up should be able
     to assert that the ``L`` values cancel rather than trusting that they do.
+
+    Parameters
+    ----------
+    a1, a2, a3
+        The three cut constants.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    tolerance, cost_limit
+        Passed to :func:`commensurate`.
+    terms
+        Passed to :func:`residue_sum`.
+
+    Returns
+    -------
+    tuple of complex
+        ``(cutoff-free part of M, L)``, kept apart because the bandwidth term
+        rides on ``L`` alone.
     """
     # Every piece is evaluated at the snapped temperature, so the result is the
     # exact master integral for (T1, T2') rather than an approximation for
@@ -438,6 +552,20 @@ def master_at_bandwidth(
     the logarithm cancels, so a kernel should never need a ``D``. This exists so
     that the closed form can be compared against a finite-band numerical
     integral, which is the only way to check it.
+
+    Parameters
+    ----------
+    a1, a2, a3
+        The three cut constants.
+    mu1, t1, mu2, t2
+        Chemical potential and temperature of the two lines' channels.
+    bandwidth
+        The finite cutoff to include.
+
+    Returns
+    -------
+    complex
+        ``M(D)``, for checking against quadrature rather than for a kernel.
     """
     value, left = master(a1, a2, a3, mu1, t1, mu2, t2, **options)
     return value - math.log(bandwidth / (TWO_PI * t2)) * left

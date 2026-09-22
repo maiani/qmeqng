@@ -88,6 +88,7 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.integrate import quad
@@ -97,6 +98,9 @@ from . import observables, reduce, specfunc
 from .kernel import Kernel, PairBasis
 from .result import Result
 from .system import System
+
+if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
+    from .methods import Method
 
 TWO_PI = 2.0 * math.pi
 
@@ -122,6 +126,16 @@ def ule_shift_correction(first: float, second: float) -> float:
     Equal arguments erase either correction and cannot validate this mapping.
     The return is dimensionless; assembly supplies M*M.conj()/(2*pi).
     See the direct principal-value tests; shared implementations are not proof.
+
+    Parameters
+    ----------
+    first, second
+        The two scaled transition energies the correction compares.
+
+    Returns
+    -------
+    float
+        Dimensionless; assembly supplies ``M M^dag / (2 pi)``.
     """
     if first == second:
         return 0.0
@@ -143,7 +157,20 @@ def ule_shift_correction(first: float, second: float) -> float:
 def bohr_groups(
     frequencies: np.ndarray, tolerance: float
 ) -> list[np.ndarray]:
-    """Indices of transitions sharing a Bohr frequency, within ``tolerance``."""
+    """Indices of transitions sharing a Bohr frequency, within ``tolerance``.
+
+    Parameters
+    ----------
+    frequencies
+        ``(n_transitions,)``; each transition's Bohr frequency.
+    tolerance
+        How close two frequencies must be to share a group.
+
+    Returns
+    -------
+    list of numpy.ndarray
+        Integer index arrays, one per group.
+    """
     order = np.argsort(frequencies)
     groups: list[list[int]] = []
     for index in order:
@@ -164,6 +191,20 @@ def jump_operators(
     ``secular=False`` gives the ULE's one operator per channel and direction;
     ``secular=True`` splits each of those by Bohr frequency, which is the
     Davies generator.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    secular
+        Split each operator by Bohr frequency, which is the Davies generator.
+        ``False`` keeps one per channel and direction, which is the ULE's.
+
+    Returns
+    -------
+    list of tuple
+        ``(operator, channel, transfer)`` per jump, the operator complex and
+        ``(n_states, n_states)``.
     """
     raising = system.charges[:, None] == system.charges[None, :] + 1
     rows, columns = np.nonzero(raising)
@@ -210,6 +251,24 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
     Hermitian and block diagonal in the charge by construction: the two
     amplitudes that meet at an intermediate state necessarily start and end in
     the same sector.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    weight
+        ``"none"``, ``"secular"``, ``"arithmetic"`` or ``"ule"``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(n_states, n_states)``, Hermitian and block diagonal in the
+        charge. All zero for ``"none"``.
+
+    Raises
+    ------
+    ValueError
+        If ``weight`` is not one of the four names.
     """
     if weight == "none":
         return np.zeros((system.n_states, system.n_states), dtype=complex)
@@ -291,6 +350,22 @@ def gkls_kernel(
     ``derivatives`` is left empty: a memoryless generator has no ``z``
     dependence, so the non-Markovian term of the noise formula vanishes
     identically instead of being disabled.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The pair basis to build on.
+    secular
+        Passed to :func:`jump_operators`.
+    lamb_shift_weight
+        Passed to :func:`lamb_shift`.
+
+    Returns
+    -------
+    Kernel
+        Transfer-resolved blocks, with no Laplace derivatives.
     """
     hamiltonian = np.diag(system.energies).astype(complex) + lamb_shift(
         system, lamb_shift_weight
@@ -325,12 +400,36 @@ def gkls_kernel(
     )
 
 
-def solve_gkls(system, method, counters, counting, energy=False):
+def solve_gkls(
+    system: System,
+    method: Method,
+    counters: tuple[tuple[str, ...], np.ndarray],
+    counting: bool,
+    energy: bool = False,
+) -> Result:
     """Stationary solve for a GKLS generator; used by :func:`qmeqng.solve`.
 
     Coherences are always retained: the whole point of a nonsecular GKLS
     generator is that it populates them, and the secular one produces a
     generator that simply has no coherence sources.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    method
+        A :class:`~qmeqng.methods.Davies` or :class:`~qmeqng.methods.ULE`.
+    counters
+        ``(names, weights)`` as :func:`qmeqng.solve` resolves them.
+    counting
+        Also compute the second cumulant.
+    energy
+        Also compute the energy and heat currents.
+
+    Returns
+    -------
+    Result
+        With the coherences always retained.
     """
     basis = PairBasis.from_charges(system.charges)
     secular = method.name == "Davies"

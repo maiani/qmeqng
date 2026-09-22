@@ -113,7 +113,20 @@ class Channel:
             raise SystemError(f"channel {self.name!r} couples to no mode")
 
     def amplitude_vector(self, space: FockSpace) -> np.ndarray:
-        """``g_p`` as a dense vector over the space's modes."""
+        """``g_p`` as a dense vector over the space's modes.
+
+        Parameters
+        ----------
+        modes
+            The mode names, in the order the vector should follow --
+            normally ``space.modes``.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(len(modes),)``; zero where this channel names no
+            coupling.
+        """
         vector = np.zeros(space.n_modes, dtype=complex)
         for mode, value in self.coupling.items():
             vector[space.position(mode)] = complex(value)
@@ -217,22 +230,59 @@ class System:
     # -- shape and lookup --------------------------------------------------
     @property
     def n_states(self) -> int:
+        """Dimension of the eigenbasis.
+
+        Returns
+        -------
+        int
+            The Fock space's dimension.
+        """
         return int(self.energies.shape[0])
 
     @property
     def n_channels(self) -> int:
+        """How many counted lead channels the system carries.
+
+        Returns
+        -------
+        int
+            One per :class:`Channel` given.
+        """
         return len(self.channel_names)
 
     @property
     def charge_sectors(self) -> dict[int, np.ndarray]:
-        """``{N: state indices}`` for the charges that occur."""
+        """``{N: state indices}`` for the charges that occur.
+
+        Returns
+        -------
+        dict
+            Charge to the integer array of eigenstate indices carrying it,
+            ascending in charge and, within a sector, in energy.
+        """
         return {
             int(charge): np.flatnonzero(self.charges == charge)
             for charge in range(int(self.charges.min()), int(self.charges.max()) + 1)
         }
 
     def channel(self, name: str) -> int:
-        """Index of a named channel."""
+        """Index of a named channel.
+
+        Parameters
+        ----------
+        name
+            A name from :attr:`channel_names`.
+
+        Returns
+        -------
+        int
+            Its position in the channel-ordered arrays.
+
+        Raises
+        ------
+        KeyError
+            If no channel carries that name.
+        """
         try:
             return self.channel_names.index(name)
         except ValueError:
@@ -243,7 +293,15 @@ class System:
 
     @property
     def equal_temperatures(self) -> bool:
-        """Whether every channel shares one temperature."""
+        """Whether every channel shares one temperature.
+
+        Returns
+        -------
+        bool
+            ``True`` when the equal-temperature closed forms apply, which
+            is what routes a second-order kernel away from
+            :mod:`qmeqng.rtd.unequal_integrals`.
+        """
         return bool(np.all(self.temperature == self.temperature[0]))
 
     @property
@@ -252,6 +310,11 @@ class System:
 
         Every kernel reads this rather than rescaling ``M`` itself, so the
         factor appears exactly once in the package [explainer:eq:trescale].
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(n_channels, n_states, n_states)``.
         """
         return self.amplitudes / SQRT_TWO_PI
 
@@ -269,6 +332,35 @@ class System:
         operator; both are checked, because the whole block structure below
         depends on them and a violation shows up as an inexplicable kernel
         rather than as an error.
+
+        Parameters
+        ----------
+        space
+            The Fock space the operator and the couplings are written on.
+        hamiltonian
+            ``H_dot``, as an :class:`~qmeqng.fockspace.Operator` or a dense
+            matrix on that space.
+        channels
+            One :class:`Channel` per counted lead channel.
+
+        Returns
+        -------
+        System
+            Eigenbasis system: energies ascending within each charge
+            sector, amplitudes rotated to match.
+
+        Raises
+        ------
+        SystemError
+            If ``hamiltonian`` is not Hermitian, or does not commute with
+            the total number operator.
+
+        Warns
+        -----
+        DegenerateSubspaceWarning
+            When a charge sector has eigenvalues too close to resolve the
+            eigenvectors, which makes coherence-indexed blocks basis
+            dependent unless those coherences are retained.
         """
         matrix = (
             hamiltonian.matrix if isinstance(hamiltonian, Operator)
@@ -328,7 +420,19 @@ class System:
 
     # -- observables -------------------------------------------------------
     def in_eigenbasis(self, operator: Operator | np.ndarray) -> np.ndarray:
-        """Rotate a Fock-basis operator into the eigenbasis."""
+        """Rotate a Fock-basis operator into the eigenbasis.
+
+        Parameters
+        ----------
+        operator
+            An :class:`~qmeqng.fockspace.Operator` or a dense matrix on the
+            Fock basis this system was diagonalised from.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(n_states, n_states)``, in the eigenbasis.
+        """
         if self.eigenvectors is None:
             raise SystemError(
                 "this system was built from arrays, so it has no Fock basis to "

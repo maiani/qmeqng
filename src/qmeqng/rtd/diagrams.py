@@ -87,6 +87,16 @@ def perfect_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
 
     Returned with each pair ordered and the list of pairs sorted by first
     element, so a matching has one canonical spelling.
+
+    Parameters
+    ----------
+    n_vertices
+        An even count.
+
+    Returns
+    -------
+    list of tuple
+        Each matching as a sorted tuple of ordered pairs.
     """
     if n_vertices % 2:
         raise ValueError("a diagram has an even number of vertices")
@@ -108,7 +118,18 @@ def perfect_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
 
 
 def crossing_number(matching: tuple[tuple[int, int], ...]) -> int:
-    """How many pairs of lines cross, which is the fermionic sign exponent."""
+    """How many pairs of lines cross, which is the fermionic sign exponent.
+
+    Parameters
+    ----------
+    matching
+        A matching from :func:`perfect_matchings`.
+
+    Returns
+    -------
+    int
+        How many pairs of lines cross.
+    """
     return sum(
         1
         for index, (a, b) in enumerate(matching)
@@ -125,6 +146,19 @@ def crossed_cuts(
     Cut ``k`` (``k = 1 .. n_vertices-1``) sits between vertices ``k-1`` and
     ``k`` in zero-based numbering, and line ``(a, b)`` crosses it when
     ``a < k <= b``.
+
+    Parameters
+    ----------
+    matching
+        A matching from :func:`perfect_matchings`.
+    n_vertices
+        The vertex count the matching was built for.
+
+    Returns
+    -------
+    tuple of tuple
+        One entry per internal cut, holding the indices of the lines that
+        cross it.
     """
     return tuple(
         tuple(
@@ -139,7 +173,20 @@ def crossed_cuts(
 def is_irreducible(
     matching: tuple[tuple[int, int], ...], n_vertices: int
 ) -> bool:
-    """Rule (R5): every internal cut must be crossed by at least one line."""
+    """Rule (R5): every internal cut must be crossed by at least one line.
+
+    Parameters
+    ----------
+    matching
+        A matching from :func:`perfect_matchings`.
+    n_vertices
+        The vertex count the matching was built for.
+
+    Returns
+    -------
+    bool
+        ``True`` when every internal cut is crossed.
+    """
     return all(crossed_cuts(matching, n_vertices))
 
 
@@ -182,6 +229,13 @@ class DiagramFamily:
 
     @property
     def n_vertices(self) -> int:
+        """How many vertices this family's diagrams carry.
+
+        Returns
+        -------
+        int
+            Twice the order.
+        """
         return 2 * self.order
 
     @property
@@ -190,6 +244,11 @@ class DiagramFamily:
 
         Only meaningful at order 2, where there are exactly two irreducible
         matchings and they carry the two closed-form integral families.
+
+        Returns
+        -------
+        str
+            ``"direct"`` or ``"exchange"``; meaningful at order two only.
         """
         if self.order != 2:
             raise ValueError("the direct/exchange naming exists only at order 2")
@@ -197,7 +256,13 @@ class DiagramFamily:
 
     @property
     def sign(self) -> int:
-        """``(-1)^crossings``: the fermionic sign of rule (R6)."""
+        """``(-1)^crossings``: the fermionic sign of rule (R6).
+
+        Returns
+        -------
+        int
+            ``+1`` or ``-1``.
+        """
         return -1 if self.crossings % 2 else 1
 
     def transition(self, vertex: int) -> tuple[int, int]:
@@ -207,6 +272,16 @@ class DiagramFamily:
         which is :attr:`created`. For a closed diagram the last vertex's label
         is the one the other side is already standing on; for an open one it is
         a fresh label and the diagram ends on a coherence.
+
+        Parameters
+        ----------
+        vertex
+            Which vertex, in diagram order from zero.
+
+        Returns
+        -------
+        tuple of int
+            ``(upper, lower)`` state labels of that vertex's transition.
         """
         before_ket = self.ket_label[vertex]
         before_bra = self.bra_label[vertex]
@@ -220,6 +295,18 @@ class DiagramFamily:
 
         ``outer_branch`` is ``(p_1, p_last)``, the pair the four-partner
         insertion runs over. Rule 5 of the module docstring.
+
+        Parameters
+        ----------
+        line
+            Which line, by index into the matching.
+        outer_branch
+            ``(p_1, p_last)``, the pair the four-partner insertion runs over.
+
+        Returns
+        -------
+        int
+            Electrons the line moves: ``+1``, ``-1`` or ``0``.
         """
         first, second = self.matching[line]
         branches = list(self.branch)
@@ -238,6 +325,17 @@ class DiagramFamily:
         [explainer:sec:rules]. At order 2 this reproduces
         [explainer:eq:cutsdirect] and [explainer:eq:cutsexchange] without
         writing either down.
+
+        Parameters
+        ----------
+        line_count
+            How many lines the family carries.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n_cuts, n_lines)``; ``eta_l`` where line ``l`` crosses that cut and
+            zero where it does not.
         """
         signs = np.zeros((self.n_vertices - 1, line_count), dtype=int)
         for cut, lines in enumerate(self.lines_at_cut):
@@ -360,6 +458,16 @@ def families(order: int) -> tuple[DiagramFamily, ...]:
     The outer branches are fixed to ``+1`` and line 0's orientation to ``+1``,
     per [explainer:eq:labelset]; the free words are the inner branches and the
     remaining line orientations, together with the matching.
+
+    Parameters
+    ----------
+    order
+        The diagram order; ``order`` vertices pairs is ``2 * order``.
+
+    Returns
+    -------
+    tuple of DiagramFamily
+        Every irreducible family, outer branches fixed.
     """
     if order < 1:
         raise ValueError("the RTD order is at least 1")
@@ -402,6 +510,16 @@ def coherence_families(order: int) -> tuple[DiagramFamily, ...]:
 
     The cost is a factor of four in the number of families, which is why the
     population block keeps the shortcut and only these blocks pay for it.
+
+    Parameters
+    ----------
+    order
+        The diagram order.
+
+    Returns
+    -------
+    tuple of DiagramFamily
+        The families whose row, column or both is a coherence.
     """
     if order < 1:
         raise ValueError("the RTD order is at least 1")
@@ -430,6 +548,16 @@ def family_count(order: int) -> int:
 
     Cheap enough to call on orders whose families would not fit in memory, and
     it is the number ``tests/test_rtd_diagrams.py`` pins.
+
+    Parameters
+    ----------
+    order
+        The diagram order.
+
+    Returns
+    -------
+    int
+        How many irreducible families the rules give, without building them.
     """
     n_vertices = 2 * order
     irreducible = sum(

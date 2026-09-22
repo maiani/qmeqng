@@ -197,20 +197,68 @@ def _prepare(branch, x, g, y):
     )
 
 
-def direct(branch, x, g, y) -> np.ndarray:
-    """The nested family, value only."""
+def direct(
+    branch: np.ndarray, x: np.ndarray, g: np.ndarray, y: np.ndarray
+) -> np.ndarray:
+    """The nested family, value only.
+
+    Parameters
+    ----------
+    branch
+        ``(n_rows,)``; the middle branch index ``p_2`` of each diagram.
+    x, g, y
+        ``(n_rows,)`` each; the two outer cut arguments and the middle one,
+        all in units of temperature.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_rows,)``.
+    """
     branch, x, g, y = _prepare(branch, x, g, y)
     return _direct(branch, x, g, y)
 
 
-def exchange(branch, x, g, y) -> np.ndarray:
-    """The crossed family, value only."""
+def exchange(
+    branch: np.ndarray, x: np.ndarray, g: np.ndarray, y: np.ndarray
+) -> np.ndarray:
+    """The crossed family, value only.
+
+    Parameters
+    ----------
+    branch
+        ``(n_rows,)``; the middle branch index ``p_2`` of each diagram.
+    x, g, y
+        ``(n_rows,)`` each; the two outer cut arguments and the middle one,
+        all in units of temperature.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_rows,)``.
+    """
     branch, x, g, y = _prepare(branch, x, g, y)
     return _exchange(branch, x, g, y)
 
 
-def direct_with_shift(branch, x, g, y) -> tuple[np.ndarray, np.ndarray]:
-    """``(D, dD/d delta)`` where ``delta`` shifts all three cut arguments."""
+def direct_with_shift(
+    branch: np.ndarray, x: np.ndarray, g: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(D, dD/d delta)`` where ``delta`` shifts all three cut arguments.
+
+    Parameters
+    ----------
+    branch
+        ``(n_rows,)``; the middle branch index ``p_2`` of each diagram.
+    x, g, y
+        ``(n_rows,)`` each; the two outer cut arguments and the middle one,
+        all in units of temperature.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(D, dD/d delta)``, each real and ``(n_rows,)``.
+    """
     branch, x, g, y = _prepare(branch, x, g, y)
     result = _direct(
         branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y)
@@ -218,8 +266,24 @@ def direct_with_shift(branch, x, g, y) -> tuple[np.ndarray, np.ndarray]:
     return result.value, result.tangent
 
 
-def exchange_with_shift(branch, x, g, y) -> tuple[np.ndarray, np.ndarray]:
-    """``(X, dX/d delta)`` where ``delta`` shifts all three cut arguments."""
+def exchange_with_shift(
+    branch: np.ndarray, x: np.ndarray, g: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(X, dX/d delta)`` where ``delta`` shifts all three cut arguments.
+
+    Parameters
+    ----------
+    branch
+        ``(n_rows,)``; the middle branch index ``p_2`` of each diagram.
+    x, g, y
+        ``(n_rows,)`` each; the two outer cut arguments and the middle one,
+        all in units of temperature.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(X, dX/d delta)``, each real and ``(n_rows,)``.
+    """
     branch, x, g, y = _prepare(branch, x, g, y)
     result = _exchange(
         branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y)

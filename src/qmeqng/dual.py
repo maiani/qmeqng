@@ -56,12 +56,37 @@ class Dual:
 
     @classmethod
     def seed(cls, value: np.ndarray, direction: complex = 1.0) -> Dual:
-        """A variable moving at ``direction`` with the parameter."""
+        """A variable moving at ``direction`` with the parameter.
+
+        Parameters
+        ----------
+        value
+            The point to differentiate at.
+        direction
+            The tangent to carry; ``1.0`` is the unit seed.
+
+        Returns
+        -------
+        Dual
+            Value and tangent together.
+        """
         value = np.asarray(value)
         return cls(value, np.full(value.shape, direction, dtype=value.dtype))
 
     @classmethod
     def constant(cls, value: np.ndarray) -> Dual:
+        """A dual with a zero tangent: a quantity the parameter does not move.
+
+        Parameters
+        ----------
+        value
+            The constant.
+
+        Returns
+        -------
+        Dual
+            With a zero tangent of matching shape.
+        """
         value = np.asarray(value)
         return cls(value, np.zeros_like(value))
 
@@ -113,7 +138,20 @@ class Dual:
         )
 
     def chain(self, value: np.ndarray, derivative: np.ndarray) -> Dual:
-        """Apply a scalar function given its value and derivative at ``self``."""
+        """Apply a scalar function given its value and derivative at ``self``.
+
+        Parameters
+        ----------
+        value
+            ``g(self.value)``.
+        derivative
+            ``g'(self.value)``.
+
+        Returns
+        -------
+        Dual
+            ``g(self)``, with the tangent carried through the chain rule.
+        """
         return Dual(value, derivative * self.tangent)
 
     # -- array plumbing, so callers need no dual-aware helpers of their own ---
@@ -121,34 +159,102 @@ class Dual:
         return Dual(self.value[key], self.tangent[key])
 
     def sum(self, axis: int | None = None) -> Dual:
-        """Both components summed: differentiation commutes with a sum."""
+        """Both components summed: differentiation commutes with a sum.
+
+        Parameters
+        ----------
+        axis
+            As ``numpy.sum``; ``None`` sums everything.
+
+        Returns
+        -------
+        Dual
+            Value and tangent each summed.
+        """
         return Dual(self.value.sum(axis=axis), self.tangent.sum(axis=axis))
 
     def reshape(self, *shape) -> Dual:
+        """Reshape both components alike.
+
+        Parameters
+        ----------
+        *shape
+            As ``numpy.reshape``.
+
+        Returns
+        -------
+        Dual
+            Reshaped.
+        """
         return Dual(self.value.reshape(*shape), self.tangent.reshape(*shape))
 
     @property
     def shape(self) -> tuple[int, ...]:
+        """Shape of the value part.
+
+        Returns
+        -------
+        tuple of int
+            The tangent always matches it.
+        """
         return self.value.shape
 
     @property
     def real(self) -> Dual:
+        """Real part of both components.
+
+        Returns
+        -------
+        Dual
+            Real valued.
+        """
         return Dual(self.value.real, self.tangent.real)
 
     @property
     def imag(self) -> Dual:
+        """Imaginary part of both components.
+
+        Returns
+        -------
+        Dual
+            Real valued.
+        """
         return Dual(self.value.imag, self.tangent.imag)
 
 
 def primal(value: Dual | np.ndarray | float) -> np.ndarray:
-    """The value part, whether or not the argument carries a tangent."""
+    """The value part, whether or not the argument carries a tangent.
+
+    Parameters
+    ----------
+    value
+        A dual number or a plain array.
+
+    Returns
+    -------
+    numpy.ndarray
+        The value part, or the argument unchanged.
+    """
     return value.value if isinstance(value, Dual) else np.asarray(value)
 
 
 def cumulative_sum(
     value: Dual | np.ndarray, axis: int = -1
 ) -> Dual | np.ndarray:
-    """``np.cumsum`` that carries the tangent, which is linear so it just sums."""
+    """``np.cumsum`` that carries the tangent, which is linear so it just sums.
+
+    Parameters
+    ----------
+    value
+        A dual number or a plain array.
+    axis
+        As ``numpy.cumsum``.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(value, Dual):
         return np.cumsum(value, axis=axis)
     return Dual(
@@ -161,7 +267,20 @@ def where(
     when_true: Dual | np.ndarray,
     when_false: Dual | np.ndarray,
 ) -> Dual | np.ndarray:
-    """``np.where`` that also selects the tangent when either side is dual."""
+    """``np.where`` that also selects the tangent when either side is dual.
+
+    Parameters
+    ----------
+    mask
+        Boolean selector.
+    when_true, when_false
+        The two branches; either may be dual.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when either branch is, plain otherwise.
+    """
     if not isinstance(when_true, Dual) and not isinstance(when_false, Dual):
         return np.where(mask, when_true, when_false)
     true_value, true_tangent = Dual._split(when_true)
@@ -177,6 +296,18 @@ def where(
 # rather than inside `specfunc` leaves that module free of any dual awareness.
 
 def fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """``1 / (exp(x) + 1)``, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.fermi(argument)
     return argument.chain(
@@ -185,6 +316,18 @@ def fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def diff_fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """``d f / d x``, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.diff_fermi(argument)
     occupation = specfunc.fermi(argument.value)
@@ -194,6 +337,18 @@ def diff_fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def bose(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """``1 / (exp(x) - 1)``, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.bose(argument)
     occupation = specfunc.bose(argument.value)
@@ -202,6 +357,18 @@ def bose(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """The principal-value function, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.phi(argument)
     return argument.chain(
@@ -210,6 +377,18 @@ def phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def diff_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """``d phi / d x``, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.diff_phi(argument)
     return argument.chain(
@@ -218,6 +397,18 @@ def diff_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def diff2_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
+    """``d^2 phi / d x^2``, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.diff2_phi(argument)
     return argument.chain(
@@ -234,7 +425,18 @@ def diff2_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def digamma(argument: Dual | np.ndarray) -> Dual | np.ndarray:
-    """``psi(z)``, complex, lifted to duals."""
+    """``psi(z)``, complex, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return psi(argument)
     return argument.chain(
@@ -244,7 +446,20 @@ def digamma(argument: Dual | np.ndarray) -> Dual | np.ndarray:
 
 
 def polygamma(argument: Dual | np.ndarray, order: int) -> Dual | np.ndarray:
-    """``psi^(order)(z)``, complex, lifted to duals."""
+    """``psi^(order)(z)``, complex, lifted to duals.
+
+    Parameters
+    ----------
+    argument
+        A dual number or a plain array.
+    order
+        The derivative order, at least one.
+
+    Returns
+    -------
+    Dual or numpy.ndarray
+        Dual when the argument is, plain otherwise.
+    """
     if not isinstance(argument, Dual):
         return specfunc.polygamma_complex(argument, order)
     return argument.chain(

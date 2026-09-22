@@ -82,7 +82,7 @@ class Operator:
         return Operator(self.space, -self.matrix)
 
     def __sub__(self, other: Operator | complex) -> Operator:
-        return self + (-other if isinstance(other, Operator) else -other)
+        return self + (-other if isinstance(other, Operator) else -other)   
 
     def __rsub__(self, other: Operator | complex) -> Operator:
         return (-self) + other
@@ -99,11 +99,24 @@ class Operator:
     __matmul__ = __mul__
 
     def dag(self) -> Operator:
-        """Hermitian conjugate."""
+        """Hermitian conjugate.
+
+        Returns
+        -------
+        Operator
+            ``A^dag`` on the same space.
+        """
         return Operator(self.space, self.matrix.conj().T)
 
     @property
     def is_hermitian(self) -> bool:
+        """Whether the matrix equals its own conjugate transpose.
+
+        Returns
+        -------
+        bool
+            Compared against a tolerance scaled by the largest entry.
+        """
         scale = max(float(np.abs(self.matrix).max()), np.finfo(float).tiny)
         return bool(
             np.abs(self.matrix - self.matrix.conj().T).max()
@@ -146,13 +159,36 @@ class FockSpace:
 
     @property
     def n_modes(self) -> int:
+        """Number of modes the space is built on.
+
+        Returns
+        -------
+        int
+            The Jordan--Wigner register length; the dimension is ``2 ** n_modes``.
+        """
         return len(self.modes)
 
     def __repr__(self) -> str:
         return f"FockSpace({list(self.modes)!r})"
 
     def position(self, mode: str) -> int:
-        """The Jordan--Wigner position of a named mode."""
+        """The Jordan--Wigner position of a named mode.
+
+        Parameters
+        ----------
+        mode
+            A name from :attr:`modes`.
+
+        Returns
+        -------
+        int
+            Its bit position in the occupation layout.
+
+        Raises
+        ------
+        FockSpaceError
+            If the space has no such mode.
+        """
         try:
             return self._position[mode]
         except KeyError:
@@ -179,20 +215,65 @@ class FockSpace:
         return tuple(operators)
 
     def c(self, mode: str) -> Operator:
-        """Annihilation operator of one mode."""
+        """Annihilation operator of one mode.
+
+        Parameters
+        ----------
+        mode
+            A name from :attr:`modes`.
+
+        Returns
+        -------
+        Operator
+            ``c_mode``, with the Jordan--Wigner string attached.
+        """
         return Operator(self, self._annihilators[self.position(mode)])
 
     def cdag(self, mode: str) -> Operator:
-        """Creation operator of one mode."""
+        """Creation operator of one mode.
+
+        Parameters
+        ----------
+        mode
+            A name from :attr:`modes`.
+
+        Returns
+        -------
+        Operator
+            ``c^dag_mode``, with the Jordan--Wigner string attached.
+        """
         return Operator(self, self._annihilators[self.position(mode)].conj().T)
 
     def n(self, mode: str) -> Operator:
-        """Number operator of one mode, ``c^dag c``."""
+        """Number operator of one mode, ``c^dag c``.
+
+        Parameters
+        ----------
+        mode
+            A name from :attr:`modes`.
+
+        Returns
+        -------
+        Operator
+            Diagonal, with eigenvalues zero and one.
+        """
         annihilator = self._annihilators[self.position(mode)]
         return Operator(self, annihilator.conj().T @ annihilator)
 
     def transfer(self, to_mode: str, from_mode: str) -> Operator:
-        """``c^dag_to c_from``: the one-way hop, not Hermitian."""
+        """``c^dag_to c_from``: the one-way hop, not Hermitian.
+
+        Parameters
+        ----------
+        to_mode, from_mode
+            Names from :attr:`modes`.
+
+        Returns
+        -------
+        Operator
+            ``c^dag_to c_from``. Add the conjugate term yourself if a Hermitian
+            Hamiltonian is wanted.
+        """
         return self.cdag(to_mode) * self.c(from_mode)
 
     def hop(self, first: str, second: str) -> Operator:
@@ -202,33 +283,85 @@ class FockSpace:
         conjugate must then be added by hand -- ``t * transfer(a, b) +
         conj(t) * transfer(b, a)`` -- because ``t * hop(a, b)`` would not be
         Hermitian and the mistake is otherwise invisible.
+
+        Parameters
+        ----------
+        first, second
+            Names from :attr:`modes`.
+
+        Returns
+        -------
+        Operator
+            Hermitian by construction.
         """
         return self.transfer(first, second) + self.transfer(second, first)
 
     @property
     def identity(self) -> Operator:
+        """The identity on this space.
+
+        Returns
+        -------
+        Operator
+            ``(dim, dim)``.
+        """
         return Operator(self, np.eye(self.dim))
 
     @property
     def zero(self) -> Operator:
+        """The zero operator on this space.
+
+        Returns
+        -------
+        Operator
+            ``(dim, dim)``.
+        """
         return Operator(self, np.zeros((self.dim, self.dim)))
 
     @cached_property
     def number(self) -> Operator:
-        """Total particle number ``N = sum_p n_p``."""
+        """Total particle number ``N = sum_p n_p``.
+
+        Returns
+        -------
+        Operator
+            Diagonal, with the particle number of each basis state.
+        """
         total = np.zeros((self.dim, self.dim), dtype=complex)
         for annihilator in self._annihilators:
             total += annihilator.conj().T @ annihilator
         return Operator(self, total)
 
     def operator(self, matrix: np.ndarray) -> Operator:
-        """Wrap a dense matrix already written in this space's basis."""
+        """Wrap a dense matrix already written in this space's basis.
+
+        Parameters
+        ----------
+        matrix
+            ``(dim, dim)``, already in this space's basis.
+
+        Returns
+        -------
+        Operator
+            The same matrix, wrapped.
+
+        Raises
+        ------
+        FockSpaceError
+            If the shape does not match the space.
+        """
         return Operator(self, matrix)
 
     # -- basis and charge structure ----------------------------------------
     @cached_property
     def basis_charges(self) -> np.ndarray:
-        """Particle number of every Fock basis state, ``(dim,)`` int."""
+        """Particle number of every Fock basis state, ``(dim,)`` int.
+
+        Returns
+        -------
+        numpy.ndarray
+            Integer, ``(dim,)``.
+        """
         return np.array(
             [bin(state).count("1") for state in range(self.dim)], dtype=int
         )
@@ -238,6 +371,21 @@ class FockSpace:
 
         The inverse of the bit layout documented in the module docstring; use it
         rather than rebuilding ``1 << p`` at a call site.
+
+        Parameters
+        ----------
+        occupied
+            The mode names that are filled; everything else is empty.
+
+        Returns
+        -------
+        int
+            The basis index of that occupation.
+
+        Raises
+        ------
+        FockSpaceError
+            If a name is not a mode of this space.
         """
         index = 0
         for mode in occupied:
@@ -245,7 +393,13 @@ class FockSpace:
         return index
 
     def sectors(self) -> dict[int, np.ndarray]:
-        """``{N: basis indices with that particle number}``, ascending in N."""
+        """``{N: basis indices with that particle number}``, ascending in N.
+
+        Returns
+        -------
+        dict
+            Particle number to the integer array of basis indices carrying it.
+        """
         charges = self.basis_charges
         return {
             int(charge): np.flatnonzero(charges == charge)
@@ -260,6 +414,16 @@ class FockSpace:
         term is exactly what was asked for. Diagonal entries are on-site
         energies; write both ``(a, b)`` and ``(b, a)`` for a hop, or use
         :meth:`hop` for the real symmetric case.
+
+        Parameters
+        ----------
+        terms
+            ``(to_mode, from_mode)`` to ``h_pq``. Only the entries given are used.
+
+        Returns
+        -------
+        Operator
+            ``sum_pq h_pq c^dag_p c_q``, Hermitian only if ``terms`` is.
         """
         total = np.zeros((self.dim, self.dim), dtype=complex)
         for (to_mode, from_mode), value in terms.items():
@@ -279,6 +443,17 @@ class FockSpace:
         Each pair is counted once, in the order given, so ``{("1up", "1dn"): U}``
         is the usual intra-orbital charging term and there is no factor of two
         to remember.
+
+        Parameters
+        ----------
+        terms
+            ``(mode, mode)`` to ``U_pq``. Each pair is counted once, in the order
+            given.
+
+        Returns
+        -------
+        Operator
+            ``sum U_pq n_p n_q``, diagonal.
         """
         total = np.zeros((self.dim, self.dim), dtype=complex)
         for (first, second), value in terms.items():
@@ -298,6 +473,18 @@ def spin_orbital_names(
     A naming helper, not a physics choice -- but a shared one, so that a model
     and the channels that couple to it cannot disagree about how a spin-orbital
     is spelled.
+
+    Parameters
+    ----------
+    orbitals
+        The orbital names, in the order they should appear.
+    spins
+        The spin labels, varying fastest.
+
+    Returns
+    -------
+    tuple of str
+        ``"<orbital>.<spin>"``, orbital-major.
     """
     return tuple(
         f"{orbital}.{spin}" for orbital in orbitals for spin in spins

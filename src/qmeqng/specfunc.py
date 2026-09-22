@@ -55,12 +55,33 @@ def fermi(x: np.ndarray | float) -> np.ndarray:
 
     ``exp(-logaddexp(0, x))`` never forms a large exponential, so no branch on
     the sign of ``x`` is needed and the result is exact at both ends.
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
     """
     return np.exp(-np.logaddexp(0.0, x))
 
 
 def diff_fermi(x: np.ndarray | float) -> np.ndarray:
-    """``d f / d x = -f (1 - f)``, written so it cannot overflow."""
+    """``d f / d x = -f (1 - f)``, written so it cannot overflow.
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
+    """
     occupation = fermi(x)
     return -occupation * (1.0 - occupation)
 
@@ -70,6 +91,16 @@ def bose(x: np.ndarray | float) -> np.ndarray:
 
     Diverges at ``x = 0``; every caller pairs it with a degenerate-limit branch
     that never evaluates it there (see ``rtd/integrals.py``).
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
     """
     argument = np.asarray(x, dtype=float)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
@@ -81,17 +112,49 @@ def phi(x: np.ndarray | float) -> np.ndarray:
 
     Even in ``x``, because ``psi(1/2 - i y) = conj(psi(1/2 + i y))`` for real
     ``y`` makes the real part even.
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
     """
     return -np.real(psi(0.5 + 1j * np.asarray(x) / TWO_PI))
 
 
 def diff_phi(x: np.ndarray | float) -> np.ndarray:
-    """``d phi / d x``; odd, since ``phi`` is even."""
+    """``d phi / d x``; odd, since ``phi`` is even.
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
+    """
     return np.imag(polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 1)) / TWO_PI
 
 
 def diff2_phi(x: np.ndarray | float) -> np.ndarray:
-    """``d^2 phi / d x^2``; even."""
+    """``d^2 phi / d x^2``; even.
+
+    Parameters
+    ----------
+    x
+        Real, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, shaped like ``x``.
+    """
     return np.real(
         polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 2)
     ) / (TWO_PI * TWO_PI)
@@ -164,6 +227,18 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
     kernel reaches (``|z| ~ 1e17``) the last of those is ``1e289``, one term
     short of overflow. Horner needs neither: seven multiply-adds, and the
     largest intermediate is ``1/z^2``.
+
+    Parameters
+    ----------
+    z
+        Complex, any shape.
+    order
+        The derivative order, at least one.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, shaped like ``z``.
     """
     if order < 1:
         raise ValueError(
@@ -225,6 +300,17 @@ def ozaki_poles_and_residues(contour_scale: float) -> np.ndarray:
     Ozaki, PRB 75, 035123 (2007); the continued-fraction coefficients below are
     his, and the quadratic solves for the number of poles that reaches the
     requested scale.
+
+    Parameters
+    ----------
+    contour_scale
+        How far the contour reaches, as a convergence parameter rather than a
+        bandwidth.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_poles, 2)``: ``(pole, residue)`` per row.
     """
     coefficients = (2.54647909, 1.27324094, 0.52325856 - contour_scale)
     pole_count = int(max(np.roots(coefficients)))

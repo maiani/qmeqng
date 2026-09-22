@@ -140,6 +140,13 @@ class DiagramRows:
 
     @property
     def size(self) -> int:
+        """How many diagram rows the table holds.
+
+        Returns
+        -------
+        int
+            One row per diagram instance, not per family.
+        """
         return int(self.amplitude_real.size)
 
 
@@ -499,6 +506,26 @@ def population_block(
     families all close onto a population [explainer:sec:W2def].
 
     Returns ``(values, derivatives)``, each keyed by transfer vector.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The pair basis to build on.
+    counting
+        Also build the blocks the second cumulant needs.
+    amplitude_floor
+        Drop diagram rows whose amplitude product falls below this.
+    temperature
+        The shared temperature, or ``None`` to read each channel's own.
+    unequal
+        Route to :mod:`qmeqng.rtd.unequal_integrals`.
+
+    Returns
+    -------
+    tuple of dict
+        ``(blocks, derivatives)``, each transfer vector to its matrix.
     """
     sectors = system.charge_sectors
     rows: list[DiagramRows] = []
@@ -620,6 +647,23 @@ def coherence_blocks(
     energies. So the coinciding case is dropped here, at both ends. The four
     blocks then partition the kernel by whether each outer pair is diagonal,
     and no entry is written twice.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The pair basis to build on.
+    retained
+        Basis positions of the coherences the reduction keeps, which decides
+        which slices are worth building.
+    counting, amplitude_floor, temperature, unequal
+        As :func:`population_block`.
+
+    Returns
+    -------
+    tuple of dict
+        ``(blocks, derivatives)``, each transfer vector to its matrix.
     """
     sectors = system.charge_sectors
     pairs = basis.pairs
@@ -774,6 +818,24 @@ def second_order_kernel(
     Nothing else about the assembly changes: the enumeration, the cut energies,
     the insertion and the bandwidth cancellation are all blind to a thermal bias
     [explainer:sec:dTsafe].
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    basis
+        The pair basis to build on.
+    counting
+        Also build the blocks the second cumulant needs.
+    amplitude_floor
+        Drop diagram rows whose amplitude product falls below this.
+    retained
+        Basis positions of the coherences the reduction keeps.
+
+    Returns
+    -------
+    Kernel
+        Transfer-resolved blocks and their Laplace derivatives.
     """
     if basis is None:
         basis = PairBasis.from_charges(system.charges)

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .fockspace import FockSpace
+from .fockspace import FockSpace, Operator
 from .system import Channel
 
 SPINFUL: tuple[str, str] = ("up", "dn")
@@ -55,7 +55,13 @@ class Lead:
     spins: Sequence[str] | None = SPINFUL
 
     def channels(self) -> list[Channel]:
-        """One :class:`~qmeqng.system.Channel` per spin label."""
+        """One :class:`~qmeqng.system.Channel` per spin label.
+
+        Returns
+        -------
+        list of Channel
+            One per spin label, sharing this lead's ``mu`` and temperature.
+        """
         if not self.spins:
             return [
                 Channel(
@@ -80,10 +86,23 @@ class Lead:
 
     @property
     def channel_names(self) -> tuple[str, ...]:
+        """The channel names this lead contributes.
+
+        Returns
+        -------
+        tuple of str
+            ``"<lead>.<spin>"`` for each spin label.
+        """
         return tuple(channel.name for channel in self.channels())
 
     def charge_counter(self) -> dict[str, float]:
-        """Weights that count every electron crossing this lead."""
+        """Weights that count every electron crossing this lead.
+
+        Returns
+        -------
+        dict
+            Channel name to ``1.0``, ready for ``solve(counters=...)``.
+        """
         return {name: 1.0 for name in self.channel_names}
 
     def spin_counter(self) -> dict[str, float]:
@@ -92,6 +111,12 @@ class Lead:
         Meaningful only for exactly two spin labels; a spinless or fully
         polarised lead has no spin current to speak of, and saying so beats
         returning zeros.
+
+        Returns
+        -------
+        dict
+            Channel name to ``+-0.5``; empty when there are not exactly two spin
+            labels.
         """
         if not self.spins or len(self.spins) != 2:
             raise ValueError(
@@ -102,7 +127,18 @@ class Lead:
 
 
 def channels_of(leads: Sequence[Lead]) -> list[Channel]:
-    """Every lead's channels, in lead order then spin order."""
+    """Every lead's channels, in lead order then spin order.
+
+    Parameters
+    ----------
+    leads
+        The leads, in the order the channels should follow.
+
+    Returns
+    -------
+    list of Channel
+        Lead order first, spin order within a lead.
+    """
     return [channel for lead in leads for channel in lead.channels()]
 
 
@@ -115,6 +151,18 @@ def counters_of(
     -- there is no privileged set of counted quantities in the core
     [explainer:eq:kweight], so this is a convenience and not a definition. Pass
     your own mapping to ``solve`` for anything else, energy and heat included.
+
+    Parameters
+    ----------
+    leads
+        The leads to build counters for.
+    spin
+        Also emit a spin counter per lead that has two spin labels.
+
+    Returns
+    -------
+    dict
+        Counter name to its channel weighting.
     """
     counters: dict[str, dict[str, float]] = {}
     for lead in leads:
@@ -129,7 +177,7 @@ def dark_mode_number(
     coupling: Mapping[str, complex],
     *,
     spins: Sequence[str] | None = SPINFUL,
-):
+) -> Operator:
     """Occupation of the site combination a lead does **not** couple to.
 
     With coupling ``{a: g1, b: g2}`` the dark combination is
@@ -146,6 +194,20 @@ def dark_mode_number(
 
     Defined for a two-site coupling vector, where the orthogonal complement is
     unique.
+
+    Parameters
+    ----------
+    space
+        The Fock space the modes live on.
+    coupling
+        Mode name to that lead's amplitude.
+    spins
+        Spin suffixes to sum over, or ``None`` for a spinless space.
+
+    Returns
+    -------
+    Operator
+        The number operator of the dark combination.
     """
     sites = list(coupling)
     if len(sites) != 2:

@@ -66,7 +66,7 @@ from typing import Any
 
 import numpy as np
 
-from .fockspace import FockSpace
+from .fockspace import FockSpace, Operator
 from .system import Channel, System
 
 SQRT_TWO_PI = float(np.sqrt(2.0 * np.pi))
@@ -138,7 +138,7 @@ def hamiltonian_from_qmeq(
     *,
     herm_hs: bool = True,
     herm_c: bool = False,
-):
+) -> Operator:
     """Build ``H_dot`` from QmeQ's ``hsingle`` and ``coulomb``.
 
     ``hsingle[(i, j)]`` is the single-particle matrix element
@@ -158,6 +158,25 @@ def hamiltonian_from_qmeq(
     ``herm_c`` follows QmeQ's default of ``False``: Coulomb partners are *not*
     auto-added, because the standard keys are already Hermitian and adding a
     partner would double them.
+
+    Parameters
+    ----------
+    space
+        The Fock space to build on.
+    hsingle
+        QmeQ's ``hsingle``: ``(i, j)`` to ``h_ij``.
+    coulomb
+        QmeQ's ``coulomb``: ``(m, n, k, l)`` to ``U``. ``None`` for none.
+    herm_hs
+        Add the Hermitian partner of each off-diagonal ``hsingle`` entry,
+        which is QmeQ's default.
+    herm_c
+        Add the Hermitian partner of each ``coulomb`` entry.
+
+    Returns
+    -------
+    Operator
+        ``H_dot`` on ``space``.
     """
     single = _pairs(hsingle, "hsingle")
     interaction = _pairs(coulomb, "coulomb")
@@ -209,6 +228,24 @@ def channels_from_qmeq(
     QmeQ's "leads" are already the independent reservoir species -- spin is
     counted as a separate lead there too -- so the mapping is one to one, and
     the only work is the amplitude conversion documented above.
+
+    Parameters
+    ----------
+    space
+        The Fock space the modes live on.
+    n_leads
+        How many QmeQ lead indices there are.
+    tleads
+        QmeQ's ``tleads``: ``(lead, mode)`` to the amplitude.
+    mulst, tlst
+        QmeQ's per-lead chemical potential and temperature.
+    names
+        Channel names, or ``None`` to number them.
+
+    Returns
+    -------
+    list of Channel
+        One per lead index, in that order.
     """
     amplitudes = _pairs(tleads, "tleads")
     potentials = _lead_values(mulst, n_leads, "mulst")
@@ -271,6 +308,26 @@ def system_from_qmeq(
     ... )
     >>> system.n_states, system.n_channels
     (4, 4)
+
+    Parameters
+    ----------
+    nsingle
+        How many single-particle modes.
+    hsingle, coulomb
+        As :func:`hamiltonian_from_qmeq`.
+    nleads, tleads, mulst, tlst
+        As :func:`channels_from_qmeq`.
+    modes
+        Mode names, or ``None`` to number them.
+    lead_names
+        Channel names, or ``None`` to number them.
+    herm_hs, herm_c
+        As :func:`hamiltonian_from_qmeq`.
+
+    Returns
+    -------
+    System
+        Diagonalised, ready for :func:`qmeqng.solve`.
     """
     if unsupported:
         lines = [

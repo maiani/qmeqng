@@ -30,8 +30,12 @@ reference key warrants a stricter positivity bound than plotting a sweep.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
+    from .result import Result
 
 # Identity tolerances, relative to the natural scale of each quantity. A few
 # hundred eps: the stationary solve is an SVD plus one inverse iteration, and
@@ -103,6 +107,22 @@ class Diagnostics:
         with a bare resolvent. A first-order kernel retains no coherences and
         divides by nothing, so a tiny splitting does not threaten it; a Lindblad
         generator keeps them all.
+
+        Parameters
+        ----------
+        identity_tolerance
+            How far the trace may sit from one.
+        max_negativity
+            How negative a population may be.
+        max_coupling_ratio
+            Largest ``Gamma / T`` the method is screened for.
+        min_gap_ratio
+            Smallest splitting-over-broadening an elimination may rest on.
+
+        Returns
+        -------
+        list of str
+            One sentence per failed screen, worst first; empty if all passed.
         """
         found: list[tuple[float, str]] = []
 
@@ -167,6 +187,11 @@ class Diagnostics:
         """Raise :class:`DomainError` listing every failed screen.
 
         Accepts the same keyword limits as :meth:`problems`.
+
+        Raises
+        ------
+        DomainError
+            Listing every failed screen. Returns ``None`` when all passed.
         """
         problems = self.problems(**limits)
         if problems:
@@ -183,12 +208,22 @@ class Diagnostics:
         return "\n".join(problems)
 
 
-def diagnose(result) -> Diagnostics:
+def diagnose(result: Result) -> Diagnostics:
     """Measure every screen on one result.
 
     Takes a :class:`~qmeqng.result.Result` rather than being a method on it so
     that this module imports nothing from the solve path, and so a caller can
     screen a density matrix that came from somewhere else.
+
+    Parameters
+    ----------
+    result
+        A solved :class:`~qmeqng.result.Result`.
+
+    Returns
+    -------
+    Diagnostics
+        The measured screens; nothing is raised until ``check()`` is called.
     """
     system = result.system
     density = np.asarray(result.density)
@@ -262,6 +297,20 @@ def splitting_over_broadening(
 
     ``inf`` when no charge sector holds two states, since then there is no
     coherence to eliminate and no ratio to bound.
+
+    Parameters
+    ----------
+    energies
+        ``(n_states,)``; the eigenenergies.
+    charges
+        ``(n_states,)``; their particle numbers.
+    rates
+        ``(n_states,)``; the escape rates, which set the broadening.
+
+    Returns
+    -------
+    float
+        The smallest same-charge ratio, or ``inf`` when no pair shares a charge.
     """
     energies = np.asarray(energies, dtype=float)
     charges = np.asarray(charges)

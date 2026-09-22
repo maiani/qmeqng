@@ -102,6 +102,13 @@ class Reduction:
 
     @property
     def n_retained_coherences(self) -> int:
+        """How many coherences survived the partition.
+
+        Returns
+        -------
+        int
+            Retained positions beyond the populations.
+        """
         return int(self.retained.size - self.basis.n_populations)
 
     def expand(self, vector: np.ndarray) -> np.ndarray:
@@ -109,6 +116,16 @@ class Reduction:
 
         The eliminated entries are left at zero. Recovering their values needs
         :func:`eliminated_coherences`, which requires the source blocks.
+
+        Parameters
+        ----------
+        vector
+            ``(n_retained,)``; a solution on the retained set.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(basis.size,)``, with the eliminated entries at zero.
         """
         full = np.zeros(self.basis.size, dtype=complex)
         full[self.retained] = vector
@@ -120,6 +137,17 @@ def escape_rates(population_block: np.ndarray) -> np.ndarray:
 
     Read off the diagonal of the population block, where trace preservation put
     minus the sum of the outgoing rates [explainer:eq:W1].
+
+    Parameters
+    ----------
+    population_block
+        ``(n_populations, n_populations)``; the ``dd`` block of a first-order
+        kernel.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_populations,)``, non-negative.
     """
     return -np.real(np.diag(population_block))
 
@@ -132,7 +160,27 @@ def retention_mask(
     mode: str = ELIMINATE,
     threshold: float = DEFAULT_THRESHOLD,
 ) -> np.ndarray:
-    """Which basis positions to retain. Populations are always retained."""
+    """Which basis positions to retain. Populations are always retained.
+
+    Parameters
+    ----------
+    basis
+        The full pair basis.
+    energies
+        ``(n_states,)``; the eigenenergies.
+    rates
+        ``(n_populations,)``; the escape rates, which set the broadening.
+    mode
+        ``KEEP``, ``ELIMINATE`` or ``AUTO``. ``AUTO`` retains a coherence whose
+        splitting is not large against the broadening.
+    threshold
+        The splitting-over-broadening ratio ``AUTO`` compares against.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean, ``(basis.size,)``, true on the retained positions.
+    """
     if mode not in MODES:
         raise ReductionError(f"unknown mode {mode!r}; expected one of {MODES}")
     keep = np.zeros(basis.size, dtype=bool)
@@ -175,6 +223,12 @@ def reduce_generator(
         [explainer:eq:K2]. Setting it False is the exact reduction of the given
         blocks, which a test uses to confirm that the two agree away from
         degeneracy and to show which one degrades near it.
+
+    Returns
+    -------
+    tuple
+        ``(reduced_generator, reduction)``; the generator is complex and
+        ``(n_retained, n_retained)``.
     """
     retained = np.flatnonzero(keep)
     eliminated = np.flatnonzero(~keep)
@@ -226,6 +280,26 @@ def bare_resolvent_diagonal(
     Clamping the splitting would return a large finite number in place of a
     divergence, which is worse than failing: the answer would look like an
     answer. The fix is to retain that pair.
+
+    Parameters
+    ----------
+    basis
+        The full pair basis.
+    energies
+        ``(n_states,)``; the eigenenergies.
+    positions
+        The eliminated positions to build the resolvent on.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(len(positions),)`` -- the diagonal only.
+
+    Raises
+    ------
+    ReductionError
+        If an eliminated position has no splitting to divide by, which is the
+        degenerate case the reduction cannot handle.
     """
     pairs = basis.pairs[positions]
     splitting = energies[pairs[:, 0]] - energies[pairs[:, 1]]
@@ -265,6 +339,24 @@ def reduce_kernel(
     truncation [explainer:eq:K2] -- keeping it there would be a different
     approximation (nonsecular Redfield), which this package reaches by retaining
     the coherences instead of eliminating them.
+
+    Parameters
+    ----------
+    kernel
+        The transfer-resolved kernel to reduce.
+    energies
+        ``(n_states,)``; the eigenenergies.
+    keep
+        Boolean, ``(basis.size,)``; the retention mask.
+    include_coupling
+        Fold the eliminated block back in through a Schur complement. At first
+        order the coupling term is ``Gamma^2`` and beyond the truncation, so
+        eliminating there means dropping rather than complementing.
+
+    Returns
+    -------
+    tuple
+        ``(reduced_kernel, reduction)``.
     """
     basis = kernel.basis
     retained = np.flatnonzero(keep)
@@ -336,6 +428,24 @@ def eliminated_coherences(
     coherence-sensitive observables are exactly the ones that discriminate
     between methods, so a solver that eliminates a coherence still has to be
     able to say what its value was.
+
+    Parameters
+    ----------
+    reduction
+        The partition that produced ``retained_state``.
+    generator
+        The full generator the reduction came from.
+    retained_state
+        ``(n_retained,)``; the solved retained part.
+    energies
+        ``(n_states,)``; the eigenenergies.
+    bare_resolvent
+        Use the bare ``[z - L_0]^-1`` rather than the dressed one.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(n_eliminated,)``.
     """
     if reduction.eliminated.size == 0:
         return np.zeros(0, dtype=complex)
@@ -368,6 +478,28 @@ def density_matrix(
     ``rho_n`` is retained through ``H_T^(2X-2)``, so at ``X = 1`` it vanishes
     identically [explainer:eq:K2]. Reconstructing it there would divide by a
     level splitting to produce a quantity the truncation sets to zero.
+
+    Parameters
+    ----------
+    reduction
+        The partition that produced ``retained_state``.
+    generator
+        The full generator the reduction came from.
+    retained_state
+        ``(n_retained,)``; the solved retained part.
+    energies
+        ``(n_states,)``; the eigenenergies.
+    n_states
+        The dimension to write back into.
+    bare_resolvent
+        Passed through to :func:`eliminated_coherences`.
+    reconstruct
+        Recover the eliminated coherences instead of leaving them at zero.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(n_states, n_states)``, Hermitised.
     """
     full = reduction.expand(retained_state)
     if reconstruct:
