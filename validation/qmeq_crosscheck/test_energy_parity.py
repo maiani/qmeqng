@@ -172,3 +172,91 @@ def test_the_two_placements_agree_only_where_no_pair_is_split():
 
     cut, vertex = currents(0.2)
     assert abs(cut - vertex) > 1e-4, (cut, vertex)
+
+
+# Three leads and a flux, which is what makes a first-order current odd in the
+# flux at all; the amplitude convention differs between the packages and is
+# anchored below rather than assumed.
+FLUX_LEVELS = (0.35, -0.22)
+FLUX_HOP = 0.18 + 0.11j
+FLUX_COUPLING = np.array([[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex)
+FLUX_COUPLING[0, 1] *= np.exp(0.7j)
+FLUX_COUPLING[1, 0] *= np.exp(-0.4j)
+FLUX_COUPLING[2, 1] *= np.exp(1.3j)
+FLUX_MU = (0.6, -0.6, 0.15)
+FLUX_TEMPERATURE = (0.40, 0.65, 0.95)
+
+
+def _three_lead_ours(scale, method, *, reversed_):
+    from qmeqng.fockspace import FockSpace as Space
+
+    space = Space(["a", "b"])
+    hop = np.conj(FLUX_HOP) if reversed_ else FLUX_HOP
+    amplitude = np.sqrt(scale) * (
+        np.conj(FLUX_COUPLING) if reversed_ else FLUX_COUPLING
+    )
+    hamiltonian = (
+        FLUX_LEVELS[0] * space.n("a") + FLUX_LEVELS[1] * space.n("b")
+        + hop * space.transfer("a", "b")
+        + np.conj(hop) * space.transfer("b", "a")
+    )
+    channels = [
+        Channel(f"c{lead}", mu=FLUX_MU[lead], temperature=FLUX_TEMPERATURE[lead],
+                coupling={"a": amplitude[lead, 0], "b": amplitude[lead, 1]})
+        for lead in range(3)
+    ]
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    return ng.solve(system, method, counting=False).current["c0"]
+
+
+def _three_lead_theirs(scale, kerntype, *, reversed_):
+    # QmeQ's ``tleads`` entry is the **conjugate** of this package's amplitude.
+    # With real amplitudes, or with two leads, no rate sees the difference --
+    # ``pyPauli`` reproduces ``Davies`` to 4e-16 under either choice. Here it is
+    # 13% of the current, and the choice is fixed by the sign of the flux-odd
+    # part against ``validation/negf``, which is the only phase-sensitive
+    # anchor available.
+    hop = FLUX_HOP if reversed_ else np.conj(FLUX_HOP)
+    amplitude = np.sqrt(scale) * (
+        np.conj(FLUX_COUPLING) if reversed_ else FLUX_COUPLING
+    )
+    extra = {"principal_part": "omit"} if "indblad" in kerntype else {}
+    builder = qmeq.Builder(
+        nsingle=2,
+        hsingle={(0, 0): FLUX_LEVELS[0], (1, 1): FLUX_LEVELS[1], (0, 1): hop},
+        coulomb={}, nleads=3,
+        tleads={(lead, mode): amplitude[lead, mode] / np.sqrt(2.0 * np.pi)
+                for lead in range(3) for mode in range(2)},
+        mulst=dict(enumerate(FLUX_MU)), tlst=dict(enumerate(FLUX_TEMPERATURE)),
+        dband=1.0e5, kerntype=kerntype, itype=1, **extra,
+    )
+    builder.solve()
+    return float(builder.current[0])
+
+
+@pytest.mark.qmeq
+@pytest.mark.parametrize("scale", [0.08, 0.02])
+def test_the_flux_odd_current_matches_qmeqs_own_lindblad(scale):
+    """The one measurement that separates the method from this transcription.
+
+    A first-order Lindblad gives a flux-odd current about half again the exact
+    one, and that overshoot is the method's: QmeQ's ``pyLindblad`` is the same
+    square-root construction written independently in a different convention,
+    and it lands on the same number to machine precision. An implementation
+    defect could not survive that; only the closure could.
+
+    ``pyPauli`` against ``Davies`` is the control that fixes the amplitude
+    convention's magnitude, and is *not* enough to fix its phase -- it agrees
+    under either conjugation, which is why the sign is anchored elsewhere.
+    """
+    ours = (_three_lead_ours(scale, ng.ULE(lamb_shift="none"), reversed_=False)
+            - _three_lead_ours(scale, ng.ULE(lamb_shift="none"), reversed_=True))
+    theirs = (_three_lead_theirs(scale, "pyLindblad", reversed_=False)
+              - _three_lead_theirs(scale, "pyLindblad", reversed_=True))
+    assert abs(ours) > 1e-6, "a zero would satisfy this vacuously"
+    assert ours == pytest.approx(theirs, rel=1e-10)
+
+    secular = _three_lead_ours(scale, ng.Davies(lamb_shift="none"), reversed_=False)
+    assert secular == pytest.approx(
+        _three_lead_theirs(scale, "pyPauli", reversed_=False), rel=1e-12
+    )

@@ -446,6 +446,13 @@ def test_only_the_second_order_current_can_see_the_time_reversed_device():
     cheaper check -- occupations, Pauli rates, first-order currents, and any
     model with real amplitudes or one mode per lead -- agrees exactly whichever
     convention is used.
+
+    What this detects is the convention, not a physical flux-odd current. Two
+    terminals with one channel each make the exact transmission even in the
+    flux at every coupling, so the difference measured here is the truncation's
+    own and the exact answer has none; it takes a third lead for the exact
+    current to become flux-odd.
+    ``validation/negf/test_flux_parity.py`` grades both cases.
     """
     seen = []
     for scale in SECOND_ORDER_SCALES:

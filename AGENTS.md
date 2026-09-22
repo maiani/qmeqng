@@ -33,10 +33,10 @@ In scope:
   than conflated;
 - RTD kernels at order 1 and 2. Order 3 is enumerated but its integrals are
   deferred indefinitely: nothing depends on them;
-- counting statistics for charge and spin. Energy and heat are the next thing,
-  and the checks they unlock — energy
-  conservation, the second law, Onsager reciprocity at `-B`, the fluctuation
-  theorem under a thermal bias — are the reason, not the heat cumulants;
+- counting statistics for charge and spin. Energy and heat are first order
+  today and second order open, and the checks they unlock — energy
+  conservation, the second law, Onsager reciprocity, the fluctuation theorem
+  under a thermal bias — are the reason, not the heat cumulants;
 - the reductions: population-only, partial (slow/fast), and full retention of
   coherences;
 - unequal lead temperatures;
@@ -314,41 +314,90 @@ yet uses. The
 high-order heat cumulants come along free and are not the reason to build any
 of it.
 
-**What it unlocks is checks**, which is the actual argument. Four of them need
+**What it unlocks is checks**, which is the actual argument. Five of the six
+have passed; the sixth is the one that waits on the counting field. Four need
 no oracle at all:
 
 1. **Energy conservation.** `sum_alpha J_E^alpha = 0` in a stationary state
-   with no driving — the energy twin of the current-conservation test the suite
-   already runs, and it fails loudly if a diagram's energy weight is misplaced.
-2. **The second law.** Entropy production
-   `sigma = sum_alpha (J_E^alpha - mu_alpha J_N^alpha) / T_alpha` must be
-   non-negative at every operating point. A truncated kernel is not guaranteed
-   to respect it outside its validity regime, which is what makes a violation
-   informative rather than fatal.
-3. **Onsager reciprocity.** The charge--heat cross-coefficients satisfy
-   `L_12(B) = L_21(-B)` in linear response. The `-B` form is testable here and
-   not in QmeQ, because it is exactly the complex-amplitude case that kernel
-   declines.
-4. **Tight coupling.** On a single resonant level `J_E = (epsilon - mu) J_N`
-   exactly, so the first energy moment has a closed form to be graded against.
+   with no driving, at `1e-13` for `RTD1`, `Davies` and `ULE`. Orienting the
+   energy blocks the way the charge selector is oriented breaks it, which is
+   what forces the unsigned transfer.
+2. **The second law.** Entropy production `sigma = -sum_alpha J_Q^alpha /
+   T_alpha` is non-negative at a voltage bias and at a thermal bias. It is the
+   only check that constrains the charge and energy currents jointly, so a
+   wrong `mu` in the heat subtraction survives every other check here and fails
+   this one.
+3. **Onsager reciprocity.** `L_ij(B) = L_ji(-B)` for the four-by-four response
+   matrix of a three-lead dot about equilibrium, with the affinities
+   `A_N^r = mu_r/T_r - mu_ref/T_ref` and `A_E^r = 1/T_ref - 1/T_r` and the last
+   lead as the reference, whose pair conservation removes. `RTD1` and `Davies`
+   satisfy it exactly: what remains is the difference quotient's own `O(h^2)`,
+   and it falls as `h^2`. ULE does not, at `O(Gamma^2)` — beyond the order a
+   first-order kernel claims, and the same shape as the Lamb shift against
+   conservation. It is what grades the charge--energy *cross* coefficients
+   against each other, which no sum rule and no single-level identity reaches.
+
+   The `-B` half of it is written but not yet independent, and the reason is
+   sharper than a truncation. On a non-degenerate spectrum the first-order
+   stationary state comes back exactly diagonal, so it is fixed by `|M|^2`
+   rates and conjugating every amplitude leaves it alone: `L(-B) = L(B)`
+   *exactly*, and the Casimir form collapses onto the symmetric Onsager one.
+   Not because the kernel is covariant — the first-order generator does move
+   under the reversal, in its `dn` and `nd` blocks — but because the state is
+   not. What is missing is real: with three leads the exact current has a
+   flux-odd part one power of `Gamma` down on itself, which `RTD2` recovers to
+   a few per cent and first order returns none of. That makes the `-B` form an
+   argument for second order rather than something first order settles. What
+   first order does hold over QmeQ here is narrower and still real: the
+   complex-amplitude case runs at all, where QmeQ's kernel returns `NaN`.
+
+   Graded on the charge block, where `Redfield` and second order come in on
+   equal terms, every closure violates exactly one order beyond what it claims:
+   roundoff for `RTD1` and `Davies`, `O(Gamma)` for `Redfield` and ULE,
+   `O(Gamma^2)` for `RTD2`. `Redfield`'s row recovers `Seja2016` at reversed
+   flux rather than at zero field — though not its cause, which is the
+   principal-value terms, and the ULE generator graded here has none. ULE's
+   failure is the geometric-mean closure populating coherences that carry the
+   loop phase, and the residual is entirely that flux-odd part failing to be
+   antisymmetric.
+
+   How much it matters is one number: a first-order kernel's own error against
+   the exact current is about **five times the whole flux-odd part**, at every
+   coupling. Nothing at first order resolves that sector, so `RTD1` returning
+   none of it and ULE returning half again too much are both inside the same
+   bar, and neither is an accuracy statement. `RTD2` lands within a per cent.
+   What survives is the symmetry, which an error bar does not soften. This also
+   retires the memory-dressing question of `NathanRudner2024`: its correction is
+   `O(Gamma tau)`, the size of that same bar, so it cannot change the
+   conclusion either way. `docs/derivations.md` §4.4 carries the numbers and
+   what an implementation of `V^{-1}` would still have to derive.
+4. **Tight coupling.** On a single non-degenerate level every electron carries
+   `epsilon`, so `J_E = epsilon J_N` exactly — to `1e-10` — and hence
+   `J_Q^alpha = (epsilon - mu_alpha) J_N^alpha`. An analytic identity rather
+   than a sum rule, so it is what fixes the overall normalisation of the
+   weight, which no conservation law can.
 
 And two use an oracle:
 
-5. **QmeQ, for real amplitudes.** Its `energy_current` works there and agrees
-   across `RTD`, `Pauli`, `1vN`, `Redfield` and `Lindblad`, so it is both a
-   cross-package and a cross-kernel check — available today, no new code on
-   that side.
+5. **QmeQ, for real amplitudes.** Its `energy_current` agrees with this
+   package's at `1e-9` against `pyPauli` and `pyLindblad`, which is both a
+   cross-package and a cross-kernel check. The flux case has an oracle as well:
+   `validation/negf`'s `current_analytic` takes an `energy_power` and a
+   `mu_shift`, so the same Landauer integral returns the energy and heat
+   currents and grades the `Gamma^2` error order with a flux as without.
 6. **The fluctuation theorem** of step 3 below, which under a thermal bias
    cannot be *stated* without the energy counting field: the symmetry carries
    two affinities, `A_N = mu_L/T_L - mu_R/T_R` and `A_E = 1/T_R - 1/T_L`, and
    the second vanishes only at equal temperatures. Charge counting alone
    certifies nothing once `T_L != T_R`, which is exactly where the certificate
-   is wanted.
+   is wanted. This is the one still open, and it is behind the second-order
+   wall above rather than behind effort.
 
-*Ends when*: 1-5 pass, with 5 covering the real-amplitude case and the flux
-case resting on 1-4 until an `U = 0` energy oracle exists. `validation/negf`
-computes particle currents only (`current_analytic`), so that integral would be
-an extension of this work rather than something to call.
+*Ends when*: `energy=True` is accepted at second order — which needs the
+reduced objects `P'` and `Q'` and a symbolic `D` held through assembly — and 6
+closes on top of it. Checks 1-5 pass today and become regression tests for that
+work rather than being redone; what second order adds to 3 is a flux-odd part,
+which is what would make its `-B` half independent of its `+B` half.
 
 ### 2. Regenerate the benchmark points
 

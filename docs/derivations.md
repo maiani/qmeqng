@@ -326,3 +326,132 @@ of a diagram that §4.2 records as having none, and it holds at equal
 temperatures too. The equal-temperature path still uses the pole expansion,
 because switching it is a performance question and not a correctness one, and
 the two agree on observables to the expansion's own accuracy.
+
+### 4.4 What a first-order kernel cannot see about a flux
+
+Onsager--Casimir reciprocity, `L_ij(B) = L_ji(-B)` for the response matrix of
+the affinities `A_N^r = mu_r/T_r - mu_ref/T_ref` and `A_E^r = 1/T_ref - 1/T_r`,
+is the only available check that grades the charge--energy *cross* coefficients
+against each other rather than each current against itself. `RTD1` and `Davies`
+satisfy it exactly; what `tests/test_energy_transport.py` measures as a
+residual is the difference quotient's own `O(h^2)`, and it falls as `h^2`.
+
+**The `-B` in it is not yet independent of `+B`, and the reason is the state
+rather than the kernel.** On a non-degenerate spectrum the first-order
+stationary density matrix comes back exactly diagonal: the coherences are not
+sourced at this order, so the state is fixed by `|M|^2` rates, and conjugating
+every amplitude leaves those alone. Every current is then exactly even in the
+flux, `L(-B) = L(B)`, and the Casimir relation collapses onto the symmetric
+Onsager one. It is worth being precise about what is *not* true here: the
+first-order generator is **not** covariant under the reversal — its `dn` and
+`nd` blocks move, by half their own size — so the evenness is a property of the
+stationary solution and not an identity of the kernel elements. The naive
+argument that a real Fermi factor at a real transition energy makes
+`W(-B) = conj(W(B))` fails on the Hamiltonian term alone, whose `-i(E_a - E_b)`
+is unchanged by the reversal.
+
+**What the evenness costs is a real effect, and it is measurable.** Two
+terminals with one channel each cannot show it: a two-by-two unitary `S` has
+`|S_LR| = |S_RL|`, so with `S(B)^T = S(-B)` the transmission is even in the flux
+at every coupling and the exact current has no flux-odd part to miss. With
+three leads it does, one power of `Gamma` down on the current — at leading
+order the dot propagator is Hermitian and `|G_ab| = |G_ba|`, and it is the
+`i Gamma / 2` correction that separates them. `RTD2` recovers that part to a few
+per cent; every first-order kernel but ULE returns exactly none of it.
+`validation/negf/test_flux_parity.py` grades all of this against the scattering
+result, and it is also what says that the flux-odd difference
+`tests/test_qmeq_crosscheck.py` uses to detect a conjugated amplitude
+convention is, in its two-terminal model, the truncation's own.
+
+**The pathology is not new, and the prior art names a different cause.**
+`Seja2016` grades the same pair of coefficients — `T dI/dDeltaT` against
+`dE_dot/dV` — on a two-lead double dot, and finds the Pauli equation exact,
+Redfield and 1vN violating by 22% and 40% with `Delta/L` of order `Gamma`, and
+2vN exact at `U = 0`. It also finds the energy current more fragile than the
+particle current, which is reproduced here: ULE's flux-odd energy current is
+about a thousand times its flux-odd charge current in relative terms.
+
+Its mechanism, though, is the **principal-value** content: dropping the
+`-i Gamma / 2` terms takes the violation from 22-40% to 3%, and the paper
+states it "does not occur if the terms `-i Gamma / 2` are neglected". That is
+not what fails here. `lamb_shift("none")` returns an exactly zero matrix and
+the ULE dissipator's weights are real square roots of Fermi factors, so the
+generator graded in `test_the_universal_lindblad_closure_breaks_reciprocity_at
+_its_own_order` has no principal-value content at all — and both Lamb-shift
+weights give the same exponent. The violation here is the geometric-mean
+closure populating coherences, not a principal value. `TupkaryEtAl2022` is the
+general statement behind both: GKLS form forces either broken thermalisation or
+inaccurate energy-eigenbasis coherences, and the inaccurate coherences break
+conservation laws in the steady state. Neither paper has a magnetic field,
+a flux, or a Casimir form in it.
+
+**How much of this matters is settled by one number.** A first-order kernel's
+own disagreement with the exact current is about **five times the whole
+flux-odd part**, at every coupling, with a ratio that does not drift — both are
+`O(Gamma^2)`, so the ordering is structural. Nothing at first order resolves
+the flux-odd sector at all. `RTD1` returning exactly zero for it and ULE
+returning half again too much sit inside the same bar, and neither is an
+accuracy statement about its closure. `RTD2`, which does claim that order,
+lands within a per cent of the exact value.
+
+The overshoot is also the *method's* and not this transcription's, which is
+worth separating because they would look identical from inside one package:
+QmeQ's `pyLindblad` is the same square-root construction written independently
+in a different convention, and it reproduces the flux-odd current to `5e-15`,
+ratio 1.4747 against exact on both sides, at every coupling. Its own Casimir
+residual scales at `O(Gamma)` too. So the closure is implemented faithfully and
+the closure is what overshoots.
+
+So there is no ULE pathology here beyond the generic one, and the earlier
+reading of the 47% overshoot as an uncontrolled sector was wrong: it is an
+`O(Gamma^2)` error in a kernel accurate to `O(Gamma)`, which is the order
+everything here is allowed to be wrong at. What does survive is the
+*symmetry* statement, which error bars do not soften — an exact relation is
+respected or it is not — and that is graded per closure in the charge block,
+where every kernel including `Redfield` and second order can be compared on
+equal terms:
+
+| closure | relative reciprocity residual |
+|---|---|
+| `RTD1`, `Davies` | roundoff, at any coupling |
+| `Redfield` | `O(Gamma)` |
+| ULE | `O(Gamma)` |
+| `RTD2` | `O(Gamma^2)` |
+
+Each violates exactly one order beyond what it claims, and `Redfield`'s row is
+`Seja2016`'s published result recovered at reversed flux rather than at zero
+field. `RTD1` and `Davies` do not violate it at any order, because a diagonal
+stationary state cannot.
+
+**The memory-dressing question is therefore no longer decisive.**
+`NathanRudner2024` prescribes reading observables in the dressed frame,
+`O' = V^{-1 dagger}[O]`, and this package reads the bare ones — but the
+correction that makes is `O(Gamma tau)` relative, which is the size of the
+first-order error bar itself, and the quantity it would repair is five times
+smaller than that bar. Whether the dressing removes the flux-odd part or not,
+the conclusion above is unchanged, because no first-order kernel claims that
+quantity either way. Implementing `V^{-1}` is recorded in
+`docs/references.md` as a formula rather than pursued here, and two things
+would have to be settled before it could be: the paper develops the dressing
+for bosonic baths and system observables, while what is wanted here is the
+fermionic multi-lead case and a *lead* current, which is a superoperator trace
+rather than `Tr[rho O]`. Neither gap is filled by the paper, so an
+implementation would be a derivation of its own and would need an oracle of its
+own.
+
+**ULE is the exception among first-order kernels, and the failure is located.**
+Its geometric-mean closure [explainer:eq:geom] keeps one jump operator per
+channel rather than one per transition, which is exactly what populates
+coherences at first order; a coherence between states reached through different
+leads carries the loop phase, so its response matrix acquires a flux-odd part.
+Having one is not a defect — the exact current has one at the same order, and
+the size it gets is inside its own error bar (it overshoots by about half at
+three leads, stably across couplings and lead temperatures, and is nonzero at
+two terminals where the exact value is identically zero). The defect is the
+*shape*: Casimir requires that part to be antisymmetric and it is not.
+Splitting the reciprocity residual puts essentially all of it in
+`L_odd + L_odd^T`, with the even sector symmetric one further power of `Gamma`
+down. That violation lives at `O(Gamma^2)`, one power beyond the order a
+first-order kernel asserts — the same relationship the Lamb shift has to energy
+conservation, and the reason both are recorded as fitted exponents rather than
+as tolerances.

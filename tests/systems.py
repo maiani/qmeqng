@@ -8,7 +8,7 @@ exact reference exists.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -51,6 +51,22 @@ class Noninteracting:
 
     def couplings_at(self, scale: float) -> np.ndarray:
         return np.sqrt(scale) * self.coupling
+
+
+def _quadratic(space: FockSpace, single_particle: np.ndarray):
+    """The many-body operator of a single-particle matrix ``h_ij``."""
+    modes = list(space.modes)
+    return sum(
+        (
+            single_particle[i, j] * (
+                space.n(modes[i]) if i == j
+                else space.transfer(modes[i], modes[j])
+            )
+            for i in range(len(modes))
+            for j in range(len(modes))
+        ),
+        0.0 * space.n(modes[0]),
+    )
 
 
 def _lead_temperatures(temperature) -> np.ndarray:
@@ -170,26 +186,31 @@ def rotate_modes(
         [sin * np.exp(-1j * phase), cos],
     ], dtype=complex)
     single_particle = unitary.conj().T @ model.single_particle @ unitary
-    space = model.space
-    modes = list(space.modes)
-    hamiltonian = sum(
-        (
-            single_particle[i, j] * (
-                space.n(modes[i]) if i == j
-                else space.transfer(modes[i], modes[j])
-            )
-            for i in range(len(modes))
-            for j in range(len(modes))
-        ),
-        0.0 * space.n(modes[0]),
-    )
-    return Noninteracting(
-        space=space,
-        hamiltonian=hamiltonian,
+    return replace(
+        model,
+        hamiltonian=_quadratic(model.space, single_particle),
         single_particle=single_particle,
         coupling=model.coupling @ unitary,
-        mu=model.mu,
-        temperature=model.temperature,
+    )
+
+
+def time_reversed(model: Noninteracting) -> Noninteracting:
+    """The same dot with every amplitude conjugated, which is ``B -> -B``.
+
+    Conjugating the single-particle Hamiltonian and the tunnel amplitudes
+    together is the antiunitary operation rather than a gauge choice: it leaves
+    the spectrum and every ``|M|^2`` alone, so only a quantity that resolves the
+    *sign* of a closed loop's phase can tell the two devices apart. The
+    Hamiltonian is rebuilt from the conjugated single-particle matrix rather
+    than conjugated in the Fock basis, so the statement does not rest on that
+    basis being real.
+    """
+    single_particle = np.conj(model.single_particle)
+    return replace(
+        model,
+        hamiltonian=_quadratic(model.space, single_particle),
+        single_particle=single_particle,
+        coupling=np.conj(model.coupling),
     )
 
 
