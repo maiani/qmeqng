@@ -21,6 +21,29 @@ That makes it the anchor for three things the explainer note lists as open:
 - **third order**, whose binding constraint was stated as "no independent
   reference exists" -- expand this to `O(Gamma^3)` and there is one.
 
+## `bruteforce/` -- the exact finite-mode Nakajima--Zwanzig kernel
+
+A dot and a handful of discrete lead levels in one Fock space, with `P`, `Q`,
+`L_0` and `L_T(chi)` written down as matrices and the resolvent inverted. It
+contains no diagram, imports only NumPy and SciPy, and is exact at **any `U`**.
+
+It is the complement of `negf/` rather than a competitor. That reference is
+exact to all orders in the coupling and computes cumulants, but only at
+`U = 0`, so it certifies the *numbers* of a non-interacting dot. This one gives
+up the continuum -- no wide-band limit, no thermodynamic limit, and `z` cannot
+go to zero because a finite mode set has a level spacing -- and in exchange
+certifies the *assembly* of an interacting kernel: fermionic signs, Keldysh
+branch ordering, cut energies, transfer vectors and the coherence blocks, with
+counting fields, at finite `U`.
+
+`test_nz.py` pins its own conventions (11 tests). The one that carries the
+weight builds `Sigma^(2)` and `Sigma^(4)` from the operator expansion and
+compares them against the `lambda` expansion of the exact generator, which is
+obtained by inverting the full dot-and-lead Liouvillian and shares no line of
+code with them; it checks both that the residual falls as `lambda^2`, so
+nothing of the wrong order is present, and that Richardson extrapolation lands
+on the directly constructed self-energy, so the coefficient is right too.
+
 ## `qmeq_crosscheck/` -- comparison against QmeQ
 
 Maps an operating point onto QmeQ's builder and compares assembled observables.
