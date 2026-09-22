@@ -447,7 +447,7 @@ And two use an oracle:
    `validation/negf`'s `current_analytic` takes an `energy_power` and a
    `mu_shift`, so the same Landauer integral returns the energy and heat
    currents and grades the `Gamma^2` error order with a flux as without.
-6. **The fluctuation theorem** of step 4 below, which under a thermal bias
+6. **The fluctuation theorem** of step 5 below, which under a thermal bias
    cannot be *stated* without the energy counting field: the symmetry carries
    two affinities, `A_N = mu_L/T_L - mu_R/T_R` and `A_E = 1/T_R - 1/T_L`, and
    the second vanishes only at equal temperatures. Charge counting alone
@@ -482,7 +482,42 @@ still a Fock space `validation/bruteforce/nz.py` can build.
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 
-### 3. Regenerate the benchmark points
+### 3. The exact non-interacting solution as a method
+
+`ng.solve(system, "NEGF")`: the Landauer/NEGF solution now in
+`validation/negf/`, moved into the package so that a device can be solved
+perturbatively with its interaction and exactly without it, on the same
+object:
+
+    ng.solve(system, "RTD2")
+    ng.solve(system.noninteracting(), "NEGF")
+
+It returns the same `Result`, exact at all orders in `Gamma`, currents,
+cumulants and heat currents, and raises `MethodError` on an interacting
+system, which is one whose many-body spectrum is not that of its
+single-particle `h`. `System.noninteracting()` reads `h` off the one-particle
+sector, so it works for any `System` and drops the *normal-ordered* quartic
+part; say so in its docstring, because a model written as `U (n - 1)^2`
+keeps a one-body shift.
+
+One copy, not two, and the independence that made it an oracle is kept by
+construction rather than by duplication:
+
+- the solver core imports NumPy and SciPy only, never `qmeqng`, and a test
+  asserts that from its imports;
+- the `System` to model conversion is the only code that touches the
+  package, and it is where a shared convention error would enter, as the
+  `conj(g)` one did in `validation/bruteforce/nz.py`. It is graded on its
+  own against a case known by hand, the single level's Lorentzian
+  transmission;
+- `tests/test_negf_orders.py` keeps grading `RTD1` and `RTD2` against it,
+  now importing from the package instead of from `validation/`.
+
+*Ends when*: `"NEGF"` is a method with that firewall test, the
+`validation/negf/` tests pass against the moved module, and nothing under
+`tests/` imports from `validation/` for it.
+
+### 4. Regenerate the benchmark points
 
 Nothing blocks this now: unequal temperatures landed, so thermal-bias points
 are available alongside the degenerate ones.
@@ -511,7 +546,7 @@ are available alongside the degenerate ones.
 *Ends when*: every shipped point is either certified by an independent
 implementation or explicitly marked as not, and the spec names no mechanism.
 
-### 4. Make the trust argument strong enough to stand alone
+### 5. Make the trust argument strong enough to stand alone
 
 The three oracles stay in the authoring pipeline regardless — they cost nothing
 when they are not generating, and they are the only thing that has ever caught
@@ -549,11 +584,11 @@ a silent error here. What would let them be *relied on less*:
    "we believe the interacting degenerate corner" into "it runs nothing the
    graded corners do not".
 
-### 5. A counting-statistics page in `docs/`
+### 6. A counting-statistics page in `docs/`
 
 The one documentation gap the survey found, and nothing has closed it.
 
-### 6. Building and drawing larger models
+### 7. Building and drawing larger models
 
 A Kwant-style layer for describing a device, and for drawing it, above
 `Hubbard`, which today takes named sites, a hopping map and the `chain` and
