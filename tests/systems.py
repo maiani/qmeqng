@@ -3,17 +3,21 @@
 Deliberately built through the public API, so that a test which fails tells you
 something about the library and not about the test's own scaffolding. The
 non-interacting ones are the ones the exact reference in ``validation/negf`` can
-grade; the interacting ones exercise blockade and pair tunnelling, where no
-exact reference exists.
+grade; the interacting ones exercise blockade and pair tunnelling, where that
+reference stops. Some of the interacting ones are nonetheless graded from
+outside, by published closed forms rather than by a solver -- see
+``test_analytic_oracles.py``, and :func:`spin_valve` and :func:`anderson_dot`
+below, which exist for exactly that.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, replace
 
 import numpy as np
 
 from qmeqng.fockspace import FockSpace
-from qmeqng.system import Channel, System
+from qmeqng.system import Channel, DegenerateSubspaceWarning, System
 
 
 @dataclass(frozen=True)
@@ -324,6 +328,137 @@ def serial_double_dot(
                 coupling={"b": np.sqrt(gamma_right)}),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+SPIN_SPACE = FockSpace(["up", "dn"])
+
+
+def spin_operators() -> tuple[object, object]:
+    """``S_y`` and ``S_z`` on :data:`SPIN_SPACE`, in the standard convention.
+
+    ``S_y = (sigma_y)/2`` and ``S_z = (sigma_z)/2`` with ``sigma`` the Pauli
+    matrices in the ``(up, dn)`` basis, so ``<S_y> = -Im rho_{up,dn}`` and
+    ``<S_z> = (rho_{up,up} - rho_{dn,dn}) / 2``. The sign of ``S_y`` is the
+    whole content of the convention and is written out here because the
+    opposite one also reproduces ``|S|`` and fails only the *sign* of the
+    precession angle in :func:`spin_valve`.
+    """
+    spin_y = (
+        -0.5j * SPIN_SPACE.transfer("up", "dn")
+        + 0.5j * SPIN_SPACE.transfer("dn", "up")
+    )
+    spin_z = 0.5 * (SPIN_SPACE.n("up") - SPIN_SPACE.n("dn"))
+    return spin_y, spin_z
+
+
+def spin_valve(
+    *,
+    level: float,
+    charging: float,
+    angle: float,
+    polarisation: float = 1.0,
+    temperature: float = 1.0,
+    bias: float = 1.0e-4,
+    gamma: float = 1.0e-3,
+) -> System:
+    """One spin-degenerate interacting level between two ferromagnets.
+
+    The model of [KonigMartinek2003]: ``H_dot = level * (n_up + n_dn)
+    + charging * n_up n_dn`` with the two leads magnetised along directions
+    enclosing ``angle``. Quantising the dot spin along ``(n_R x n_L)`` puts the
+    magnetisations in the ``x-y`` plane at azimuth ``+-angle/2``, which is
+    [KonigMartinek2003, Eq. (1)]:
+
+        H_T,L = (t / sqrt 2) sum_k (e^{i angle/4} a^dag_Lk c_up
+                                    + e^{-i angle/4} a^dag_Lk c_dn + h.c.)
+
+    and ``H_T,R`` the same with ``angle -> -angle``. This package's coupling
+    entry is the coefficient of ``d^dag`` rather than of the lead operator
+    (``qmeqng.system``), so it is the **conjugate** of the factor written
+    above; getting that backwards maps the model to its time reverse, which
+    reverses the accumulated spin while leaving the precession *angle* alone.
+    The loop phase of the four amplitudes is
+    ``angle`` itself, which is why this is an Aharonov--Bohm interferometer
+    with the flux replaced by the magnetisation angle.
+
+    ``polarisation`` is ``p = (N_maj - N_min) / (N_maj + N_min)``. At ``p = 1``
+    the leads are half metallic and each carries one channel; below 1 each lead
+    carries a majority and a minority channel, coupled to the two orthogonal
+    spin directions of that lead. Note that ``p = 1`` at ``angle = 0`` has a
+    dark state -- both leads then talk to the same spin direction and the
+    orthogonal one is decoupled -- so a stationary state exists only at a
+    finite angle there.
+    """
+    space = SPIN_SPACE
+    hamiltonian = (
+        level * (space.n("up") + space.n("dn"))
+        + charging * space.n("up") * space.n("dn")
+    )
+    channels = []
+    for lead, orientation in (("L", +1.0), ("R", -1.0)):
+        quarter = orientation * angle / 4.0
+        for band, weight, parity in (
+            ("maj", 1.0 + polarisation, +1.0),
+            ("min", 1.0 - polarisation, -1.0),
+        ):
+            if weight == 0.0:
+                continue
+            amplitude = np.sqrt(0.5 * gamma * weight)
+            channels.append(Channel(
+                f"{lead}.{band}",
+                mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
+                temperature=temperature,
+                coupling={
+                    "up": amplitude * np.exp(-1j * quarter),
+                    "dn": parity * amplitude * np.exp(+1j * quarter),
+                },
+            ))
+    with warnings.catch_warnings():
+        # The one-electron sector is exactly degenerate by construction; the
+        # coherence between its two states is the observable here, so the
+        # basis-dependence warning is the expected state of affairs.
+        warnings.simplefilter("ignore", DegenerateSubspaceWarning)
+        return System.from_hamiltonian(space, hamiltonian, channels)
+
+
+def anderson_dot(
+    *,
+    level: float = -1.5,
+    splitting: float = 0.0,
+    charging: float = 4.0,
+    bias: float = 1.0,
+    temperature: float = 0.1,
+    gamma: float = 1.0e-3,
+) -> System:
+    """One spinful interacting orbital, with an optional Zeeman splitting.
+
+    ``eps_dn = level`` and ``eps_up = level + splitting``, charging
+    ``charging``, both leads coupled equally to both spins with
+    ``Gamma_L = Gamma_R = gamma / 2``, and the bias applied symmetrically.
+    Deep in a Coulomb valley this is the model the weak-cotunnelling oracle of
+    [SukhorukovBurkardLoss2001] is written for; at ``splitting > 0`` it is the
+    spin-flip cotunnelling model of [ThielmannEtAl2005].
+    """
+    space = SPIN_SPACE
+    hamiltonian = (
+        (level + splitting) * space.n("up")
+        + level * space.n("dn")
+        + charging * space.n("up") * space.n("dn")
+    )
+    amplitude = np.sqrt(0.5 * gamma)
+    channels = [
+        Channel(
+            f"{lead}.{spin}",
+            mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
+            temperature=temperature,
+            coupling={spin: amplitude},
+        )
+        for lead in ("L", "R")
+        for spin in ("up", "dn")
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DegenerateSubspaceWarning)
+        return System.from_hamiltonian(space, hamiltonian, channels)
 
 
 def quasi_degenerate(

@@ -1,18 +1,51 @@
 # References
 
 This is a **stable-key list**: each heading below is a key that source
-comments and docstrings cite and that must not be renumbered or reused for a
-different work once it appears in the tree. It has two parts. [External
-literature](#external-literature) carries the works the kernels are built from,
-including some that no code cites yet and that are kept because they are the
-literature for work that is open rather than absent.
-[The `qmeq-explainer` note](#the-qmeq-explainer-note) maps the LaTeX labels the
-code cites to where they live in that note, and
-[Inherited from QmeQ](#inherited-from-qmeq) records the licence, the one thing
-this package must not take from the predecessor, and the one convention of its
-that must not be re-derived.
+comments, docstrings and tests cite, and that must not be renumbered or reused
+for a different work once it appears in the tree. A test is a citing site like
+any other; the equation a test grades a number against belongs here for the
+same reason the equation a kernel transcribes does.
 
-## External literature
+The sections are **roles, not topics**, because the role is what a reader needs
+to know before trusting an entry. A source the code transcribes and a formula
+the code is measured against carry opposite burdens of proof, and filing them
+together is how the second quietly becomes the first.
+
+- [Built into the kernels](#built-into-the-kernels) — the derivations `src/`
+  transcribes or adapts.
+- [Special functions and quadrature](#special-functions-and-quadrature) — how a
+  function is evaluated, and the convergence parameter that introduces.
+- [Oracles](#oracles-closed-forms-a-test-grades-a-number-against) — published
+  closed forms a test must reproduce, each with its regime.
+- [Exact constraints and bounds](#exact-constraints-and-bounds) — symmetries
+  and inequalities that constrain a result without predicting it.
+- [Validity, and what each approximation costs](#validity-and-what-each-approximation-costs)
+  — what bounds a closure, rather than what checks it.
+
+Some entries are cited by no code at all. They are kept, and say so, because
+they are the literature for work that is open rather than absent — a gap named
+in `docs/derivations.md` is easier to close with its reference already fixed.
+
+Two sections are not roles. [The `qmeq-explainer`
+note](#the-qmeq-explainer-note) maps the LaTeX labels the code cites to where
+they live in that note, and [Inherited from QmeQ](#inherited-from-qmeq) records
+the licence, the one thing this package must not take from the predecessor, and
+the one convention of its that must not be re-derived.
+
+**Adding one.** Import it into the `pynakes` stash under the same key, and
+check that the DOI returns the *title you meant* — `verify --online` confirms
+that a DOI's metadata is self-consistent, not that it is the right work, and a
+DOI taken from a search result has already been wrong here once
+(`derivations.md` §5.8). Give the equation or section number from a rendered
+copy rather than by counting environments in the LaTeX source; `eqnarray`
+numbers lines, not environments.
+
+## Built into the kernels
+
+The derivations this package transcribes or adapts. A citation from `src/`
+points here, and the entry says which equation and what was changed on the way
+in -- a local sign, a normalisation, an index mapping. Nothing in this group is
+a check; these are the sources of the code.
 
 ### `LeijnseWegewijs2008`
 
@@ -40,6 +73,19 @@ especially Eqs. (40)-(41). The cumulants are implemented in
 `src/qmeqng/observables.py`, which takes its formulas from the note's own
 pole-expansion section rather than restating this one.
 
+### `NathanRudner2020` and `NathanRudner2021Erratum`
+
+F. Nathan and M. S. Rudner, *Physical Review B* **102**, 115109 (2020),
+[DOI](https://doi.org/10.1103/PhysRevB.102.115109), and erratum,
+*Physical Review B* **104**, 119901 (2021),
+[DOI](https://doi.org/10.1103/PhysRevB.104.119901).
+
+For the ULE shift use D7 with corrected D8, erratum Eq. (6):
+`p=E_k-E_b, q=E_b'-E_k`. Both original restatements are misprinted.
+`lindblad.py` contracts the empty lead spectrum for a lower intermediate
+and the occupied spectrum for an upper one; direct-integral tests fix
+this mapping independently of equal-argument and Hermiticity checks.
+
 ### `GergsEtAl2018`
 
 N. M. Gergs, S. A. Bender, R. A. Duine, and D. Schuricht, "Spin Switching via
@@ -63,18 +109,205 @@ reservoirs. What they supply is the finite-cutoff contour route that survives
 `T_L != T_R`, which is the route the note takes in
 [explainer:sec:unequalT].
 
-### `NathanRudner2020` and `NathanRudner2021Erratum`
+## Special functions and quadrature
 
-F. Nathan and M. S. Rudner, *Physical Review B* **102**, 115109 (2020),
-[DOI](https://doi.org/10.1103/PhysRevB.102.115109), and erratum,
-*Physical Review B* **104**, 119901 (2021),
-[DOI](https://doi.org/10.1103/PhysRevB.104.119901).
+Numerical methods rather than physics: how a function is evaluated, and what
+convergence parameter that introduces. Both are cited from `specfunc.py` or the
+integral modules, and both have a test that the parameter is a parameter.
 
-For the ULE shift use D7 with corrected D8, erratum Eq. (6):
-`p=E_k-E_b, q=E_b'-E_k`. Both original restatements are misprinted.
-`lindblad.py` contracts the empty lead spectrum for a lower intermediate
-and the occupied spectrum for an upper one; direct-integral tests fix
-this mapping independently of equal-argument and Hermiticity checks.
+### `Ozaki2007`
+
+T. Ozaki, "Continued Fraction Representation of the Fermi-Dirac Function for
+Large-Scale Electronic Structure Calculations," *Physical Review B* **75**,
+035123 (2007).
+[DOI](https://doi.org/10.1103/PhysRevB.75.035123)
+
+Used for the continued-fraction pole expansion of the Fermi function, which
+`rtd/pole_integrals.py` uses as **quadrature** rather than as a bandwidth: the
+contour reach is a convergence parameter, and a test asserts that doubling it
+does not move an observable.
+
+### `KarraschMedenSchoenhammer2010`
+
+C. Karrasch, V. Meden, and K. Schonhammer, "Finite-Temperature Linear
+Conductance from the Matsubara Green's Function without Analytic Continuation to
+the Real Axis," *Physical Review B* **82**, 125114 (2010).
+[DOI](https://doi.org/10.1103/PhysRevB.82.125114) ·
+[arXiv](https://arxiv.org/abs/1007.3403)
+
+A simplified derivation of the Ozaki expansion and, more usefully here, its
+convergence behaviour. The regulator construction is discussed where it is
+compared against, in `tests/test_qmeq_crosscheck.py`; the Ozaki coefficients
+themselves are in `src/qmeqng/specfunc.py`.
+
+## Oracles: closed forms a test grades a number against
+
+Published formulas this package must reproduce. Each entry names the equation,
+the regime it holds in, and the test that evaluates it, because an oracle
+quoted without its regime is a tolerance waiting to be widened. Between them
+they cover the sector the two solvers do not: `validation/negf` is exact and
+stops at `U = 0`, QmeQ is interacting and is a second computation of the same
+approximation.
+
+### `StoofNazarov1996` and `GurvitzPrager1996`
+
+T. H. Stoof and Yu. V. Nazarov, *Physical Review B* **53**, 1050 (1996),
+[DOI](https://doi.org/10.1103/PhysRevB.53.1050), and S. A. Gurvitz and
+Ya. S. Prager, *Physical Review B* **53**, 15932 (1996),
+[DOI](https://doi.org/10.1103/PhysRevB.53.15932).
+
+Stoof--Nazarov Eq. (8) is the stationary current of a serial double dot at
+large bias,
+`I = T^2 Gamma_R / (T^2 (2 + Gamma_R/Gamma_L) + Gamma_R^2/4 + eps_0^2)`,
+with `T` the interdot hopping and `eps_0` the detuning. `test_lindblad.py`
+uses it as the one Lindblad oracle here that descends from neither this code
+nor QmeQ, at asymmetric rates as well as symmetric ones — which is what fixes
+the `2 + Gamma_R/Gamma_L` structure rather than the bare `3` of the symmetric
+case. Gurvitz--Prager Eq. (46) is the spin-resolved counterpart and carries
+`Gamma_R/(2 Gamma_L)` instead, a difference that paper attributes to the spin
+sum; it does not apply to the spinless two-mode model used here.
+
+The same tests show the ULE Lamb shift does not spoil that oracle: it
+renormalises the one-electron block, and the same closed form is exact again
+at the renormalised detuning and hopping.
+
+### `SukhorukovBurkardLoss2001`
+
+E. V. Sukhorukov, G. Burkard, and D. Loss, "Noise of a quantum dot system in
+the cotunneling regime," *Physical Review B* **63**, 125315 (2001).
+[DOI](https://doi.org/10.1103/PhysRevB.63.125315) ·
+[arXiv](https://arxiv.org/abs/cond-mat/0010458)
+
+Equation (12) is a non-equilibrium fluctuation--dissipation theorem for weak
+cotunnelling,
+
+    S(w, dmu) = (e / 2) sum_{+-} coth[(dmu +- w) / (2 k_B T)] I(dmu +- w),
+
+which at zero frequency collapses to `S = e coth(dmu / 2 k_B T) I`. Its only
+assumption is that the leads' particle numbers commute with everything but the
+tunnelling, so it constrains the noise against the current at *any* dot
+spectrum and *any* interaction strength, given that sequential tunnelling is
+forbidden (`Delta_+- > 0`), that `k_B T << Delta_+-`, and that the tunnelling
+is at its first non-vanishing order.
+
+This package's noise is the second cumulant rate `d Var / dt`, which is the
+paper's convention for `S`: both give `S = e I` in the Poissonian limit, where
+the more common convention gives `2 e I`. Used in
+`tests/test_analytic_oracles.py`, which measures the residual's *order* in the
+coupling rather than tolerating it, because the theorem is itself a
+leading-order statement.
+
+### `KonigMartinek2003` and `BraunKonigMartinek2004`
+
+J. König and J. Martinek, "Interaction-driven spin precession in quantum-dot
+spin valves," *Physical Review Letters* **90**, 166602 (2003),
+[DOI](https://doi.org/10.1103/PhysRevLett.90.166602) ·
+[arXiv](https://arxiv.org/abs/cond-mat/0212253); and M. Braun, J. König, and
+J. Martinek, "Theory of transport through quantum-dot spin valves in the
+weak-coupling regime," *Physical Review B* **70**, 195345 (2004),
+[DOI](https://doi.org/10.1103/PhysRevB.70.195345) ·
+[arXiv](https://arxiv.org/abs/cond-mat/0404455).
+
+Equation (7) of the Letter gives the precession angle of the spin accumulated
+on a single interacting level between two ferromagnets,
+
+    tan alpha(theta) = A cos(theta / 2) / [1 - f(eps) + f(eps + U)],
+    A = (1 / pi) Re[psi(1/2 + i beta eps / 2 pi)
+                    - psi(1/2 + i beta (eps + U) / 2 pi)],
+
+with the tunnel Hamiltonian of its Eq. (1) and the conductance
+`G ~ 1 - p^2 cos^2 alpha sin^2(theta / 2)` following it; the generalisation to
+polarisation `p` is `tan alpha_p = p tan alpha_{p=1}`. The longer paper is the
+same theory with the full first-order rate equations.
+
+Three properties are why it is used here rather than any other first-order
+closed form, and `tests/test_analytic_oracles.py` states each as its own
+assertion. It is **interacting and degenerate at once** -- the effect exists
+only because `f(eps)` and `f(eps + U)` differ, and its dot is a spin doublet --
+which is the corner the exact reference (`U = 0`) and QmeQ (non-degenerate)
+both miss. It is built from the **principal-value** part of the first-order
+kernel and from nothing else: those digammas are this package's `phi`, and the
+golden-rule rates enter only through the denominator. And the accumulated spin
+`S_y = (eV / 4 k_B T) P_1 cos^2 alpha sin(theta / 2)` is **odd in the loop
+phase** -- the four amplitudes enclose `theta` -- so its sign separates `g`
+from `conj(g)` in a coupling entry, which is the one convention in
+`qmeqng.system` that no rate, no sum rule and no gauge transformation can see.
+`alpha` itself is even in `theta` and independent of `Gamma`, so it grades the
+kernel free of the amplitude normalisation and of the bandwidth.
+
+### `ElattariGurvitz2002`
+
+B. Elattari and S. A. Gurvitz, "Shot noise in coupled dots and the 'fractional
+charges'," *Physics Letters A* **292**, 289 (2002).
+[DOI](https://doi.org/10.1016/S0375-9601(01)00802-7) ·
+[arXiv](https://arxiv.org/abs/cond-mat/0103532)
+
+Equations (13) and (14) are the stationary current and zero-frequency noise of
+a serial double dot at large bias with the interdot Coulomb blockade, in closed
+form in `Gamma_L`, `Gamma_R`, the interdot hopping and the detuning. The
+current is the Stoof--Nazarov form of `StoofNazarov1996` written over a common
+denominator -- multiplying that one's numerator and denominator by `4 Gamma_L`
+gives this one exactly -- so this paper supplies the **second cumulant** of the
+model whose first cumulant `tests/test_lindblad.py` already grades from
+outside. Their `S(0) = 2 e I (1 - ...)` is the convention in which Poissonian
+noise is `2 e I`, so this package's second cumulant is half of it.
+
+That is worth a separate oracle because the noise is where this lineage's
+silent errors live: an orientation invisible in every current was a factor of
+ten in the noise (`derivations.md` §1.4).
+
+### `AgarwallaSegal2017`
+
+B. K. Agarwalla and D. Segal, "The Anderson impurity model out-of-equilibrium:
+Assessing the accuracy of simulation techniques with an exact
+current-occupation relation," *The Journal of Chemical Physics* **147**, 054104
+(2017).
+[DOI](https://doi.org/10.1063/1.4996562) ·
+[arXiv](https://arxiv.org/abs/1704.00121)
+
+Equation (19), `<I_L> = e Gamma <n_d>` as `mu_R -> -infinity`. It assumes
+symmetric, energy-independent hybridisation and a unidirectional current, and
+nothing whatever about the interaction -- not its strength, not its form, and
+not that a perturbative expansion exists. So it is a constraint that needs no
+oracle and survives exactly where this package has none.
+
+At first order it is the golden rule and is empty; at second order it requires
+the `Gamma^2` correction to the drain current to be `Gamma` times the `Gamma^2`
+correction to the occupation, with none of its own.
+`tests/test_analytic_oracles.py` measures the approach to the limit rather than
+asserting a tolerance, and finds the residual falling as `Gamma / |mu_R|` --
+one power of each. The `1/|mu_R|` is the algebraic tail of the cotunnelling
+integrals, not the drain's Fermi function, which is exponentially small long
+before it matters.
+
+### `ThielmannEtAl2005`
+
+A. Thielmann, M. H. Hettler, J. König, and G. Schön, "Cotunneling current and
+shot noise in quantum dots," *Physical Review Letters* **95**, 146806 (2005).
+[DOI](https://doi.org/10.1103/PhysRevLett.95.146806) ·
+[arXiv](https://arxiv.org/abs/cond-mat/0501534)
+
+Real-time diagrammatics at this package's own second order, with counting, on a
+Zeeman-split Anderson dot. It is a second implementation rather than a closed
+form, so it is QmeQ-class evidence in kind; it is used because the feature it
+predicts is *qualitative* and therefore needs no tolerance to be wrong about.
+Its Fig. 3 and the text around it: the Fano factor is super-Poissonian around
+the spin-flip excitation energy `eps_co = eps_up - eps_dn`, where the blocked
+level is populated by inelastic cotunnelling; it falls between `1/2` and `1`
+once sequential tunnelling opens; the peak grows as `Gamma` falls; and second
+order coincides with first only below `Gamma / k_B T ~ 5e-4`, because
+second-order rates depend on energy algebraically where first-order ones are
+exponentially suppressed. `tests/test_analytic_oracles.py` asserts each of
+those four.
+
+## Exact constraints and bounds
+
+Relations that constrain a result without predicting it: symmetries forced by
+microreversibility, and inequalities that hold for a whole class of dynamics.
+They need no reference implementation, they hold at arbitrary interaction
+strength, and -- unlike everything above -- some of them expect a *different*
+verdict from each method, which is what makes them tests of an order-by-order
+construction rather than of one order twice.
 
 ### `Seja2016`
 
@@ -103,6 +336,117 @@ There is no magnetic field, flux, or Casimir form anywhere in it: the relation
 tested is the zero-field symmetric one. The reversed-flux form, and a violation
 that survives with no principal-value content at all, are what
 `tests/test_energy_transport.py` adds on top of it.
+
+### `SaitoUtsumi2008`
+
+K. Saito and Y. Utsumi, "Symmetry in full counting statistics, fluctuation
+theorem, and relations among nonlinear transport coefficients in the presence
+of a magnetic field," *Physical Review B* **78**, 115429 (2008).
+[DOI](https://doi.org/10.1103/PhysRevB.78.115429) ·
+[arXiv](https://arxiv.org/abs/0709.4128)
+
+Equation (17) defines `L^{k1 k2}_{l1 l2}(B)` as the derivative of the current
+cumulant `<<I_1^{k1} I_2^{k2}>>` with respect to the affinities
+`A_j = beta (mu_j - mu)`, and `L_{...,+-} = L(B) +- L(-B)`. Microreversibility
+then forces, at third order in the counting fields and affinities together,
+Eqs. (24)-(27):
+
+    L^{10}_{20,+} = L^{20}_{10,+}
+    L^{11}_{01,+} = L^{10}_{02,+} = 2 L^{01}_{11,+} - L^{02}_{10,+}
+    L^{20}_{01,-} = L^{01}_{20,-} + 2 L^{10}_{11,-}
+    L^{10}_{20,-} = L^{20}_{10,-} / 3 = L^{30}_{00,-} / 6,   L^{30}_{00,+} = 0
+
+They hold at arbitrary interaction strength and depend on nothing but
+microreversibility. The first three need only the first and second cumulants
+and are graded in `tests/test_fluctuation_relations.py`; the fourth needs the
+equilibrium **third** cumulant, which `observables.cumulants` does not compute,
+and is carried there as a declared gap rather than as an absence.
+
+These are the continuation of the reciprocity work in
+`tests/test_energy_transport.py` that does *not* collapse at first order. The
+Onsager--Casimir check does collapse, because a non-degenerate first-order
+stationary state comes back diagonal and cannot move under flux reversal;
+Eq. (26) reaches the flux-odd sector through the *cumulants* instead, and
+`RTD2` has flux-odd content where `RTD1` has none.
+
+### `BaratoSeifert2015` and `DiTerlizziBaiesi2019`
+
+A. C. Barato and U. Seifert, "Thermodynamic uncertainty relation for
+biomolecular processes," *Physical Review Letters* **114**, 158101 (2015),
+[DOI](https://doi.org/10.1103/PhysRevLett.114.158101) ·
+[arXiv](https://arxiv.org/abs/1502.05944); and I. Di Terlizzi and M. Baiesi,
+"Kinetic uncertainty relation," *Journal of Physics A* **52**, 02LT03 (2019),
+[DOI](https://doi.org/10.1088/1751-8121/aaee34) ·
+[arXiv](https://arxiv.org/abs/1809.06410).
+
+The two bounds on the precision of a current in a Markov jump process,
+
+    S / I^2 >= 2 / sigma        (thermodynamic, by the entropy production)
+    S / I^2 >= 1 / K            (kinetic, by the dynamical activity)
+
+with `sigma` the entropy production rate and `K = sum_n p_n Gamma_n` the mean
+number of jumps per unit time. They are the only checks here whose *expected
+verdict differs between the orders being compared*, which is what a test of an
+order-by-order construction wants: a secular GKLS generator is a genuine Markov
+jump process and must satisfy both identically, while `RTD1`'s second cumulant
+carries a non-Markovian memory term and `RTD2` is not a jump process at all.
+`tests/test_uncertainty_relations.py` separates those three cases and records
+where each bound saturates -- the thermodynamic one at linear response, the
+kinetic one at a symmetric large-bias resonant level.
+
+At uniform temperature `sigma` needs no energy current at all:
+`sigma = (1/T) sum_alpha mu_alpha I_alpha`, because `sum_alpha J_E^alpha = 0`
+in a stationary state. Taking it that way keeps the bounds independent of the
+energy machinery and turns the agreement between the two routes into its own
+check, which the same file asserts at both orders.
+
+### `BrandnerSaito2025`
+
+K. Brandner and K. Saito, "Thermodynamic uncertainty relations for coherent
+transport," *Physical Review Letters* **135**, 046302 (2025).
+[DOI](https://doi.org/10.1103/6nww-8wcp) ·
+[arXiv](https://arxiv.org/abs/2502.07917)
+
+Equation (1) restates the classical bound as `Q_cl = sigma S / (2 k_B J^2) >= 1`
+and Eq. (2) gives the coherent-transport replacement,
+
+    Q_qu = (S_alpha / J_alpha) sinh[sigma / (2 k_B J_alpha)] >= 1,
+
+for non-interacting fermionic coherent conductors with time-reversal-symmetric
+microdynamics, at any geometry and any chemical or thermal bias. Since
+`sinh(x) >= x`, `Q_qu >= Q_cl` identically: the quantum bound is the *weaker*
+one, and it is the one that survives where fermionic energy filtering and Pauli
+blocking suppress the fluctuations enough to break the classical relation.
+Saturation needs a narrow boxcar transmission, which the paper reaches with a
+long chain of dots.
+
+Graded in `validation/negf/test_uncertainty_bounds.py`, against the exact
+scattering solution rather than against a kernel, because that is the setting
+the bound is derived for. `Q_cl < 1` has not been reached in the single-level
+and serial-double-dot families searched there, so the quantum bound is not yet
+independent of the classical one in this repository; that is recorded as an
+expected failure rather than left to be rediscovered.
+
+### `PrechPottsLandi2025`
+
+K. Prech, P. P. Potts, and G. T. Landi, "Role of quantum coherence in kinetic
+uncertainty relations," *Physical Review Letters* **134**, 020401 (2025).
+[DOI](https://doi.org/10.1103/PhysRevLett.134.020401) ·
+[arXiv](https://arxiv.org/abs/2407.14147)
+
+Not used by any check here, and kept because it is the literature for the
+kinetic bound's quantum side: the classical KUR can be violated by coherent
+dynamics, and which violations appear depends on how the master equation is
+unravelled -- quantum jumps versus continuous diffusive measurement. That
+matters for what `tests/test_uncertainty_relations.py` may claim about `RTD2`,
+whose rates are not jump rates and for which the dynamical activity is not
+defined at all.
+
+## Validity, and what each approximation costs
+
+Works that bound what a closure can be right about. Nothing here is graded
+against; each is the reason a caveat in `docs/derivations.md` is a property of
+the approximation rather than of this implementation of it.
 
 ### `TupkaryEtAl2022`
 
@@ -157,55 +501,6 @@ multi-lead case and a **lead** current, which is a superoperator trace rather
 than `Tr[rho O]`. An implementation would be a derivation in its own right and
 would need its own oracle. There is no Onsager, Casimir, or magnetic-field
 content in the paper.
-
-### `StoofNazarov1996` and `GurvitzPrager1996`
-
-T. H. Stoof and Yu. V. Nazarov, *Physical Review B* **53**, 1050 (1996),
-[DOI](https://doi.org/10.1103/PhysRevB.53.1050), and S. A. Gurvitz and
-Ya. S. Prager, *Physical Review B* **53**, 15932 (1996),
-[DOI](https://doi.org/10.1103/PhysRevB.53.15932).
-
-Stoof--Nazarov Eq. (8) is the stationary current of a serial double dot at
-large bias,
-`I = T^2 Gamma_R / (T^2 (2 + Gamma_R/Gamma_L) + Gamma_R^2/4 + eps_0^2)`,
-with `T` the interdot hopping and `eps_0` the detuning. `test_lindblad.py`
-uses it as the one Lindblad oracle here that descends from neither this code
-nor QmeQ, at asymmetric rates as well as symmetric ones — which is what fixes
-the `2 + Gamma_R/Gamma_L` structure rather than the bare `3` of the symmetric
-case. Gurvitz--Prager Eq. (46) is the spin-resolved counterpart and carries
-`Gamma_R/(2 Gamma_L)` instead, a difference that paper attributes to the spin
-sum; it does not apply to the spinless two-mode model used here.
-
-The same tests show the ULE Lamb shift does not spoil that oracle: it
-renormalises the one-electron block, and the same closed form is exact again
-at the renormalised detuning and hopping.
-
-## Special functions
-
-### `Ozaki2007`
-
-T. Ozaki, "Continued Fraction Representation of the Fermi-Dirac Function for
-Large-Scale Electronic Structure Calculations," *Physical Review B* **75**,
-035123 (2007).
-[DOI](https://doi.org/10.1103/PhysRevB.75.035123)
-
-Used for the continued-fraction pole expansion of the Fermi function, which
-`rtd/pole_integrals.py` uses as **quadrature** rather than as a bandwidth: the
-contour reach is a convergence parameter, and a test asserts that doubling it
-does not move an observable.
-
-### `KarraschMedenSchoenhammer2010`
-
-C. Karrasch, V. Meden, and K. Schonhammer, "Finite-Temperature Linear
-Conductance from the Matsubara Green's Function without Analytic Continuation to
-the Real Axis," *Physical Review B* **82**, 125114 (2010).
-[DOI](https://doi.org/10.1103/PhysRevB.82.125114) ·
-[arXiv](https://arxiv.org/abs/1007.3403)
-
-A simplified derivation of the Ozaki expansion and, more usefully here, its
-convergence behaviour. The regulator construction is discussed where it is
-compared against, in `tests/test_qmeq_crosscheck.py`; the Ozaki coefficients
-themselves are in `src/qmeqng/specfunc.py`.
 
 ## The `qmeq-explainer` note
 

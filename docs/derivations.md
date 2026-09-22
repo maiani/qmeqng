@@ -501,3 +501,188 @@ an independent derivation, and the two agree to `2e-14` — with a flux as well
 as without, which QmeQ's own second order cannot do. That is the only external
 check available on this weight, because the cut's oracles agree with it exactly
 wherever no same-charge pair is split and so cannot see it at all.
+
+---
+
+## 5. What published closed forms settled that nothing here could
+
+`validation/negf/` is exact and stops at `U = 0`; QmeQ is interacting and is a
+second computation of the same approximation. The gap between them --
+interacting, above first order, and coherent -- is where all three convention
+errors of §1 hid. A literature scan for analytic results that reach into it
+produced four oracles and two bounds; `tests/test_analytic_oracles.py`,
+`tests/test_fluctuation_relations.py`, `tests/test_uncertainty_relations.py`
+and `validation/negf/test_uncertainty_bounds.py` are what they became, and
+`docs/references.md` carries the equations. What follows is only what they
+established that was not known before.
+
+### 5.1 The amplitude-conjugation convention now has an external witness
+
+`system.py` states that writing `g` on the lead operator instead of on `d^dag`
+maps the model to its **time reverse** -- same spectrum, same `|M|^2`, same
+golden-rule rates, opposite flux -- and that the choice is therefore invisible
+to every rate and to every gauge-invariance check. Until now nothing external
+fixed it: the exact reference pins the orientation only through a convergence
+order at `U = 0`, which is an argument about a limit rather than a measurement
+of a sign.
+
+[KonigMartinek2003] fixes it directly. Its spin valve is an Aharonov--Bohm
+interferometer whose flux is the magnetisation angle `theta`, and the spin it
+accumulates,
+
+    S_y = (eV / 4 k_B T) P_1 cos^2 alpha sin(theta / 2),
+
+is **odd** in `theta` while the precession angle `alpha` is **even**.
+Conjugating every amplitude is exactly `theta -> -theta`, so the sign of `S_y`
+separates the two conventions and the sign of `alpha` does not. This package
+reproduces both, magnitude and sign, to eight digits.
+
+Two corollaries worth keeping. The magnitude carries `P_1`, the equilibrium
+probability of single occupation, so the whole prefactor is graded and not just
+a ratio. And the check exists only because the spectrum is **degenerate**: on a
+non-degenerate spectrum the first-order stationary state is exactly diagonal
+and cannot move under the reversal at all, which is the same wall §4.4
+describes for the Casimir form.
+
+### 5.2 The principal-value sector, and the interacting degenerate corner
+
+The same formula is the first external grading of the **imaginary** part of the
+first-order kernel. `A` is a difference of two digammas and nothing else --
+those are this package's `phi`; the rates enter only through the denominator
+`1 - f(eps) + f(eps + U)`. §1.2 records that a wrong sign there passes trace
+preservation, Hermiticity, the golden rule, the coherence-diagonal rule and
+every degenerate limit, and reaches an observable only through the coherence
+elimination. Here it is the observable.
+
+It is also the first positive statement about the corner
+`test_the_ungradeable_corner_runs_nothing_new` could previously only describe
+negatively. The dot is a spin doublet, so it is exactly degenerate; the effect
+exists only because `f(eps)` differs from `f(eps + U)`, so it is interacting;
+and the accumulated spin lives in the coherence between the two degenerate
+states, so a first-order kernel that drops its coherences returns **zero**
+spin, which the test asserts separately.
+
+### 5.3 A Coulomb valley has no first-order stationary state
+
+Not "a small first-order current". With both sequential thresholds closed by
+`Delta >> k_B T`, nothing leaves the singly-occupied doublet at first order, so
+that subspace is dynamically isolated and every state in it is stationary:
+`solve` raises rather than returning one, and a Zeeman splitting does not help,
+because it splits the doublet without letting anything out of it. Cotunnelling
+is what connects the two spin states, algebraically rather than exponentially
+in `Delta / k_B T`.
+
+That is what makes [SukhorukovBurkardLoss2001]'s theorem
+`S = e coth(dmu / 2 k_B T) I` a statement about the four-vertex block and its
+counting derivatives alone. The residual falls linearly in `Gamma`, which is
+the order the theorem itself claims.
+
+### 5.4 The current--occupation relation departs as `Gamma / |mu_R|`
+
+[AgarwallaSegal2017]'s `<I_R> = e Gamma <n_d>` is empty at first order -- with
+the drain empty, the golden-rule outflow *is* `Gamma` times the occupation,
+term by term. At second order it binds the `Gamma^2` correction to the current
+to the `Gamma^2` correction to the state, and the measured departure from the
+`mu_R -> -infinity` limit is `Gamma^1.00 |mu_R|^-1.00` over a decade and a half
+of each.
+
+The `1/|mu_R|` is worth naming: the drain's Fermi function is exponentially
+small long before it matters, so the algebraic tail is a property of the
+**cotunnelling integrals**, not of the occupation factor. A test that asserted
+a tolerance at one bias would have recorded neither exponent.
+
+### 5.5 A first-order TUR violation is not a bug
+
+`[explainer:sec:thermo]` used to argue that at first order the kernel *is* a
+classical Markov jump process, so the thermodynamic uncertainty relation must
+hold exactly for `RTD1` and a violation there is a bug. It is not, and the note
+now says so: the corrected passage is the one this section produced.
+
+`RTD1` and the secular GKLS generator share **every current to machine
+precision** -- the first-order population block is the golden rule and the
+secular dissipator is built from the same rates -- and share no second
+cumulant. The first-order kernel depends on the Laplace argument, so its noise
+carries the non-Markovian memory term that a jump process has no room for, and
+the gap grows linearly in the coupling: 1.2% at `Gamma / k_B T = 0.05`, 56% at
+1.5. Once it is large enough, both bounds break.
+
+The secular generator is the object the theorems are about, and it does
+something sharper than not breaking them: its two coefficients are **exactly
+independent of the coupling**,
+because rescaling every rate rescales `I`, `S`, `sigma` and `K` alike. That
+invariance is the signature of a jump process, and it is the assertion that
+separates the two objects. So the bounds are checks on `RTD1`'s *second
+cumulant's* domain of validity, which is narrower than its current's -- and
+they are the only checks here whose expected verdict differs between the
+methods being compared.
+
+Both bounds are also tight somewhere, which is what fixes their normalisations
+rather than only their direction: the thermodynamic one saturates at linear
+response (where `I = GV`, `sigma = GV^2/T` and `S = 2TG` make it an identity),
+and the kinetic one at a symmetric large-bias resonant level (where
+`K = 2 I` exactly and the Fano factor is `1/2`).
+
+### 5.6 The flux-odd sector has a certificate at last
+
+§4.4 ends by saying that the `-B` half of Onsager--Casimir is not independent
+of the `+B` half at first order, because the stationary state comes back
+diagonal, and that making it independent is an argument for second order.
+[SaitoUtsumi2008, Eq. (26)] is the relation that does not collapse:
+
+    L^{20}_{01,-} = L^{01}_{20,-} + 2 L^{10}_{11,-}
+
+tying the flux-**odd** linear response of the noise to the flux-odd nonlinear
+conductance. It follows from microreversibility alone, so it holds at any
+interaction strength, and it reaches the flux-odd sector through the
+*cumulants* rather than through the state.
+
+Measured: at first order the whole antisymmetric family is zero to `1e-8` of
+the coefficients' own scale, so the relation is `0 = 0` -- which is the same
+wall, stated in a way that is now an assertion rather than a remark. At second
+order the antisymmetric coefficients are four orders larger, and the relation
+is violated at `Gamma^3`: one order beyond the `Gamma^2` `RTD2` claims, which
+is the pattern every other closure follows in §4.4.
+
+The two symmetric relations [SaitoUtsumi2008, Eqs. (24) and (25)] behave the
+same way and are cheaper to interpret, since they tie the linear response of
+the second cumulant to the second-order response of the first -- a pairing no
+sum rule in this package constrains. First order satisfies all of them exactly,
+with only the difference quotient's own `O(h^2)` left, which falls as `h^2`.
+
+One residual converges faster than the rest and that is recorded rather than
+absorbed: the second half of Eq. (25) falls as `Gamma^2.8` relative rather than
+`Gamma^2`, so part of the `Gamma^3` violation cancels between `2 L^{01}_{11}`
+and `L^{02}_{10}`.
+
+**Still open:** [SaitoUtsumi2008, Eq. (27)] needs the equilibrium *third*
+cumulant, and `observables.cumulants` stops at the second. Nothing structural
+blocks it -- the pole expansion is written for general order and the
+derivatives are analytic -- so what is missing is the third derivative of the
+tilted kernel. `tests/test_fluctuation_relations.py` carries the test already
+written against a helper that refuses.
+
+### 5.7 The coherent-transport bound is not yet independent here
+
+[BrandnerSaito2025, Eq. (2)] replaces the classical bound for fermionic
+coherent conductors, and since `sinh(x) >= x` it is the **weaker** of the two:
+`Q_qu >= Q_cl` identically. It therefore says something new only where
+`Q_cl < 1`, and no such point was found in this repository -- the smallest
+classical coefficient over a single-level and a serial-pair sweep of the exact
+solver is `1.04`. The paper reaches violations with a chain of dots tuned to a
+boxcar transmission.
+
+So the green tests in `validation/negf/test_uncertainty_bounds.py` currently
+check the exact solver's cumulants and entropy production against each other,
+and *not* the quantum bound, which is implied by the classical one wherever the
+classical one holds. That is recorded as a strict expected failure rather than
+as a footnote, because a green test that is implied by another green test is
+the kind of thing a reader credits twice.
+
+### 5.8 A DOI that resolves is not a reference that is right
+
+Recorded because `pynakes verify --online` passed on it. The first DOI used for
+[AgarwallaSegal2017] was taken from a search result, resolved cleanly, and
+belonged to an unrelated paper on diffraction gratings; the verification step
+confirmed that the DOI's metadata was internally consistent, which it was. What
+catches this is comparing the *title* the DOI returns against the title being
+cited, which is now done for every entry added here.

@@ -459,12 +459,33 @@ The three oracles stay in the authoring pipeline regardless — they cost nothin
 when they are not generating, and they are the only thing that has ever caught
 a silent error here. What would let them be *relied on less*:
 
+0. **Published closed forms, landed.** A scan of the literature for analytic
+   results that reach where the three oracles do not — interacting, above first
+   order, coherent — produced four of them and two bounds, and they are now
+   `tests/test_analytic_oracles.py`,
+   `tests/test_fluctuation_relations.py`,
+   `tests/test_uncertainty_relations.py` and
+   `validation/negf/test_uncertainty_bounds.py`. `docs/references.md` carries
+   the equations and `docs/derivations.md` §5 what they settled. Three of those
+   are worth knowing from here: the spin-valve exchange field of
+   [KonigMartinek2003] is an external witness for the amplitude-conjugation
+   convention and for the principal-value sector, in the interacting degenerate
+   corner nothing else reaches; the Saito--Utsumi relations grade the flux-odd
+   part of a *cumulant*, which is the wall §4.4 of `derivations.md` describes;
+   and the uncertainty bounds are the only checks here whose expected verdict
+   differs between the methods being compared.
+
 1. **The fluctuation theorem.** The one exact constraint on the counting
    statistics that no structural identity implies, and the only candidate
-   certificate for points nothing external can grade. Attempted and not
-   settled: the affinity convention for counting at one lead of a multi-channel
-   device, whether a *truncated* kernel obeys it exactly or only to its own
-   order, and a spectrum comparison that survives near-degenerate eigenvalues.
+   certificate for points nothing external can grade. Its third-order
+   consequences at finite flux are now graded
+   ([SaitoUtsumi2008, Eqs. (24)-(26)], exact at first order, violated at
+   `Gamma^3` by `RTD2`); what is still open is the same list as before — the
+   affinity convention for counting at one lead of a multi-channel device,
+   whether a *truncated* kernel obeys the full symmetry exactly or only to its
+   own order, and a spectrum comparison that survives near-degenerate
+   eigenvalues — plus [SaitoUtsumi2008, Eq. (27)], which needs the equilibrium
+   **third cumulant** that `observables.cumulants` does not compute.
 2. **Keep the corner-coverage test green** as blocks are added
    (`test_the_ungradeable_corner_runs_nothing_new`). It is what converts
    "we believe the interacting degenerate corner" into "it runs nothing the
