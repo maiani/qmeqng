@@ -21,7 +21,7 @@ density matrix, not a packed real vector with a layout documented elsewhere.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -572,8 +572,11 @@ def _rtd_result(
     # vertex, and at second order it is integrated.
     energy_covariance = None
     if energy and counting and method.order == 1 and placement == "cut":
-        _, energy_covariance = observables.joint_covariance(
-            lambda a, b: observables.energy_tilt(reduced, a, b, system.energies),
+        pinned = replace(reduced, energy_moments=observables.pinned_energy_moments(
+            reduced, system.energies,
+        ))
+        _, energy_covariance = observables.device_energy_covariance(
+            pinned, generator, state,
             observables.energy_counters(weights, system.mu),
         )
     if energy and counting and method.order >= 2:

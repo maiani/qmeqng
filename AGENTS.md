@@ -375,11 +375,13 @@ and an exact degeneracy, and `sum_alpha J_alpha = 0` holds to `1e-12`
 
 **First-order energy and heat noise is done.** With `energy=True` and
 `counting=True`, `RTD1`, `Davies`, `ULE` and `NEGF` return every covariance of
-charge, energy and heat, from one engine: the leading eigenvalue of the tilted
-generator with its memory, by a Cauchy contour, which reproduces the analytic
-charge noise to `1e-13` [explainer:eq:eigencumulants]. At one line the tilt
-pins the line energy at the pair-energy difference [explainer:eq:heatfirsttilt],
-so no bandwidth enters. All six covariances converge to the exact ones as
+charge, energy and heat, from the analytic moment formula with the moments of
+the tilt [explainer:eq:pinnedmoments]. At one line the tilt pins the line energy
+at the pair-energy difference [explainer:eq:heatfirsttilt], so no bandwidth
+enters. A Cauchy contour on the tilted generator's leading eigenvalue
+[explainer:eq:eigencumulants] is used only for the higher cumulants; near a
+blockade a fixed radius can cross another eigenvalue, which is why no
+covariance uses it. All six covariances converge to the exact ones as
 `Gamma^2.0`, and the fluctuation--dissipation theorem holds exactly for `RTD1`
 and `Davies`, with a flux, while ULE breaks it at `O(Gamma)` relative, beyond
 its order (`tests/test_energy_noise.py`).

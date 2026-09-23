@@ -1,12 +1,12 @@
 """Energy and heat noise, and the fluctuation--dissipation theorem they obey.
 
-Every covariance here is a second derivative of the leading eigenvalue of a
-tilted generator, taken by :func:`qmeqng.observables.counting_cumulants`. For
-charge that is the same number as the analytic formula of
-:func:`qmeqng.observables.cumulants`, which is what the first test pins. For
-energy the tilt weights each first-order entry by the energy its line carried,
-which one line pins at the pair-energy difference [explainer:eq:heatfirstweight]:
-no moment and no bandwidth enter, so the result is cutoff free by construction.
+Every covariance here is the analytic second cumulant of a tilted generator:
+the moment formula of :func:`qmeqng.observables.cumulants`, with the moments of
+the tilt. For energy the tilt weights each first-order entry by the energy its
+line carried, which one line pins at the pair-energy difference
+[explainer:eq:heatfirstweight, eq:pinnedmoments]: no bandwidth enters, so the
+result is cutoff free by construction. The first test pins the Cauchy
+extraction of higher cumulants to the same formula.
 
 Two independent checks grade it. The exact non-interacting solution, whose
 counting field weights each transfer by ``a + b E`` energy by energy, fixes the
@@ -25,7 +25,7 @@ import pytest
 import qmeqng as ng
 from qmeqng import observables
 
-from systems import degenerate_pair, single_level, two_levels
+from systems import degenerate_pair, single_level, spin_blockade, two_levels
 
 SCALES = np.array([0.02, 0.01, 0.005, 0.0025])
 PAIRS = [("N", "N"), ("N", "E"), ("N", "Q"), ("E", "E"), ("E", "Q"), ("Q", "Q")]
@@ -356,3 +356,31 @@ def test_the_contact_moments_carry_no_band_edge(monkeypatch):
     for field in ("first", "charge_energy", "second"):
         difference = getattr(shifted, field) - getattr(reference, field)
         assert np.abs(difference).max() < 1e-14 * np.abs(getattr(reference, field)).max()
+
+
+@pytest.mark.parametrize("method", ["RTD1", ng.Davies(lamb_shift="none")],
+                         ids=["rtd1", "davies"])
+def test_the_energy_covariances_are_the_same_at_both_leads(method):
+    """``S_{N_L E_L} = S_{N_R E_R}`` and ``S_{E_L E_L} = S_{E_R E_R}``, exactly.
+
+    Charge and dot energy are bounded, so the two leads' transfers differ by a
+    total derivative. Counted per lead, over both spin channels, in spin
+    blockade under a bias, where several relaxation eigenvalues lie close to
+    zero and a counting contour of fixed radius changes eigenvalue branch.
+    """
+    system = spin_blockade()
+    counters = {
+        lead: {f"{lead}.up": 1.0, f"{lead}.dn": 1.0} for lead in ("L", "R")
+    }
+    result = ng.solve(system, method, counters=counters, energy=True)
+    mu = {"L": system.mu[system.channel_names.index("L.up")],
+          "R": system.mu[system.channel_names.index("R.up")]}
+    charge_energy = {
+        lead: result.charge_heat_noise[(lead, lead)] + mu[lead] * result.noise[(lead, lead)]
+        for lead in ("L", "R")
+    }
+    energy = {lead: result.energy_noise[(lead, lead)] for lead in ("L", "R")}
+    scale = max(abs(result.noise[("L", "L")]) * max(abs(v) for v in mu.values()),
+                *map(abs, energy.values()))
+    assert charge_energy["L"] == pytest.approx(charge_energy["R"], abs=1e-8 * scale)
+    assert energy["L"] == pytest.approx(energy["R"], abs=1e-8 * scale)

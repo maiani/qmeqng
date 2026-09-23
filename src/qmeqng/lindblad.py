@@ -87,6 +87,7 @@ zero transfer.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -460,8 +461,11 @@ def solve_gkls(
     density = 0.5 * (density + density.conj().T)
     energy_covariance = None
     if energy and counting:
-        _, energy_covariance = observables.joint_covariance(
-            lambda a, b: observables.energy_tilt(kernel, a, b, system.energies),
+        pinned = replace(kernel, energy_moments=observables.pinned_energy_moments(
+            kernel, system.energies,
+        ))
+        _, energy_covariance = observables.device_energy_covariance(
+            pinned, generator, state,
             observables.energy_counters(weights, system.mu),
         )
     return Result(

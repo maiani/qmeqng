@@ -50,7 +50,7 @@ import math
 
 import numpy as np
 
-from .kernel import Kernel
+from .kernel import EnergyMoments, Kernel
 from . import specfunc
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime only
@@ -770,67 +770,46 @@ def charge_tilt(kernel: Kernel, weights: np.ndarray):
     return tilt
 
 
-def energy_tilt(
-    kernel: Kernel, charge_weights: np.ndarray, energy_weights: np.ndarray,
-    energies: np.ndarray,
-):
-    """``s -> (K(s), K_z(s))`` for a counter weighting charge and energy.
+def pinned_energy_moments(kernel: Kernel, energies: np.ndarray) -> EnergyMoments:
+    """The first-order energy counting field of ``kernel``, as moments.
 
-    Entry ``i <- j`` of the block with transfer ``q`` carries
-    ``exp(i s [a . q + (b . |q|)(eps_i - eps_j)])`` [explainer:eq:heatfirsttilt]:
-    ``a`` on the signed transfer, as for charge, and ``b`` on the energy it
-    carried, which at one line is pinned at the pair-energy difference
-    [explainer:eq:heatfirstweight]
-    and enters with the unsigned transfer for the same reason as in
-    :func:`energy_current`. The heat current of channel ``c`` is
-    ``a_c = -w_c mu_c``, ``b_c = w_c``.
-
-    This is exact for a first-order kernel in the cut placement, where the
-    flanking resolvents pin the line energy for the tilt as for its first
-    moment. The Laplace derivative is tilted by the same factor; the
-    ``z``-dependence of the pinned energy itself enters the second cumulant at
-    ``O(Gamma^2)``, beyond a first-order kernel's claim.
+    At one line the energy carried is pinned at the pair-energy difference
+    ``eps_i - eps_j`` of the entry ``i <- j`` [explainer:eq:heatfirsttilt], and it
+    enters with the unsigned transfer, as in :func:`energy_current`. So a block
+    with transfer ``q`` has channel-``c`` phase ``|q_c| (eps_i - eps_j)``, and the
+    moments of :class:`~qmeqng.kernel.EnergyMoments` are the blocks, and their
+    Laplace derivatives, weighted by it. Exact for a first-order kernel in the
+    cut placement and for a GKLS generator, whose jump terms are its only
+    transfers.
 
     Parameters
     ----------
     kernel
-        The reduced first-order kernel.
-    charge_weights, energy_weights
-        ``(n_channels,)`` each: ``a`` and ``b``.
+        A first-order kernel or GKLS generator, transfer resolved.
     energies
         ``(n_states,)``; the eigenenergies.
 
     Returns
     -------
-    callable
-        For :func:`counting_cumulants`.
+    EnergyMoments
+        On ``kernel.basis``.
     """
-    a = np.asarray(charge_weights, dtype=float)
-    b = np.asarray(energy_weights, dtype=float)
     epsilon = pair_energies(kernel, energies)
     difference = epsilon[:, None] - epsilon[None, :]
-    phases = {
-        transfer: float(np.dot(a, transfer))
-        + float(np.dot(b, np.abs(transfer))) * difference
-        for transfer in kernel.blocks
-    }
-
-    def tilt(s):
-        size = kernel.basis.size
-        total = np.zeros((size, size), dtype=complex)
-        total_dz = np.zeros((size, size), dtype=complex)
-        for transfer, block in kernel.blocks.items():
-            total += np.exp(1j * s * phases[transfer]) * block
-        for transfer, block in kernel.derivatives.items():
-            phase = phases.get(transfer)
-            if phase is None:
-                phase = float(np.dot(a, transfer)) + float(
-                    np.dot(b, np.abs(transfer))
-                ) * difference
-            total_dz += np.exp(1j * s * phase) * block
-        return total, LAPLACE_ORIENTATION * total_dz
-
-    return tilt
+    moments = EnergyMoments.zeros(kernel.n_channels, kernel.basis.size)
+    for transfer, block in kernel.blocks.items():
+        signed = np.asarray(transfer, dtype=float)
+        moved = np.abs(signed)
+        weighted = difference * block
+        moments.first[:] += moved[:, None, None] * weighted
+        moments.charge_energy[:] += np.multiply.outer(np.outer(signed, moved), weighted)
+        moments.second[:] += np.multiply.outer(
+            np.outer(moved, moved), difference * weighted
+        )
+    for transfer, block in kernel.derivatives.items():
+        moved = np.abs(np.asarray(transfer, dtype=float))
+        moments.first_dz[:] += moved[:, None, None] * (difference * block)
+    return moments
 
 
 def energy_counters(
@@ -861,42 +840,6 @@ def energy_counters(
         + [(zero, row) for row in weight_set]
         + [(-row * mu, row) for row in weight_set]
     )
-
-
-def joint_covariance(tilt_of, counters: list) -> tuple[np.ndarray, np.ndarray]:
-    """Means and covariance of several counters, from their tilts.
-
-    The second cumulant is bilinear in the counting weights, so the covariance
-    is read from the variance of every counter and of every pair's sum, each
-    from :func:`counting_cumulants`.
-
-    Parameters
-    ----------
-    tilt_of
-        ``(a, b) -> tilt``, for weights ``a`` on charge and ``b`` on energy.
-    counters
-        A list of ``(a, b)`` pairs.
-
-    Returns
-    -------
-    tuple of numpy.ndarray
-        ``(means, covariance)``, real.
-    """
-    n = len(counters)
-    means = np.empty(n)
-    covariance = np.empty((n, n))
-    for k, (a, b) in enumerate(counters):
-        first, second = counting_cumulants(tilt_of(a, b), 2)
-        means[k], covariance[k, k] = first, second
-    for k in range(n):
-        for m in range(k + 1, n):
-            a = counters[k][0] + counters[m][0]
-            b = counters[k][1] + counters[m][1]
-            _, second = counting_cumulants(tilt_of(a, b), 2)
-            covariance[k, m] = covariance[m, k] = 0.5 * (
-                second - covariance[k, k] - covariance[m, m]
-            )
-    return means, covariance
 
 
 def device_energy_covariance(

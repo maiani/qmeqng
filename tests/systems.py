@@ -628,3 +628,25 @@ def observables_of(result, system, dot, drain_coupling) -> dict[str, float]:
         "S_R_spin": noise[("I_R_spin", "I_R_spin")],
         "S_LR_spin": noise[("I_L_spin", "I_R_spin")],
     }
+
+
+def spin_blockade(bias: float = 0.6) -> System:
+    """A spinful double dot in Pauli spin blockade, one orbital per lead.
+
+    Several relaxation eigenvalues lie close to zero, and the Zeeman fields on
+    the two orbitals are not collinear. The parameters are the
+    ``psb_noncollinear`` device of the dqd-transport benchmark.
+    """
+    import qmeqng as ng
+
+    dot = ng.Hubbard(
+        sites=("1", "2"), energy={"1": 0.0, "2": -1.0},
+        hopping={("1", "2"): 0.02}, charging={"1": 3.0, "2": 2.0},
+        interaction=1.0, zeeman={"1": (0.003, 0.0, 0.0), "2": (0.0, 0.0, 0.003)},
+    ).gated(1.0)
+    leads = ng.biased(
+        [ng.Lead("L", mu=0.0, temperature=0.01, coupling={"1": 0.03}),
+         ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03})],
+        bias=bias, thermal_bias=0.0,
+    )
+    return dot.wire(leads)
