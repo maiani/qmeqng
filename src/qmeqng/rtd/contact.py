@@ -280,13 +280,21 @@ def _free_contact_noise(system: System) -> np.ndarray:
     return np.real(0.5 * (correlation + correlation.T))
 
 
-def contact_moments(system: System, basis: PairBasis) -> EnergyMoments:
+def contact_moments(
+    system: System, basis: PairBasis, retained: np.ndarray | None = None,
+) -> EnergyMoments:
     """What the contact term adds to the energy moments, on ``basis``.
 
     ``first[gamma]`` gains ``M_C``, ``charge_energy[c, gamma]`` gains
     ``Q_{N_c C_gamma}``, and ``second[c, gamma]`` gains ``Q_{D_c C_gamma}``,
     its transpose and ``S_CC``, so that every counter of ``E = D + C`` reads
     them through the covariance formula unchanged.
+
+    Like the other second-order blocks, the moments are laid out on the
+    populations and the retained coherences only. On an eliminated coherence
+    a contact block would reach the stationary quantities only through the
+    elimination's resolvent, at ``H_T^6``, which is beyond the kernel's order
+    and, near a small splitting, not small.
 
     Parameters
     ----------
@@ -295,6 +303,9 @@ def contact_moments(system: System, basis: PairBasis) -> EnergyMoments:
         overlaps ``s``.
     basis
         The pair basis the energy moments are laid out on.
+    retained
+        Positions in ``basis`` of the retained coherences. ``None`` keeps
+        every position.
 
     Returns
     -------
@@ -347,4 +358,11 @@ def contact_moments(system: System, basis: PairBasis) -> EnergyMoments:
     for a in range(n_channels):
         for b in range(n_channels):
             moments.second[a, b] += free[a, b] * identity
+    if retained is not None:
+        kept = np.zeros(basis.size, dtype=bool)
+        kept[basis.populations] = True
+        kept[np.asarray(retained, dtype=int)] = True
+        outside = ~(kept[:, None] & kept[None, :])
+        for moment in (moments.first, moments.charge_energy, moments.second):
+            moment[..., outside] = 0.0
     return moments

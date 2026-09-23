@@ -1086,9 +1086,11 @@ def second_order_kernel(
                     store[key] = block
     if energy_moments is not None:
         # The lead energy is the device energy delivered plus the contact
-        # term [explainer:eq:energysplit]; the second is O(Gamma^2) and
-        # vanishes unless two channels share a level.
-        energy_moments = energy_moments + contact_moments(system, basis)
+        # term [explainer:eq:energysplit]; the second is O(Gamma^2), vanishes
+        # unless two channels share a level, and is built on the positions
+        # the other second-order blocks are.
+        kept = retained if retained is not None else np.array([], dtype=int)
+        energy_moments = energy_moments + contact_moments(system, basis, kept)
 
     return Kernel(
         basis=basis,
