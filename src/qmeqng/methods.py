@@ -255,13 +255,23 @@ def refuse_pairing(system: System, method: Method) -> None:
     Raises
     ------
     MethodError
-        If any channel of ``system`` is paired.
+        If any channel of ``system`` is paired; first, and with its own reason,
+        if paired reservoirs sit at different chemical potentials, which no
+        stationary method can solve.
     """
     if system.pairing is None:
         return
+    rows = np.any(system.pairing != 0.0, axis=1)
+    potentials = sorted(set(np.asarray(system.mu)[rows].tolist()))
+    if len(potentials) > 1:
+        raise MethodError(
+            f"superconducting reservoirs sit at chemical potentials {potentials}; "
+            "the phase difference between two of them winds at the difference "
+            "(the AC Josephson effect), so there is no stationary state, and "
+            f"{method.name} solves for one"
+        )
     paired = [
-        name for name, row in zip(system.channel_names, system.pairing, strict=True)
-        if np.any(row != 0.0)
+        name for name, flag in zip(system.channel_names, rows, strict=True) if flag
     ]
     raise MethodError(
         f"channels {paired} are paired by a superconducting gap, and "

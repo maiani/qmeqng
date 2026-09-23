@@ -44,10 +44,13 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   and it is stored as ``pairing[a, b] = Delta = -pairing[b, a]`` and
   ``band_offset[a] = +h/2 = -band_offset[b]``. The antisymmetric form is the
   only one with content: ``c^dag_a c^dag_b = -c^dag_b c^dag_a``, so a
-  symmetric part would multiply zero. The phase of ``Delta`` is defined in the
-  frame of ``mu``, which is why every paired channel must share one ``mu``: a
-  second superconductor at another ``mu`` has a phase winding at the
-  difference, and no stationary state.
+  symmetric part would multiply zero. The arrays admit more than a
+  ``SuperconductingChannel`` builds -- any antisymmetric pairing among the
+  channels of one reservoir, several orbitals for instance -- for the methods
+  that can read it. The phase of ``Delta`` is defined in the frame of its
+  reservoir's ``mu``, so two superconductors at different ``mu`` have a phase
+  difference that winds in time: the AC Josephson effect. That is described
+  here, and refused by every stationary method.
 """
 from __future__ import annotations
 
@@ -682,11 +685,14 @@ def _flatten_channels(
 
 
 def _check_pairing(system: System) -> None:
-    """The conditions under which ``pairing`` describes BCS reservoirs.
+    """What ``pairing`` must satisfy to describe superconducting reservoirs.
 
-    Each is a statement a kernel will rely on without re-checking: a channel has
-    at most one partner, partners are one reservoir (one ``mu``, one ``T``),
-    and every paired reservoir shares the ``mu`` that defines the gap's phase.
+    Only what is ill posed is refused: a gap that is not finite, a symmetric
+    part that multiplies zero, pairing between channels that are not one
+    reservoir, and a band offset that a flat normal band cannot feel. What is
+    well defined but beyond the methods here -- several partners per channel,
+    reservoirs at different ``mu`` -- is accepted, and each method refuses what
+    it cannot solve.
     """
     pairing, band_offset = system.pairing, system.band_offset
     if pairing is None:
@@ -717,32 +723,16 @@ def _check_pairing(system: System) -> None:
             "so a symmetric part multiplies zero and cannot be meant"
         )
     names = system.channel_names
-    partners = [np.flatnonzero(row) for row in pairing]
-    for channel, found in enumerate(partners):
-        if found.size > 1:
-            raise SystemError(
-                f"channel {names[channel]!r} is paired with "
-                f"{[names[other] for other in found]}; a superconducting "
-                "channel pairs exactly two components"
-            )
-    paired = [channel for channel, found in enumerate(partners) if found.size]
-    for channel in paired:
-        partner = int(partners[channel][0])
+    for first, second in zip(*np.nonzero(pairing), strict=True):
         if (
-            system.mu[channel] != system.mu[partner]
-            or system.temperature[channel] != system.temperature[partner]
+            system.mu[first] != system.mu[second]
+            or system.temperature[first] != system.temperature[second]
         ):
             raise SystemError(
-                f"channels {names[channel]!r} and {names[partner]!r} are paired "
+                f"channels {names[first]!r} and {names[second]!r} are paired "
                 "but do not share mu and temperature, so they are not one "
                 "reservoir"
             )
-    if np.unique(system.mu[paired]).size > 1:
-        raise SystemError(
-            "every superconducting reservoir must share one mu, got "
-            f"{sorted(set(system.mu[paired].tolist()))}; the phase of a gap at "
-            "another mu winds at the difference, which has no stationary state"
-        )
     if band_offset is None:
         raise SystemError("paired channels need band_offset, zero if unsplit")
     band_offset = np.asarray(band_offset)
@@ -754,18 +744,13 @@ def _check_pairing(system: System) -> None:
         raise SystemError(
             f"band_offset must be real, finite and of shape {(n_channels,)}"
         )
-    for channel, found in enumerate(partners):
-        if found.size == 0 and band_offset[channel] != 0.0:
-            raise SystemError(
-                f"channel {names[channel]!r} is unpaired and has a band offset, "
-                "which a flat normal band cannot feel"
-            )
-        if found.size and band_offset[channel] != -band_offset[int(found[0])]:
-            raise SystemError(
-                f"the band offsets of {names[channel]!r} and its partner must "
-                "be opposite: their sum shifts the band rigidly and has no "
-                "effect, so only the difference is kept"
-            )
+    unpaired = ~np.any(pairing != 0.0, axis=1)
+    if np.any(band_offset[unpaired] != 0.0):
+        channel = int(np.flatnonzero(unpaired & (band_offset != 0.0))[0])
+        raise SystemError(
+            f"channel {names[channel]!r} is unpaired and has a band offset, "
+            "which a flat normal band cannot feel"
+        )
 
 
 def _check_state_order(energies: np.ndarray, charges: np.ndarray) -> None:

@@ -151,8 +151,6 @@ def test_two_superconductors_at_one_mu_are_accepted():
     ((2, None, np.zeros(2)), "without pairing"),
     ((2, _pair(2, (0, 1, 0.3)), None), "need band_offset"),
     ((3, _pair(3, (0, 1, 0.3)), np.array([0.0, 0.0, 0.1])), "unpaired"),
-    ((2, _pair(2, (0, 1, 0.3)), np.array([0.1, 0.05])), "opposite"),
-    ((3, _pair(3, (0, 1, 0.3), (0, 2, 0.3)), np.zeros(3)), "exactly two"),
     ((2, _pair(2, (0, 1, np.nan)), np.zeros(2)), "finite"),
 ])
 def test_the_pairing_contract_is_enforced(arguments, message):
@@ -167,12 +165,25 @@ def test_partners_are_one_reservoir():
         _bare(2, _pair(2, (0, 1, 0.3)), np.zeros(2), temperature=[0.05, 0.06])
 
 
-def test_superconductors_at_different_mu_have_no_stationary_state():
-    with pytest.raises(SystemError, match="share one mu"):
-        _bare(
-            4, _pair(4, (0, 1, 0.3), (2, 3, 0.3)), np.zeros(4),
-            mu=[0.0, 0.0, 0.1, 0.1],
-        )
+def test_the_arrays_describe_more_than_one_superconducting_channel_builds():
+    """Several partners per channel, and offsets that are not opposite, are well
+    defined -- a multi-orbital reservoir, a band shifted as a whole -- so the
+    description accepts them and leaves the refusal to the methods."""
+    several = _bare(3, _pair(3, (0, 1, 0.3), (0, 2, 0.2j)), np.zeros(3))
+    shifted = _bare(2, _pair(2, (0, 1, 0.3)), np.array([0.1, 0.05]))
+    assert several.superconducting and shifted.superconducting
+
+
+def test_superconductors_at_different_mu_are_described_and_not_solved():
+    """The AC Josephson effect: well defined, time dependent, no stationary
+    state. The System holds it; every stationary method says why it cannot."""
+    system = _bare(
+        4, _pair(4, (0, 1, 0.3), (2, 3, 0.3)), np.zeros(4),
+        mu=[0.0, 0.0, 0.1, 0.1],
+    )
+    for method in ("RTD1", "NEGF"):
+        with pytest.raises(ng.MethodError, match="AC Josephson"):
+            ng.solve(system, method)
 
 
 def test_a_rescaled_coupling_keeps_the_gap():

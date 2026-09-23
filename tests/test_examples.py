@@ -29,6 +29,14 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Sweeps a two-dimensional stability diagram with one solve per point.
 SLOW = {"03_bias_and_gate_sweeps.ipynb"}
 
+# Written against the finished superconducting API, before any method solves a
+# superconducting lead. They must stop at a MethodError, the refusal, and nothing
+# else; the day they run to the end, the test fails until the name comes out.
+NOT_YET_IMPLEMENTED = {
+    "11_andreev_reflection.ipynb",
+    "12_josephson_junction.ipynb",
+}
+
 # A backstop against a hang, not a performance budget.
 TIMEOUT = 1800
 
@@ -98,7 +106,17 @@ def test_the_tutorial_runs(name, tmp_path, monkeypatch):
     notebook = nbformat.read(EXAMPLES / name, as_version=4)
     # A temporary working directory, so that anything a tutorial writes lands
     # there rather than in the repository.
-    nbclient.NotebookClient(
+    client = nbclient.NotebookClient(
         notebook, timeout=TIMEOUT, kernel_name="python3",
         resources={"metadata": {"path": str(tmp_path)}},
-    ).execute()
+    )
+    if name not in NOT_YET_IMPLEMENTED:
+        client.execute()
+        return
+    try:
+        client.execute()
+    except nbclient.exceptions.CellExecutionError as error:
+        if error.ename != "MethodError":
+            raise
+        pytest.xfail(f"needs a method that does not exist yet: {error.evalue}")
+    pytest.fail(f"{name} now runs to the end; take it out of NOT_YET_IMPLEMENTED")

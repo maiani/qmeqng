@@ -195,9 +195,12 @@ components as consecutive channels, and records the gap as
 `system.pairing[a, b] = Delta = -system.pairing[b, a]` and the splitting as
 `system.band_offset`. Both are `None` for a system with no gap, so a normal
 system carries nothing new. The device Hamiltonian is still number conserving;
-the gap belongs to the reservoir. Every superconducting reservoir must share
-one `mu`, since the phase of a gap at a different `mu` winds at the difference
-and there is no stationary state.
+the gap belongs to the reservoir. The arrays accept more than one
+`SuperconductingChannel` builds: any antisymmetric pairing among the channels
+of one reservoir, and superconductors at different `mu`. The second is the AC
+Josephson effect, whose gap phases wind in time; it is described, and every
+stationary method refuses it. The same holds throughout the package: a
+`System` states the problem, and a method that cannot solve it says so.
 
 **`System`** — what every kernel consumes, and the only thing they consume. Two
 constructors, because the core must be testable without any model:

@@ -225,6 +225,17 @@ rewrite:
   phase lives in the tunnel amplitudes, and an Andreev process is a transfer
   of two carried by the same transfer-vector machinery.
 
+**The API describes more than the methods solve.** A model that is physically
+well defined must be expressible in the high- and low-level layers even when no
+method here can solve it -- an interacting device with superconducting leads,
+a lead structure no kernel reads yet, a problem with no stationary state. The
+description layer refuses only what is ill posed or meaningless; each method
+refuses what it cannot do, with a message naming the missing capability
+(`methods.refuse_pairing` is the pattern). This is what lets a new method, or a
+new combination of methods, be tried on problems that are already written down.
+Before narrowing a data model to what the first solver needs, check it against
+the extensions that are plausible next.
+
 **Blocks are physics; elimination is linear algebra.** Keep them in separate
 modules. Schur complements compose, so one block assembly must serve every
 reduction. A reduction is never allowed to be the only way to obtain a block.
@@ -529,9 +540,14 @@ components the kernels see as consecutive channels. `System.pairing` holds the
 gap, antisymmetric, and `System.band_offset` holds the splitting. Both are
 `None` for a normal system, so the normal paths test one attribute and change
 in nothing else. A field off the z axis is taken into the couplings by an SU(2)
-frame, which keeps the singlet's phase. Every method refuses a paired system
+frame, which keeps the singlet's phase. `System` refuses only what is ill posed;
+several partners per channel and superconductors at different `mu` (the AC
+Josephson effect) are described. Every method refuses a paired system
 (`methods.refuse_pairing`, also in the coupling sweep and in
-`noninteracting.single_particle_model`) until it reads the pairing. The Nambu
+`noninteracting.single_particle_model`) until it reads the pairing, and says
+separately when the reservoirs' `mu` differ, which no stationary method can
+solve. Tutorials 11 and 12 are written against the finished API and are
+expected failures in `tests/test_examples.py` until the Nambu solver lands. The Nambu
 `"NEGF"` at finite gap comes next: it is the exact reference the steps above
 need, and it lifts the refusal for one method first.
 

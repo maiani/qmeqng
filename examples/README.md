@@ -17,7 +17,8 @@ from the code it shows, and relies on the `assert`s each one makes about its
 own claims, so a change that breaks a tutorial fails the suite.
 
 The sequence moves from a single orbital through interacting transport,
-second order and counting statistics to chains, rings and a spin valve. Three
+second order and counting statistics to chains, rings, a spin valve and
+superconducting junctions. Three
 of the tutorials reproduce a published result: Stoof and Nazarov's serial
 double dot (4), Thielmann *et al.*'s cotunnelling noise (6), and König and
 Martinek's spin precession (10). The references are in `docs/references.md`.
@@ -34,6 +35,14 @@ Martinek's spin precession (10). The references are in `docs/references.md`.
 | `08_spinless_double_dot` | `spins=None`, the exact solution as a tool, and the coherence reductions of second order |
 | `09_chains_and_rings` | the basis wall, reading the degeneracy warning, and an Aharonov--Bohm notch |
 | `10_quantum_dot_spin_valve` | ferromagnetic leads in the low-level layer, the exchange field, and König and Martinek's two signatures |
+| `11_andreev_reflection` | a superconducting lead, resonant Andreev reflection, charge in units of `2e`, and the proximity effect |
+| `12_josephson_junction` | two superconductors and a phase, Andreev bound states, the supercurrent, and junctions no method solves yet |
+
+`11` and `12` are written against the superconducting API before any method
+can solve a superconducting lead. Building every junction in them runs, and so
+do their reference curves; the cells that call `solve` stop at the refusal until
+the Nambu extension of `"NEGF"` exists, and `tests/test_examples.py` holds them
+to exactly that.
 
 ## Which method to use
 
