@@ -219,16 +219,54 @@ def _unshared_chain(scale, mu=(0.6, -0.6), temperatures=(0.5, 0.5)):
     )
 
 
-def test_second_order_energy_and_heat_noise_is_third_order_accurate():
+def _thermally_biased(scale):
+    return replace(
+        two_levels(phases=True).at(scale), temperature=np.array([0.7, 0.35])
+    )
+
+
+def _interacting_double_dot(scale):
+    """Two levels at ``U = 3``, a flux, and both leads on both levels."""
+    space = ng.FockSpace(["a", "b"])
+    hamiltonian = (
+        0.2 * space.n("a") - 0.35 * space.n("b")
+        + 0.28 * (space.transfer("a", "b") + space.transfer("b", "a"))
+        + 3.0 * space.n("a") * space.n("b")
+    )
+    couplings = ({"a": 0.31, "b": 0.17 * np.exp(0.8j)},
+                 {"a": 0.13 * np.exp(-0.5j), "b": 0.27})
+    channels = [
+        ng.Channel(name, mu=0.0, temperature=0.25, coupling={
+            mode: np.sqrt(scale) * value for mode, value in coupling.items()
+        })
+        for name, coupling in zip(("L", "R"), couplings)
+    ]
+    return ng.System.from_hamiltonian(space, hamiltonian, channels)
+
+
+# U = 0, so graded against the exact solution. Every model but the first has a
+# level coupled to both leads, where the contact term enters the noise.
+EXACT_MODELS = {
+    "no shared level": _unshared_chain,
+    "shared level, flux": lambda scale: two_levels(phases=True).at(scale),
+    "shared level, thermal bias": _thermally_biased,
+    "shared level, degenerate": lambda scale: degenerate_pair(
+        0.0, phases=True
+    ).at(scale),
+}
+
+
+@pytest.mark.parametrize("build", EXACT_MODELS.values(), ids=EXACT_MODELS.keys())
+def test_second_order_energy_and_heat_noise_is_third_order_accurate(build):
     """``Gamma^3`` for all six covariances of ``N``, ``E`` and ``Q``.
 
-    The device-energy counting field [explainer:eq:deviceenergytilt] tilts each
-    vertex by a discrete eigenenergy change, so no bandwidth enters, and with
-    no shared level it is the whole second-order energy counting field.
+    The device energy is counted at the vertices by discrete eigenenergy
+    changes [explainer:eq:deviceenergytilt] and the contact term by its
+    composite line [explainer:eq:contactmoments], so no bandwidth enters.
     """
     errors = []
     for scale in SCALES:
-        system = _unshared_chain(scale)
+        system = build(scale)
         approximate = ng.solve(system, "RTD2", energy=True)
         exact = ng.solve(system, "NEGF", energy=True)
         name = system.channel_names[0]
@@ -239,46 +277,82 @@ def test_second_order_energy_and_heat_noise_is_third_order_accurate():
         assert 2.85 < order < 3.2, f"{pair}: order {order:.2f}"
 
 
-def test_the_second_order_fdt_holds_to_the_order_of_the_kernel():
-    """At ``RTD2`` the theorem holds to ``O(Gamma^2)`` relative, for heat as for charge.
+EQUILIBRIUM_MODELS = {
+    "no shared level": lambda scale: _unshared_chain(scale, mu=(0.1, 0.1)),
+    "shared level": lambda scale: two_levels(phases=True, bias=0.0).at(scale),
+    "shared level, U = 3": _interacting_double_dot,
+}
+
+
+@pytest.mark.parametrize(
+    "build", EQUILIBRIUM_MODELS.values(), ids=EQUILIBRIUM_MODELS.keys()
+)
+def test_the_second_order_fdt_holds_to_the_order_of_the_kernel(build):
+    """At ``RTD2`` the theorem holds for heat to ``O(Gamma^2)`` relative.
 
     A truncated kernel need not obey it exactly, and ``RTD2`` does not: its
-    *charge* noise, which the energy counting field does not touch, misses by
-    the same relative amount. What is asserted is that the heat noise is no
-    worse, and that the violation falls as ``Gamma^2``.
+    charge noise, which no energy counting field touches, misses at the same
+    relative order. What is asserted is that the charge--heat and heat noise
+    miss by that order, at any interaction, and that the miss is small.
     """
-    violations = []
+    relative = []
     for scale in (0.02, 0.005):
-        system = _unshared_chain(scale, mu=(0.1, 0.1))
-        pairs = fluctuation_dissipation(system, "RTD2")
-        relative = [abs(n - r) / abs(r) for n, r in pairs]
-        assert max(relative[1:]) < 3.0 * relative[0], relative
-        violations.append(max(relative))
-    order = np.log(violations[0] / violations[1]) / np.log(4.0)
-    assert 1.8 < order < 2.2, order
+        pairs = fluctuation_dissipation(build(scale), "RTD2")
+        relative.append([abs(n - r) / abs(r) for n, r in pairs[1:]])
+    relative = np.array(relative)
+    assert np.all(relative[0] < 1e-3), relative[0]
+    orders = np.log(relative[0] / relative[1]) / np.log(4.0)
+    assert np.all((1.8 < orders) & (orders < 2.2)), orders
 
 
-def test_a_shared_level_is_refused_rather_than_guessed():
-    """With a level coupled to two leads the contact correlations are needed.
+def test_the_contact_moment_traces_to_the_contact_current():
+    """``Tr M_C rho`` is the contact current, on every population.
 
-    Until they are derived, ``RTD2`` returns no energy noise there rather than
-    the device-energy part alone.
+    The composite line [explainer:eq:compositeline] and the Langreth
+    derivation of the mean [explainer:eq:contactcomplex] are independent, and
+    agree exactly wherever the vertex placement is exact. With no shared level
+    the contact term vanishes as an operator, and so do its moments.
     """
-    result = ng.solve(two_levels(phases=True).at(0.02), "RTD2", energy=True)
-    assert result.energy_noise is None
-    assert result.energy_current is not None
+    from qmeqng.kernel import PairBasis
+    from qmeqng.observables import _contact_energy_currents
+    from qmeqng.rtd.contact import contact_moments
+
+    system = _thermally_biased(0.1)
+    basis = PairBasis.from_charges(system.charges)
+    moments = contact_moments(system, basis)
+    trace = np.zeros(basis.size)
+    trace[basis.populations] = 1.0
+    for state in range(system.n_states):
+        density = np.zeros((system.n_states, system.n_states))
+        density[state, state] = 1.0
+        expected = _contact_energy_currents(density, system)
+        traced = [trace @ moments.first[c][:, state] for c in range(system.n_channels)]
+        np.testing.assert_allclose(traced, expected, atol=1e-15)
+
+    unshared = _unshared_chain(0.1)
+    empty = contact_moments(unshared, PairBasis.from_charges(unshared.charges))
+    assert not np.any(empty.first) and not np.any(empty.second)
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="contact correlations of the energy counting field "
-                          "are not derived yet")
-def test_the_second_order_heat_noise_obeys_the_fdt_with_a_shared_level():
-    """The test the contact correlations have to pass, written out.
+def test_the_contact_moments_carry_no_band_edge(monkeypatch):
+    """Shifting every occupation's principal value by a common ``ln D`` changes nothing.
 
-    With a shared level the contact term enters the noise through
-    ``2 S_DC + S_CC`` (AGENTS.md, step 1). Strict, so it fails once they land
-    and is removed then.
+    It enters both vertex orderings of a composite line with opposite signs
+    [explainer:eq:contactmarkov], at any thermal bias.
     """
-    system = two_levels(phases=True, bias=0.0).at(0.02)
-    for noise, response in fluctuation_dissipation(system, "RTD2"):
-        assert noise == pytest.approx(response, rel=1e-3)
+    from qmeqng.kernel import PairBasis
+    from qmeqng.rtd import contact
+
+    system = replace(_interacting_double_dot(0.05), temperature=np.array([0.3, 0.2]),
+                     mu=np.array([0.4, -0.4]))
+    basis = PairBasis.from_charges(system.charges)
+    reference = contact.contact_moments(system, basis)
+    original = contact._principal_value
+    monkeypatch.setattr(
+        contact, "_principal_value",
+        lambda *args: original(*args) - 4.2,
+    )
+    shifted = contact.contact_moments(system, basis)
+    for field in ("first", "charge_energy", "second"):
+        difference = getattr(shifted, field) - getattr(reference, field)
+        assert np.abs(difference).max() < 1e-14 * np.abs(getattr(reference, field)).max()

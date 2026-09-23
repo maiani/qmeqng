@@ -211,7 +211,7 @@ non-interacting system, and it raises `MethodError` on an interacting one. What 
 | `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
 | `energy_current` | `dict[counter, float]` energy into the device, or `None` unless `energy=True` |
 | `heat_current` | `dict[counter, float]`, `Q = E - mu I`, same condition |
-| `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `Davies`, `ULE` and `NEGF` |
+| `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `RTD2`, `Davies`, `ULE` and `NEGF` |
 | `charge_energy_noise`, `charge_heat_noise` | the cross-covariances `S_NE` and `S_NQ`, same condition |
 | `cumulants` | `dict[counter, array]` of `C_1 .. C_n`, with `cumulant_order=n` |
 | `current_array`, `noise_array`, `energy_array`, `heat_array` | the same, as arrays over `counters` |

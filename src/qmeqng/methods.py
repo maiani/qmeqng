@@ -501,20 +501,6 @@ def _solve_rtd(
         system, method, counters, counting, energy, placement,
         layout, first, second, cumulant_order=cumulant_order,
     )
-def _channels_share_a_level(system: System) -> bool:
-    """Whether two channels couple to a common single-particle level.
-
-    ``[H_T,a, H_T,b]`` is proportional to ``sum_m conj(g_bm) g_am``
-    [explainer:eq:contactoperator], so the contact term vanishes exactly
-    when every such overlap does.
-    """
-    couplings = np.asarray(system.couplings, dtype=complex)
-    overlap = couplings.conj() @ couplings.T
-    off_diagonal = overlap - np.diag(np.diag(overlap))
-    scale = max(float(np.abs(np.diag(overlap)).max()), np.finfo(float).tiny)
-    return bool(np.abs(off_diagonal).max() > 1e-12 * scale)
-
-
 def _rtd_result(
     system: System,
     method: RTD,
@@ -590,15 +576,11 @@ def _rtd_result(
             lambda a, b: observables.energy_tilt(reduced, a, b, system.energies),
             observables.energy_counters(weights, system.mu),
         )
-    if (
-        energy and counting and method.order >= 2
-        and not _channels_share_a_level(system)
-    ):
-        # With no level shared between channels the contact term vanishes as
-        # an operator, so the lead energy is the device energy each channel
-        # delivers plus a bounded term, and its counting field is the
-        # device-energy one [explainer:eq:deviceenergytilt]. A shared level adds
-        # contact correlations, which are not derived yet.
+    if energy and counting and method.order >= 2:
+        # The lead energy is the device energy each channel delivers, counted
+        # at the vertices [explainer:eq:deviceenergytilt], plus the contact
+        # term, whose moments the second-order kernel carries
+        # [explainer:eq:contactmoments].
         _, energy_covariance = observables.device_energy_covariance(
             reduced, generator, state,
             observables.energy_counters(weights, system.mu),
@@ -658,8 +640,11 @@ def solve(
         ``result.energy_current`` and ``result.heat_current``. At RTD2 these
         use the stationary energy-continuity identity: the device-energy
         contraction of the lead-resolved kernel plus its cutoff-free contact
-        term [explainer:eq:energyward, explainer:eq:contactcomplex]. This supplies the mean current,
-        not energy-current noise or a finite energy counting field.
+        term [explainer:eq:energyward, explainer:eq:contactcomplex]. With
+        ``counting`` it also returns every covariance of charge, energy and
+        heat; at RTD2 the device energy is counted at the vertices and the
+        contact term by its composite line [explainer:eq:deviceenergytilt,
+        explainer:eq:contactmoments].
 
         Each closure carries its own weight, because which energy the line is
         fixed at depends on where the kernel reads its Fermi factor. ``RTD1``,

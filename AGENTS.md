@@ -384,29 +384,25 @@ so no bandwidth enters. All six covariances converge to the exact ones as
 and `Davies`, with a flux, while ULE breaks it at `O(Gamma)` relative, beyond
 its order (`tests/test_energy_noise.py`).
 
-**Second-order energy and heat noise is done where no level is shared.** The
-lead energy splits as `-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
+**Second-order energy and heat noise is done.** The lead energy splits as
+`-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
 [explainer:eq:energysplit]. The device energy `D_alpha` is counted by tilting each
 channel-`alpha` vertex with half the eigenenergy change of the index it moves
 [explainer:eq:deviceenergytilt]: no integration variable and no bandwidth, at any
 order, with the phases composing through the coherence elimination as the
-transfers do. Its first moment equals `Tr(H_D W_alpha rho)` to `1e-15`. With no
-level coupled to two leads the contact term vanishes as an operator, and there
-all six `RTD2` covariances converge to the exact ones as `Gamma^3.0`; the FDT
-holds to `O(Gamma^2)` relative, for heat as for charge.
-
-What stays open is a **shared level**, where `2 S_DC + S_CC` enters at
-`O(Gamma^2)` [explainer:sec:heatsecondnoise]. `S_CC` is a free-lead
-correlation. `S_DC` and `S_NC` need the contact term as a superoperator: a
-contact event can move the system between states, and the relaxation between
-events enters through the pseudo-inverse. Per placement of the contact vertex
-that needs the open `Q'`; summed over placements it collapses to one
-composite line at a single frequency, which is the derivation to do. `RTD2`
-returns no energy noise for such a system, and
-`tests/test_energy_noise.py` carries its FDT check as a strict `xfail`. The
-fluctuation theorem below waits on the same thing. The direct energy moments
-carry a genuine `ln D` in the assembled kernel [explainer:sec:heatreduced], and
-a tilted generator has to reproduce the contact term at first derivative.
+transfers do. Its first moment equals `Tr(H_D W_alpha rho)` to `1e-15`. The
+contact term `C_alpha`, nonzero only with a shared level, is counted as a
+classical source (`src/qmeqng/rtd/contact.py`): its vertex touches no device
+operator, so summed over the contour its two lead lines form one composite line
+at a single frequency [explainer:eq:compositeline], and the leading contact
+superoperator is a two-vertex diagram on that line, whose wide-band spikes are
+weighted by their support [explainer:eq:spikefractions]. Its trace is the
+contact current of [explainer:eq:contactcomplex] to `1e-15`, and `ln D`
+cancels between the vertex orderings. All six `RTD2` covariances converge to
+the exact ones as `Gamma^3.0` with and without a shared level, with a flux, a
+thermal bias and at a degeneracy, and the FDT holds for heat to `O(Gamma^2)`
+relative at `U = 0` and `U = 3` (`tests/test_energy_noise.py`). Higher energy
+cumulants at second order, and the fluctuation theorem below, remain open.
 
 Heat counting needs energy moments of the same diagrams. It was once bundled
 with order 3 as one item, which made it look like a bet on measuring a heat

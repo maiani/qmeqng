@@ -123,7 +123,7 @@ class Result:
 
         Present when ``solve`` was asked for ``energy=True`` and
         ``counting=True`` with a method that has an energy counting field:
-        ``RTD1``, ``Davies``, ``ULE`` and ``NEGF``.
+        ``RTD1``, ``RTD2``, ``Davies``, ``ULE`` and ``NEGF``.
 
         Returns
         -------

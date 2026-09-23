@@ -100,6 +100,7 @@ from itertools import product
 import numpy as np
 
 from ..kernel import EnergyMoments, Kernel, PairBasis
+from .contact import contact_moments
 from ..system import System
 from . import diagrams, integrals, unequal_integrals
 
@@ -1083,6 +1084,11 @@ def second_order_kernel(
                     store[key] = store[key] + block
                 else:
                     store[key] = block
+    if energy_moments is not None:
+        # The lead energy is the device energy delivered plus the contact
+        # term [explainer:eq:energysplit]; the second is O(Gamma^2) and
+        # vanishes unless two channels share a level.
+        energy_moments = energy_moments + contact_moments(system, basis)
 
     return Kernel(
         basis=basis,
