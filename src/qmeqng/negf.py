@@ -24,9 +24,8 @@ Conventions, pinned by ``validation/negf/test_negf_solver.py``:
   :math:`d^\\dagger` and the level-width matrix of channel :math:`c` is
   :math:`\\Gamma_c=u_cu_c^\\dagger` with :math:`(u_c)_j=g_{cj}` -- the amplitude
   itself, unconjugated; see :meth:`NoninteractingModel.amplitude_matrix`. This
-  is the ``coupling`` of a :class:`~qmeqng.system.Channel`, and QmeQ's ``t`` is
-  :math:`g/\\sqrt{2\\pi}` with no conjugation (:mod:`qmeqng.compat`).
-* Currents are **positive inward** (into the dot).
+  is the ``coupling`` of a :class:`~qmeqng.system.Channel`.
+* Currents are **positive inward** (into the device).
 * The zero-frequency noise is
   :math:`S=\\lim_{t\\to\\infty}\\mathrm d\\,\\mathrm{Var}X(t)/\\mathrm dt`, with
   **no** additional factor of two.
@@ -35,16 +34,30 @@ Cumulants come from the Levitov--Lesovik--Klich determinant formula. Its
 derivatives are extracted by a Cauchy contour integral rather than by a finite
 difference, so there is no step size to tune.
 
-## Where the integrands live
+## Closed forms and quadratures
 
-Every transport integrand here vanishes exponentially wherever all the
-reservoirs agree on the occupation: at ``f = 0`` the kernel below is the
-identity, and at ``f = 1`` it is ``S^dagger e^{-i lambda Q} S e^{i lambda Q}``,
-whose determinant is one. So currents and cumulants are integrated over
-:meth:`NoninteractingModel.transport_window`, a few temperatures around the
-chemical potentials, however wide the levels are. The correlation matrix is
-different: its integrand is a Lorentzian times one Fermi function, which falls
-only as ``Gamma / E^2``, so it takes the infinite tails as well.
+In the wide-band limit ``G^r(E) = (E - H)^{-1}`` with the constant
+``H = h - i Gamma / 2``, so everything linear in the Fermi functions is an
+integral of a resolvent against one of them, and is in closed form
+[explainer:eq:fermiresolvent]:
+
+``int dE f_c(E) (E - H)^{-1} = K_c(H) - ln D``,
+``K_c(z) = psi(1/2 + i (z - mu_c) / (2 pi T_c)) + ln(2 pi T_c) - i pi / 2``,
+
+for the spectrum of ``H`` in the lower half plane; ``ln D`` is the band edge,
+and cancels from every current. The correlation matrix, and the currents of
+charge and energy, follow from ``K_c(H)`` by one Sylvester equation per channel
+[explainer:eq:sylvestercorrelation], with no quadrature and no eigenvector
+basis, so an exceptional point of ``H`` is not special.
+
+The second cumulant has a product of two Fermi functions, at two temperatures
+in general, and is integrated [explainer:eq:buttikernoise]. Its integrand, and
+the Levitov--Lesovik--Klich integrand of the higher cumulants, vanish
+exponentially wherever all the reservoirs agree on the occupation: at ``f = 0``
+the kernel below is the identity, and at ``f = 1`` it is
+``S^dagger e^{-i lambda Q} S e^{i lambda Q}``, whose determinant is one. So
+they are integrated over :meth:`NoninteractingModel.transport_window`, a few
+temperatures around the chemical potentials, however wide the levels are.
 """
 from __future__ import annotations
 
@@ -54,6 +67,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.integrate import quad_vec
+from scipy.linalg import logm, solve_sylvester
 
 from .specfunc import fermi
 
@@ -67,7 +81,7 @@ Window = tuple[float, float]
 
 @dataclass(frozen=True)
 class NoninteractingModel:
-    """A non-interacting dot wired to independent reservoir channels.
+    """A non-interacting device wired to independent reservoir channels.
 
     Parameters
     ----------
@@ -107,7 +121,7 @@ class NoninteractingModel:
         if not np.allclose(h, h.conj().T, atol=1e-12, rtol=0.0):
             raise ValueError("hamiltonian must be Hermitian.")
         if a.ndim != 2 or a.shape[0] != h.shape[0]:
-            raise ValueError("couplings must have one row per dot state.")
+            raise ValueError("couplings must have one row per device mode.")
         for name in ("mu", "temperature", "lead_of_channel"):
             value = np.asarray(getattr(self, name))
             if value.shape != (a.shape[1],):
@@ -117,7 +131,7 @@ class NoninteractingModel:
 
     @property
     def nstates(self) -> int:
-        """The number of single-particle modes of the dot."""
+        """The number of device single-particle modes."""
         return int(np.asarray(self.hamiltonian).shape[0])
 
     @property
@@ -140,7 +154,7 @@ class NoninteractingModel:
         the coefficient of ``d^dagger``.
 
         Neither this choice nor its conjugate is non-covariant -- both rephase
-        consistently under a gauge transformation of the dot states. They
+        consistently under a gauge transformation of the device modes. They
         differ by conjugating every amplitude, which is the **time reversed**
         model: same spectrum, same ``|g|^2``, same golden-rule rates, opposite
         plaquette flux. So a gauge-invariance check cannot separate them, and
@@ -169,7 +183,7 @@ class NoninteractingModel:
         return a @ a.conj().T
 
     def retarded(self, energy: float) -> np.ndarray:
-        """``G^r(E) = (E - h + i Gamma / 2)^{-1}``, the wide-band dot propagator.
+        """``G^r(E) = (E - h + i Gamma / 2)^{-1}``, the system propagator.
 
         Parameters
         ----------
@@ -239,30 +253,31 @@ class NoninteractingModel:
         reach = margin * float(np.max(self.temperature))
         return float(np.min(mu) - reach), float(np.max(mu) + reach)
 
-    def spectral_window(self, margin: float = THERMAL_MARGIN) -> Window:
-        """The transport window, widened to contain every level.
-
-        The finite part of the correlation integral, which is split off from
-        its infinite tails here; the tails carry the Lorentzian weight beyond.
-
-        Parameters
-        ----------
-        margin
-            Thermal widths to keep around the chemical potentials, and level
-            widths around the levels.
+    def effective_hamiltonian(self) -> np.ndarray:
+        """``H = h - i Gamma / 2``, so that ``G^r(E) = (E - H)^{-1}``.
 
         Returns
         -------
-        tuple of float
-            ``(low, high)``.
+        numpy.ndarray
+            Complex, ``(n, n)``.
+
+        Raises
+        ------
+        ValueError
+            If an eigenvalue of ``H`` is real to within ``1e-12`` of the
+            model's scale: a mode that couples to no channel has an occupation
+            the leads do not fix, so there is no unique stationary state.
         """
-        low, high = self.transport_window(margin)
-        levels = np.linalg.eigvalsh(np.asarray(self.hamiltonian, dtype=complex))
-        width = float(np.max(np.linalg.eigvalsh(self.width_matrix()), initial=0.0))
-        return (
-            min(low, float(np.min(levels)) - margin * width),
-            max(high, float(np.max(levels)) + margin * width),
-        )
+        h = np.asarray(self.hamiltonian, dtype=complex) - 0.5j * self.width_matrix()
+        scale = max(float(np.linalg.norm(h, ord=2)), np.finfo(float).tiny)
+        decay = -np.linalg.eigvals(h).imag
+        if decay.min() <= 1e-12 * scale:
+            raise ValueError(
+                "a mode couples to no channel (h - i Gamma/2 has the eigenvalue "
+                f"decay {decay.min():.2e}), so the leads do not fix its "
+                "occupation and the stationary state is not unique."
+            )
+        return h
 
 
 def _breakpoints(model: NoninteractingModel, window: Window) -> list[float] | None:
@@ -368,10 +383,10 @@ def cumulants(
     Parameters
     ----------
     model
-        The dot and its channels.
+        The device and its channels.
     weights
         ``(n_channels,)``: the amount credited to the counted observable when
-        one electron moves from channel ``c`` into the dot. Charge counting at
+        one electron moves from channel ``c`` into the device. Charge counting at
         a lead is ``1`` on its channels and ``0`` elsewhere; ``S_z`` counting is
         ``+1/2`` and ``-1/2`` on its spin-up and spin-down channels.
     order
@@ -409,206 +424,213 @@ def cumulants(
 
 
 def channel_covariance(
-    model: NoninteractingModel, radius: float = 0.35, nnodes: int = 32,
+    model: NoninteractingModel, energy: bool = False,
     window: Window | None = None, epsabs: float = 1e-13, epsrel: float = 1e-11,
 ) -> np.ndarray:
-    """Zero-frequency covariance of every pair of channels, in one quadrature.
+    """Zero-frequency covariance of the transfers of every channel, in one quadrature.
 
-    The second cumulant is bilinear in the counting weights, so channel ``c``'s
-    variance is the cumulant at ``e_c``, and a pair's cross term is half of what
-    ``e_c + e_c'`` adds to the two variances. Any counted observable ``w`` then
-    has variance ``w @ result @ w``, and no observable needs its own integral.
+    The second Taylor coefficient of the Levitov--Lesovik--Klich determinant,
+    taken analytically [explainer:eq:buttikernoise]:
 
-    Parameters
-    ----------
-    model
-        The dot and its channels.
-    radius, nnodes, window, epsabs, epsrel
-        As :func:`cumulants`.
+    ``S_AB = int dE / (2 pi) sum_{gd} f_g (1 - f_d) Re(D^A_gd conj(D^B_gd))``,
+    ``D^A = Q_A - S^dagger Q_A S``,
 
-    Returns
-    -------
-    numpy.ndarray
-        Real symmetric, ``(n_channels, n_channels)``, in the ``d Var/dt``
-        convention of :func:`cumulants`.
-    """
-    n = model.nchannels
-    identity = np.eye(n)
-    pairs = [(c, c) for c in range(n)] + [
-        (c, d) for c in range(n) for d in range(c + 1, n)
-    ]
-    weight_set = [identity[c] + (identity[d] if d != c else 0.0) for c, d in pairs]
-    window = model.transport_window() if window is None else window
-    variance = np.real(_integrate(
-        lambda energy: np.array([
-            _cumulant_integrand(model, energy, weights, 2, radius, nnodes)[2]
-            for weights in weight_set
-        ]),
-        model, window, epsabs, epsrel,
-    ))
-    covariance = np.diag(variance[:n])
-    for (c, d), value in zip(pairs[n:], variance[n:]):
-        covariance[c, d] = covariance[d, c] = 0.5 * (
-            value - covariance[c, c] - covariance[d, d]
-        )
-    return covariance
-
-
-def joint_cumulants(
-    model: NoninteractingModel,
-    charge_weights: np.ndarray,
-    energy_weights: np.ndarray,
-    radius: float = 0.35, nnodes: int = 32,
-    epsabs: float = 1e-13, epsrel: float = 1e-11,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Means and covariance of counted quantities that weight energy too.
-
-    Counter ``A`` credits an electron entering the dot from channel ``c`` at
-    energy ``E`` with ``a_Ac + b_Ac E``. Charge is ``(w, 0)``, the energy
-    current is ``(0, w)`` and the heat current ``(-w mu, w)``. Scattering is
-    elastic, so ``E`` is a good quantum number of each transfer and the
-    Levitov--Lesovik--Klich kernel takes ``Q = diag(a + b E)`` energy by
-    energy; this is the same formula as :func:`cumulants` with that ``Q``.
-
-    The second cumulant is bilinear in the weights, so the covariance comes
-    from the variances of every counter and of every pair's sum, in one
-    quadrature, as in :func:`channel_covariance`. The transport window is
-    still enough: at ``f = 0`` or ``1`` in every channel the kernel is the
-    identity or has unit determinant whatever ``Q(E)`` is.
+    with ``Q_A`` diagonal in the channels. The counters are the particle
+    transfers ``N_c`` (``Q = e_c``) and, with ``energy``, the energy transfers
+    ``E_c`` (``Q = E e_c``): scattering is elastic, so the energy an electron
+    carries is the integration variable. Any counter ``a . N + b . E`` then has
+    variance ``[a, b] @ result @ [a, b]``. The integrand is a finite sum of
+    products of matrix elements, with no contour in the counting field, so it
+    carries no roundoff that the quadrature would have to resolve.
 
     Parameters
     ----------
     model
-        The dot and its channels.
-    charge_weights, energy_weights
-        ``(n_counters, n_channels)`` each: ``a`` and ``b``.
-    radius, nnodes, epsabs, epsrel
-        As :func:`cumulants`.
-
-    Returns
-    -------
-    tuple of numpy.ndarray
-        ``(means, covariance)``: real ``(n_counters,)`` and real symmetric
-        ``(n_counters, n_counters)``, in the ``d Var/dt`` convention.
-    """
-    a = np.atleast_2d(np.asarray(charge_weights, dtype=float))
-    b = np.atleast_2d(np.asarray(energy_weights, dtype=float))
-    n = a.shape[0]
-    pairs = [(k, k) for k in range(n)] + [
-        (k, m) for k in range(n) for m in range(k + 1, n)
-    ]
-
-    lam = radius * np.exp(2.0j * np.pi * np.arange(nnodes) / nnodes)
-    orders = np.arange(3)
-    factorials = np.array([1.0, 1.0, 2.0])
-    identity = np.eye(model.nchannels)
-
-    def integrand(energy: float) -> np.ndarray:
-        # Every pair's kernel at every contour node in one batch; the
-        # arithmetic is _log_det_contour's, vectorised.
-        scattering = model.scattering_matrix(energy)
-        occupation = model.occupations(energy)
-        weights = np.array([
-            (a[k] + b[k] * energy) + ((a[m] + b[m] * energy) if m != k else 0.0)
-            for k, m in pairs
-        ])
-        phases = np.exp(1.0j * lam[None, :, None] * weights[:, None, :])
-        scaled = (scattering[None, None] / phases[..., :, None]) * phases[..., None, :]
-        dressed = np.einsum("ji,pnjk->pnik", scattering.conj(), scaled)
-        kernel = identity + occupation[:, None] * (dressed - identity)
-        sign, logabs = np.linalg.slogdet(kernel)
-        if np.any(sign == 0):
-            raise FloatingPointError(
-                f"det M vanished at E={energy!r} on the counting contour; "
-                "reduce radius."
-            )
-        values = logabs + np.log(sign)
-        closed = np.concatenate([values.imag, values.imag[:, :1]], axis=1)
-        unwrapped = np.unwrap(closed, axis=1)
-        if np.any(np.abs(unwrapped[:, -1] - unwrapped[:, 0]) > 1e-6):
-            raise FloatingPointError(
-                f"ln det M wound around the counting contour at E={energy!r}; "
-                "reduce radius."
-            )
-        logdet = values.real + 1.0j * unwrapped[:, :nnodes]
-        modes = np.fft.fft(logdet, axis=1) / nnodes
-        taylor = modes[:, :3] / radius**orders
-        cumulants = ((-1.0j) ** orders) * factorials * taylor / (2.0 * np.pi)
-        return cumulants[:, 1:].ravel()
-
-    total = np.real(_integrate(
-        integrand, model, model.transport_window(), epsabs, epsrel,
-    )).reshape(len(pairs), 2)
-    means = total[:n, 0]
-    covariance = np.diag(total[:n, 1])
-    for (k, m), (_, value) in zip(pairs[n:], total[n:]):
-        covariance[k, m] = covariance[m, k] = 0.5 * (
-            value - covariance[k, k] - covariance[m, m]
-        )
-    return means, covariance
-
-
-def correlation_matrix(
-    model: NoninteractingModel, epsabs: float = 1e-13, epsrel: float = 1e-11,
-) -> np.ndarray:
-    """``N[j, k] = <d_k^dagger d_j>`` in the stationary state, exactly.
-
-    The lesser Green's function of the dot is ``G^< = G^r Sigma^< G^a`` with
-    ``Sigma^< = i sum_c Gamma_c f_c``, and ``G^<_{jk}(t, t) = i <d_k^dagger
-    d_j>``, so
-
-    ``N = int dE / (2 pi) G^r(E) [sum_c Gamma_c f_c(E)] G^a(E)``.
-
-    The integrand falls as ``Gamma / E^2``, not exponentially, so the tails
-    beyond :meth:`NoninteractingModel.spectral_window` are integrated too, on
-    the infinite intervals, where every ``f_c`` is 0 or 1 to machine precision.
-
-    A quadratic dot coupled to quadratic leads relaxes to a Gaussian state, and
-    the reduced state of a Gaussian state is Gaussian, so this matrix fixes the
-    whole reduced density matrix; :mod:`qmeqng.noninteracting` builds it.
-
-    Parameters
-    ----------
-    model
-        The dot and its channels.
+        The device and its channels.
+    energy
+        Also count the energy transfers.
+    window
+        Integration range; :meth:`NoninteractingModel.transport_window` by
+        default.
     epsabs, epsrel
         Quadrature tolerances.
 
     Returns
     -------
     numpy.ndarray
+        Real symmetric, ``(n, n)`` over ``N_c``, or ``(2 n, 2 n)`` over
+        ``(N_1 .. N_n, E_1 .. E_n)`` with ``energy``, in the ``d Var/dt``
+        convention of :func:`cumulants`.
+    """
+    n = model.nchannels
+    identity = np.eye(n)
+    window = model.transport_window() if window is None else window
+
+    def integrand(value: float) -> np.ndarray:
+        scattering = model.scattering_matrix(value)
+        occupation = model.occupations(value)
+        counts = np.vstack([identity, value * identity]) if energy else identity
+        # D^A = Q_A - S^dagger Q_A S for every counter A at once.
+        d = counts[:, :, None] * identity - np.einsum(
+            "ji,aj,jk->aik", scattering.conj(), counts, scattering
+        )
+        weight = occupation[:, None] * (1.0 - occupation[None, :])
+        covariance = np.einsum("gd,agd,bgd->ab", weight, d, d.conj()).real
+        return covariance.ravel() / (2.0 * np.pi)
+
+    size = 2 * n if energy else n
+    return _integrate(integrand, model, window, epsabs, epsrel).reshape(size, size)
+
+
+# B_{2k} / (2k), k = 1..6: the asymptotic series of the digamma function
+# [DLMF, Eq. 5.11.2].
+_DIGAMMA_SERIES = (
+    1.0 / 12.0, -1.0 / 120.0, 1.0 / 252.0, -1.0 / 240.0, 1.0 / 132.0,
+    -691.0 / 32760.0,
+)
+# Recurrence steps before the series: an argument whose spectrum has real part
+# at least 1/2 is moved to modulus at least 16.5, where the first omitted term
+# of the series, (1/12) 16.5^-14, is below 1e-18.
+_DIGAMMA_SHIFT = 16
+
+
+def _digamma(argument: np.ndarray) -> np.ndarray:
+    """``psi(W)`` of a matrix whose spectrum has real part at least ``1/2``.
+
+    ``psi(W) = psi(W + N) - sum_{k < N} (W + k)^{-1}`` [DLMF, Eq. 5.5.2], and
+    ``psi(X) = ln X - X^{-1} / 2 - sum_k B_2k / (2k) X^{-2k}`` at
+    ``X = W + N`` [DLMF, Eq. 5.11.2]; [explainer:eq:matrixdigamma]. Inverses
+    and the principal logarithm are computed without an eigenvector basis, so
+    a non-normal ``W``, or one at an exceptional point, is not special.
+    """
+    identity = np.eye(argument.shape[0])
+    total = -sum(
+        np.linalg.inv(argument + k * identity) for k in range(_DIGAMMA_SHIFT)
+    )
+    shifted = argument + _DIGAMMA_SHIFT * identity
+    inverse = np.linalg.inv(shifted)
+    square = inverse @ inverse
+    power = identity
+    for coefficient in _DIGAMMA_SERIES:
+        power = power @ square
+        total = total - coefficient * power
+    return total + logm(shifted) - 0.5 * inverse
+
+
+def _fermi_resolvent(model: NoninteractingModel, channel: int) -> np.ndarray:
+    """``K_c(H) = int dE f_c(E) (E - H)^{-1} + ln D`` [explainer:eq:fermiresolvent].
+
+    ``K_c(z) = psi(1/2 + i (z - mu_c) / (2 pi T_c)) + ln(2 pi T_c) - i pi / 2``
+    for ``Im z < 0``, as a function of ``H = h - i Gamma / 2``, whose whole
+    spectrum is there. ``ln D`` is the band edge, the same for every channel.
+    """
+    h = model.effective_hamiltonian()
+    mu = float(model.mu[channel])
+    temperature = float(model.temperature[channel])
+    identity = np.eye(model.nstates)
+    argument = 0.5 * identity + 1.0j * (h - mu * identity) / (2.0 * np.pi * temperature)
+    constant = math.log(2.0 * math.pi * temperature) - 0.5j * math.pi
+    return _digamma(argument) + constant * identity
+
+
+def _occupation_moments(
+    model: NoninteractingModel, power: int,
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    """``N^(p)`` and the ``A_c^(p)`` of the currents, for ``p = 0`` or ``1``.
+
+    ``N^(p) = sum_c int dE/(2 pi) E^p f_c G^r Gamma_c G^a`` and
+    ``A_c^(p) = int dE/(2 pi) E^p f_c G^r Gamma G^a``. Each ``G^r Y G^a`` term
+    solves the Sylvester equation [explainer:eq:sylvestercorrelation]
+
+    ``H Z - Z H^dagger = (H^p K_c Y - Y K_c^dagger H^dagger^p) / (2 pi)``,
+
+    and ``A_c^(p) = i (H^p K_c - K_c^dagger H^dagger^p) / (2 pi)`` needs none,
+    because ``G^r Gamma G^a = i (G^r - G^a)``. At ``p = 1`` both lack the same
+    ``-(ln D / 2 pi) Gamma``, which cancels from every current.
+    """
+    h = model.effective_hamiltonian()
+    lift = h if power else np.eye(model.nstates)
+    a = model.amplitude_matrix()
+    total = np.zeros((model.nstates, model.nstates), dtype=complex)
+    occupied = []
+    for channel in range(model.nchannels):
+        k = _fermi_resolvent(model, channel)
+        partial = np.outer(a[:, channel], a[:, channel].conj())
+        source = (lift @ k @ partial - partial @ k.conj().T @ lift.conj().T)
+        total += solve_sylvester(h, -h.conj().T, source / (2.0 * np.pi))
+        occupied.append(
+            1.0j * (lift @ k - k.conj().T @ lift.conj().T) / (2.0 * np.pi)
+        )
+    return total, occupied
+
+
+def correlation_matrix(model: NoninteractingModel) -> np.ndarray:
+    """``N[j, k] = <d_k^dagger d_j>`` in the stationary state, exactly.
+
+    The lesser Green's function is ``G^< = G^r Sigma^< G^a`` with
+    ``Sigma^< = i sum_c Gamma_c f_c``, and ``G^<_{jk}(t, t) = i <d_k^dagger
+    d_j>``, so
+
+    ``N = int dE / (2 pi) G^r(E) [sum_c Gamma_c f_c(E)] G^a(E)``,
+
+    in closed form (:func:`_occupation_moments` at ``p = 0``).
+
+    A quadratic device coupled to quadratic leads relaxes to a Gaussian state, and
+    the reduced state of a Gaussian state is Gaussian, so this matrix fixes the
+    whole reduced density matrix; :mod:`qmeqng.noninteracting` builds it.
+
+    Parameters
+    ----------
+    model
+        The device and its channels.
+
+    Returns
+    -------
+    numpy.ndarray
         Complex Hermitian, ``(n, n)``.
     """
-    a = model.amplitude_matrix()
-    partial = [np.outer(a[:, c], a[:, c].conj()) for c in range(model.nchannels)]
-
-    def integrand(energy: float) -> np.ndarray:
-        retarded = model.retarded(energy)
-        source = sum(
-            f * block for f, block in zip(model.occupations(energy), partial)
-        )
-        return (retarded @ source @ retarded.conj().T).ravel() / (2.0 * np.pi)
-
-    low, high = model.spectral_window()
-    total = _integrate(integrand, model, (low, high), epsabs, epsrel)
-    for start, stop in ((-np.inf, low), (high, np.inf)):
-        value, _ = quad_vec(integrand, start, stop, epsabs=epsabs, epsrel=epsrel)
-        total = total + value
-    matrix = total.reshape(model.nstates, model.nstates)
+    matrix, _ = _occupation_moments(model, 0)
     return 0.5 * (matrix + matrix.conj().T)
+
+
+def channel_currents(model: NoninteractingModel) -> tuple[np.ndarray, np.ndarray]:
+    """The particle and energy current into the device from each channel.
+
+    The Meir--Wingreen form of the Landauer current,
+    ``I_c^(p) = int dE/(2 pi) E^p tr[Gamma_c (f_c A - G^< / i)]
+    = tr[Gamma_c (A_c^(p) - N^(p))]``, in closed form
+    (:func:`_occupation_moments`). It equals
+    ``int dE/(2 pi) E^p sum_c' T_cc'(E) (f_c - f_c')``.
+
+    Parameters
+    ----------
+    model
+        The device and its channels.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(particle, energy)``, real ``(n_channels,)`` each, positive inward.
+    """
+    a = model.amplitude_matrix()
+    currents = []
+    for power in (0, 1):
+        total, occupied = _occupation_moments(model, power)
+        currents.append(np.array([
+            np.real(a[:, c].conj() @ (occupied[c] - total) @ a[:, c])
+            for c in range(model.nchannels)
+        ]))
+    return currents[0], currents[1]
 
 
 def current_analytic(
     model: NoninteractingModel, weights: Sequence[float] | np.ndarray,
-    window: Window | None = None, epsabs: float = 1e-13, epsrel: float = 1e-11,
     energy_power: int = 0, mu_shift: float = 0.0,
 ) -> float:
     """First cumulant in closed form, as a cross-check on :func:`cumulants`.
 
-    Derived independently of the contour extraction:
-    :math:`I=\\int\\frac{dE}{2\\pi}\\,\\mathrm{tr}[n(Q-S^\\dagger QS)]` with
-    :math:`Q=\\mathrm{diag}(w_c)`, which reduces to the Landauer form
-    :math:`\\sum_{c'}w_{c'}\\sum_c|S_{c'c}|^2(f_{c'}-f_c)`.
+    ``weights @ I`` of :func:`channel_currents`: no quadrature, and no contour,
+    so it is derived independently of the contour extraction.
 
     ``energy_power=1`` puts one factor of ``E - mu_shift`` in the integrand,
     which turns the charge current into the energy current at ``mu_shift=0``
@@ -623,10 +645,8 @@ def current_analytic(
     Parameters
     ----------
     model
-        The dot and its channels.
+        The device and its channels.
     weights
-        As :func:`cumulants`.
-    window, epsabs, epsrel
         As :func:`cumulants`.
     energy_power
         ``0`` for particles, ``1`` for energy.
@@ -636,23 +656,20 @@ def current_analytic(
     Returns
     -------
     float
-        The current into the dot.
+        The current into the device.
+
+    Raises
+    ------
+    ValueError
+        If ``energy_power`` is not ``0`` or ``1``.
     """
+    if energy_power not in (0, 1):
+        raise ValueError("energy_power must be 0 or 1.")
     weights = np.asarray(weights, dtype=float)
-    window = model.transport_window() if window is None else window
-
-    def integrand(energy: float) -> np.ndarray:
-        probability = np.abs(model.scattering_matrix(energy)) ** 2
-        occupation = model.occupations(energy)
-        value = np.sum(
-            weights[:, None] * probability
-            * (occupation[:, None] - occupation[None, :])
-        )
-        return np.array([
-            value / (2.0 * np.pi) * (energy - mu_shift) ** energy_power
-        ])
-
-    return float(_integrate(integrand, model, window, epsabs, epsrel)[0])
+    particle, energy = channel_currents(model)
+    if energy_power == 0:
+        return float(weights @ particle)
+    return float(weights @ (energy - mu_shift * particle))
 
 
 def lead_weights(
@@ -664,7 +681,7 @@ def lead_weights(
     Parameters
     ----------
     model
-        The dot and its channels.
+        The device and its channels.
     lead
         Which lead, by :attr:`NoninteractingModel.lead_of_channel`.
     observable

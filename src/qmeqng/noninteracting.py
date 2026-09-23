@@ -35,7 +35,7 @@ interacting and its one-body shift is not read as part of ``h``.
 
 ## The density matrix
 
-The stationary state of a quadratic dot is Gaussian, so it is fixed by the
+The stationary state of a quadratic device is Gaussian, so it is fixed by the
 correlation matrix ``N_jk = <d_k^dagger d_j>`` of
 :func:`qmeqng.negf.correlation_matrix`. In the natural orbitals
 ``b = U^dagger d``, with ``N = U diag(n) U^dagger``,
@@ -260,23 +260,21 @@ def solve_negf(
     """
     model = single_particle_model(system)
     names, weights = counters
-    identity = np.eye(system.n_channels)
+    n = system.n_channels
 
-    channel_currents = np.array([
-        negf.current_analytic(model, identity[c]) for c in range(system.n_channels)
-    ])
+    channel_currents, channel_energies = negf.channel_currents(model)
     currents = weights @ channel_currents
 
+    # One quadrature on the channel basis, (N_c) or (N_c, E_c); every counter
+    # is a linear map of it, since the covariance is bilinear.
+    channel_covariance = None
     covariance = None
     if counting:
-        covariance = weights @ negf.channel_covariance(model) @ weights.T
+        channel_covariance = negf.channel_covariance(model, energy=energy)
+        covariance = weights @ channel_covariance[:n, :n] @ weights.T
 
     energies = heats = None
     if energy:
-        channel_energies = np.array([
-            negf.current_analytic(model, identity[c], energy_power=1)
-            for c in range(system.n_channels)
-        ])
         channel_heats = channel_energies - system.mu * channel_currents
         energies = weights @ channel_energies
         heats = weights @ channel_heats
@@ -294,14 +292,6 @@ def solve_negf(
         ])
     energy_covariance = None
     if energy and counting:
-        # One quadrature on the channel basis (N_c, E_c), then every
-        # counter's N, E and Q as a linear map of it: the covariance is
-        # bilinear, so this is exact and costs nothing per counter.
-        n = system.n_channels
-        identity, zero = np.eye(n), np.zeros((n, n))
-        _, channel_covariance = negf.joint_cumulants(
-            model, np.vstack([identity, zero]), np.vstack([zero, identity]),
-        )
         pairs = observables.energy_counters(weights, system.mu)
         # (a, b) acts on (N, E) as a . N + b . E, since a heat counter's -w mu
         # multiplies the signed transfer and w the energy it carried.
