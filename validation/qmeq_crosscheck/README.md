@@ -13,6 +13,13 @@ intended QmeQ checkout on `PYTHONPATH`:
 PYTHONPATH=src:/path/to/qmeq QMEQ_BACKEND=cython pytest tests/test_qmeq_crosscheck.py -q
 ```
 
+`test_energy_parity.py` pins the charge, energy and heat currents against
+QmeQ's first-order kernels and `pyRTD`; `test_noise_parity.py` pins the charge
+covariance against QmeQ's counting, as an identity where the approximations
+coincide and as the known memory-term or `Gamma^3` gap where they do not. QmeQ
+has no energy counting, so energy and heat cumulants are graded against
+`qmeqng.negf` and the fluctuation--dissipation theorem instead.
+
 `compare_reference.py` is a read-only comparator for externally generated
 QmeQ caches and answer keys; it does not generate either. Invoke it as a module:
 

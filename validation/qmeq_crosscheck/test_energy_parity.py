@@ -101,6 +101,26 @@ def test_the_energy_and_heat_currents_match_qmeq(
 
 
 @pytest.mark.qmeq
+def test_the_second_order_energy_and_heat_currents_match_qmeqs_rtd():
+    """``RTD2`` against ``pyRTD``, with real amplitudes, where QmeQ has one.
+
+    The same approximation from two derivations: this package's energy
+    current from its definition, the device term plus the contact term
+    [explainer:eq:contactcomplex], and QmeQ's from its ``WE1``/``WE2``
+    kernels. Both levels couple to both leads, so the contact term is
+    present, and QmeQ's band is wide enough that its cutoff dependence is
+    below roundoff: the two agree to machine precision.
+    """
+    ours = _ours(REAL, "RTD2")
+    theirs = _theirs(REAL, "pyRTD")
+    for index, name in enumerate(("L", "R")):
+        for quantity in ("current", "energy_current", "heat_current"):
+            assert getattr(ours, quantity)[name] == pytest.approx(
+                float(getattr(theirs, quantity)[index]), rel=1e-12, abs=1e-15
+            ), quantity
+
+
+@pytest.mark.qmeq
 def test_qmeq_second_order_refuses_the_flux_that_first_order_admits():
     """The limitation this package's first order does not share.
 
