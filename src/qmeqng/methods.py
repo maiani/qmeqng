@@ -237,6 +237,39 @@ def resolve_method(method: Method | str) -> Method:
         ) from None
 
 
+def refuse_pairing(system: System, method: Method) -> None:
+    """Raise unless ``method`` reads the superconducting pairing of ``system``.
+
+    No method reads :attr:`~qmeqng.system.System.pairing` yet, and each would
+    otherwise treat the paired components as two normal channels -- a wrong
+    answer with nothing to show for it. A normal system pays one attribute
+    test.
+
+    Parameters
+    ----------
+    system
+        The system to be solved.
+    method
+        The resolved method.
+
+    Raises
+    ------
+    MethodError
+        If any channel of ``system`` is paired.
+    """
+    if system.pairing is None:
+        return
+    paired = [
+        name for name, row in zip(system.channel_names, system.pairing, strict=True)
+        if np.any(row != 0.0)
+    ]
+    raise MethodError(
+        f"channels {paired} are paired by a superconducting gap, and "
+        f"{method.name} would drop the pairing and solve them as normal "
+        "channels; no method here reads it yet"
+    )
+
+
 def _default_counters(system: System) -> tuple[tuple[str, ...], np.ndarray]:
     """One counter per channel, named after it."""
     return system.channel_names, np.eye(system.n_channels)
@@ -683,13 +716,15 @@ def solve(
     ------
     MethodError
         If the method name is unknown, if ``"NEGF"`` is asked of an
-        interacting system, or if ``RTD2`` is asked for ``energy`` on a system
-        without single-particle couplings.
+        interacting system, if ``RTD2`` is asked for ``energy`` on a system
+        without single-particle couplings, or if the system has
+        superconducting pairing, which no method reads yet.
     StationaryStateError
         If the stationary state is not unique -- a decoupled sector or a
         conserved quantity -- whichever method is asked.
     """
     resolved = resolve_method(method)
+    refuse_pairing(system, resolved)
     if (
         energy
         and isinstance(resolved, RTD)

@@ -45,12 +45,12 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from .fockspace import FockSpace, Operator
-from .leads import Lead, channels_of
+from .leads import FieldValue, Lead, channels_of
+from .leads import field_vector as _field
 from .system import System
 
 Scalar = float | complex
 PerSite = Scalar | Mapping[str, Scalar]
-FieldValue = float | Sequence[float]
 PerSiteField = FieldValue | Mapping[str, FieldValue]
 Pair = tuple[str, str]
 
@@ -65,19 +65,6 @@ def _per_site(value: PerSite, sites: Sequence[str]) -> dict[str, complex]:
             raise ValueError(f"unknown sites {sorted(unknown)}")
         return {site: complex(value.get(site, 0.0)) for site in sites}
     return {site: complex(value) for site in sites}
-
-
-def _field(value: FieldValue) -> np.ndarray:
-    """A scalar means a field along z; a triple is the full vector."""
-    if np.isscalar(value):
-        return np.array([0.0, 0.0, float(value)])
-    vector = np.asarray(value, dtype=float)
-    if vector.shape != (3,):
-        raise ValueError(
-            "a Zeeman field is a scalar (meaning Bz) or three components, "
-            f"got shape {vector.shape}"
-        )
-    return vector
 
 
 def _check_pairs(pairs: Mapping[Pair, Scalar], what: str) -> None:
@@ -414,7 +401,9 @@ class Hubbard:
         Returns
         -------
         System
-            Diagonalised, with one channel per lead and spin label.
+            Diagonalised, with one channel per lead and spin label; a lead
+            with a gap contributes its two spin labels as the components of
+            one superconducting channel.
         """
         space = self.space()
         return System.from_hamiltonian(

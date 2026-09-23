@@ -12,18 +12,98 @@ Nothing in this module is specific to any geometry. It knows two things: the
 ``"<site>.<spin>"`` mode-naming convention that :mod:`qmeqng.hubbard` uses, and
 that charge and spin currents are the sum and the difference of a lead's two
 spin channels.
+
+A lead with a gap is the exception to "two independent channels": the gap
+correlates its spin-up electrons with its spin-down holes, so its two spin
+labels become the components of one
+:class:`~qmeqng.system.SuperconductingChannel`, still named and counted as
+``"<lead>.<spin>"``.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from .fockspace import FockSpace, Operator
-from .system import Channel
+from .system import Channel, SuperconductingChannel
 
 SPINFUL: tuple[str, str] = ("up", "dn")
+
+FieldValue = float | Sequence[float]
+
+
+def field_vector(value: FieldValue) -> np.ndarray:
+    """A scalar means a field along z; a triple is the full vector.
+
+    Parameters
+    ----------
+    value
+        ``B_z``, or ``(B_x, B_y, B_z)``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(3,)``.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is neither a scalar nor three components.
+    """
+    if np.isscalar(value):
+        return np.array([0.0, 0.0, float(value)])
+    vector = np.asarray(value, dtype=float)
+    if vector.shape != (3,):
+        raise ValueError(
+            "a Zeeman field is a scalar (meaning Bz) or three components, "
+            f"got shape {vector.shape}"
+        )
+    return vector
+
+
+def spin_frame(field: np.ndarray) -> tuple[np.ndarray, float]:
+    """The SU(2) rotation to a field's own axis, and the signed splitting there.
+
+    ``field . sigma = U diag(s, -s) U^dagger``, with the columns of ``U`` the
+    spinors of the two components in the ``(up, dn)`` basis. A field along z
+    keeps the identity and a signed ``s = B_z``, so a collinear lead is not
+    rotated at all; any other field takes ``s = |B|`` and
+
+        U = [[cos(t/2), -e^{-i p} sin(t/2)], [e^{i p} sin(t/2), cos(t/2)]],
+
+    for the polar and azimuthal angles ``t`` and ``p`` of the field.
+
+    ``det U = 1`` is not a detail. A lead's singlet gap is
+    ``Delta c^dag_up c^dag_dn``, which in the rotated components becomes
+    ``det(U)^* Delta c^dag_+ c^dag_-``, so any other phase convention for the
+    spinors would move the superconducting phase with the field direction.
+
+    Parameters
+    ----------
+    field
+        ``(3,)`` real field.
+
+    Returns
+    -------
+    tuple
+        ``(U, s)``: complex ``(2, 2)`` with ``det U = 1``, and the splitting
+        between the first and the second component.
+    """
+    bx, by, bz = (float(component) for component in field)
+    if bx == 0.0 and by == 0.0:
+        return np.eye(2, dtype=complex), bz
+    magnitude = math.sqrt(bx * bx + by * by + bz * bz)
+    polar = math.acos(max(-1.0, min(1.0, bz / magnitude)))
+    phase = complex(math.cos(math.atan2(by, bx)), math.sin(math.atan2(by, bx)))
+    cosine, sine = math.cos(0.5 * polar), math.sin(0.5 * polar)
+    rotation = np.array(
+        [[cosine, -phase.conjugate() * sine], [phase * sine, cosine]],
+        dtype=complex,
+    )
+    return rotation, magnitude
 
 
 @dataclass(frozen=True)
@@ -47,6 +127,20 @@ class Lead:
     spins
         Conserved labels, or ``None`` for a spinless model, in which case the
         lead is a single channel.
+    delta
+        The singlet gap ``Delta_0 e^{i phi_0}``, the coefficient of
+        ``c^dag_{up,k} c^dag_{dn,-k}`` in the lead [explainer:eq:HBCS]. Nonzero
+        makes the lead one
+        :class:`~qmeqng.system.SuperconductingChannel`; it needs exactly two
+        spin labels, since a single label cannot pair with itself.
+    zeeman
+        The field in the lead, as ``Hubbard``'s: a scalar (meaning ``B_z``) or
+        three components, entering as ``(1/2) B . sigma``. It needs a gap: a
+        flat band shifted rigidly has no edge to move. A field off the z axis
+        is taken into the couplings -- the lead's spin frame is chosen along
+        it, which a spin-isotropic band and a singlet gap allow exactly -- so
+        the two components are the spin projections along the field, and
+        :meth:`spin_counter` counts spin along it.
     """
 
     name: str
@@ -54,15 +148,55 @@ class Lead:
     temperature: float
     coupling: Mapping[str, complex]
     spins: Sequence[str] | None = SPINFUL
+    delta: complex = 0.0
+    zeeman: FieldValue = 0.0
 
-    def channels(self) -> list[Channel]:
-        """One :class:`~qmeqng.system.Channel` per spin label.
+    def __post_init__(self) -> None:
+        if not np.isfinite(self.delta):
+            raise ValueError(f"lead {self.name!r} has a non-finite gap")
+        field = field_vector(self.zeeman)
+        if not np.all(np.isfinite(field)):
+            raise ValueError(f"lead {self.name!r} has a non-finite Zeeman field")
+        if not self.superconducting and np.any(field != 0.0):
+            raise ValueError(
+                f"lead {self.name!r} has a Zeeman field and no gap. A flat band "
+                "shifted rigidly has no edge to move, so the field would change "
+                "nothing; a spin-polarised normal lead needs spin-dependent "
+                "couplings, which Channel takes directly"
+            )
+        if self.superconducting and (not self.spins or len(self.spins) != 2):
+            raise ValueError(
+                f"lead {self.name!r} has a gap but spins {self.spins!r}; a "
+                "singlet pairs two spin labels, and one label cannot pair with "
+                "itself"
+            )
+
+    @property
+    def superconducting(self) -> bool:
+        """Whether this lead has a gap.
 
         Returns
         -------
-        list of Channel
-            One per spin label, sharing this lead's ``mu`` and temperature.
+        bool
+            ``True`` when ``delta`` is nonzero.
         """
+        return self.delta != 0.0
+
+    def channels(self) -> list[Channel | SuperconductingChannel]:
+        """One :class:`~qmeqng.system.Channel` per spin label.
+
+        A lead with a gap gives one
+        :class:`~qmeqng.system.SuperconductingChannel` instead, whose
+        components carry the channel names a normal lead would have.
+
+        Returns
+        -------
+        list
+            One channel per spin label, sharing this lead's ``mu`` and
+            temperature, or the one superconducting channel.
+        """
+        if self.superconducting:
+            return [self._superconducting_channel()]
         if not self.spins:
             return [
                 Channel(
@@ -85,6 +219,33 @@ class Lead:
             for spin in self.spins
         ]
 
+    def _superconducting_channel(self) -> SuperconductingChannel:
+        """Both spin labels as the components of one gapped reservoir.
+
+        The tunnelling term ``sum_{i,s} g_i d^dag_{i s} c_s`` with
+        ``c_s = sum_c U_{s c} c_c`` gives component ``c`` the amplitude
+        ``g_i U_{s c}`` to mode ``(i, s)``; ``U`` is :func:`spin_frame`'s, the
+        identity for a field along z.
+        """
+        rotation, splitting = spin_frame(field_vector(self.zeeman))
+        couplings = tuple(
+            {
+                f"{site}.{spin}": amplitude * rotation[row, column]
+                for site, amplitude in self.coupling.items()
+                for row, spin in enumerate(self.spins)
+                if rotation[row, column] != 0.0
+            }
+            for column in range(2)
+        )
+        return SuperconductingChannel(
+            names=tuple(f"{self.name}.{spin}" for spin in self.spins),
+            mu=self.mu,
+            temperature=self.temperature,
+            coupling=couplings,
+            delta=complex(self.delta),
+            zeeman=splitting,
+        )
+
     @property
     def channel_names(self) -> tuple[str, ...]:
         """The channel names this lead contributes.
@@ -94,6 +255,8 @@ class Lead:
         tuple of str
             ``"<lead>.<spin>"`` for each spin label.
         """
+        if self.superconducting:
+            return self._superconducting_channel().names
         return tuple(channel.name for channel in self.channels())
 
     def charge_counter(self) -> dict[str, float]:
@@ -111,7 +274,9 @@ class Lead:
 
         Meaningful only for exactly two spin labels; a spinless or fully
         polarised lead has no spin current to speak of, and saying so beats
-        returning zeros.
+        returning zeros. The spin is along z, except in a superconducting lead
+        with a field off the z axis, whose components are the projections
+        along that field.
 
         Returns
         -------
@@ -127,7 +292,7 @@ class Lead:
         return {first: +0.5, second: -0.5}
 
 
-def channels_of(leads: Sequence[Lead]) -> list[Channel]:
+def channels_of(leads: Sequence[Lead]) -> list[Channel | SuperconductingChannel]:
     """Every lead's channels, in lead order then spin order.
 
     Parameters
@@ -137,8 +302,9 @@ def channels_of(leads: Sequence[Lead]) -> list[Channel]:
 
     Returns
     -------
-    list of Channel
-        Lead order first, spin order within a lead.
+    list
+        Lead order first, spin order within a lead; a lead with a gap gives
+        its one superconducting channel.
     """
     return [channel for lead in leads for channel in lead.channels()]
 

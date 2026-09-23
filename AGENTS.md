@@ -523,6 +523,18 @@ processes dominate is the acceptance check for the counting. The finite-mode
 bridge of `validation/bruteforce/` extends too: a BCS lead of finitely many
 modes is still a Fock space `validation/bruteforce/nz.py` can build.
 
+**The lead data model landed.** `Lead(..., delta, zeeman)` builds a
+`SuperconductingChannel`: one BCS reservoir with a finite gap, whose two
+components the kernels see as consecutive channels. `System.pairing` holds the
+gap, antisymmetric, and `System.band_offset` holds the splitting. Both are
+`None` for a normal system, so the normal paths test one attribute and change
+in nothing else. A field off the z axis is taken into the couplings by an SU(2)
+frame, which keeps the singlet's phase. Every method refuses a paired system
+(`methods.refuse_pairing`, also in the coupling sweep and in
+`noninteracting.single_particle_model`) until it reads the pairing. The Nambu
+`"NEGF"` at finite gap comes next: it is the exact reference the steps above
+need, and it lifts the refusal for one method first.
+
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 

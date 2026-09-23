@@ -68,6 +68,7 @@ from .methods import (
     _rtd_layout,
     _rtd_result,
     _rtd_second_order,
+    refuse_pairing,
     resolve_method,
     solve,
 )
@@ -116,6 +117,7 @@ def solve_coupling_sweep(
     """
     scales = [float(scale) for scale in scales]
     method = resolve_method(method)
+    refuse_pairing(system, method)
     if not isinstance(method, RTD):
         return [
             solve(

@@ -51,6 +51,10 @@ the core an eigensystem::
     system = ng.System.from_hamiltonian(space, hamiltonian, channels)
     result = ng.solve(system, ng.RTD(order=2, coherences="auto"))
 
+A BCS lead is one :class:`~qmeqng.system.SuperconductingChannel` in that list:
+two components tied by a gap, which ``Lead(..., delta=...)`` also builds. No
+method solves one yet, and every method says so rather than dropping the gap.
+
 :class:`~qmeqng.system.System` is the contract every kernel consumes, and it
 also takes plain arrays -- ``System(energies=..., charges=..., amplitudes=...,
 mu=..., temperature=..., channel_names=...)`` -- so a kernel can be tested with
@@ -68,7 +72,7 @@ from .leads import Lead, channels_of, counters_of, dark_mode_number
 # -- low-level layer: the operator algebra and the kernel contract -----------
 from .fockspace import FockSpace, Operator, spin_orbital_names
 from .kernel import BasisTooLargeError, Kernel, PairBasis
-from .system import Channel, System, SystemError
+from .system import Channel, SuperconductingChannel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
 from .methods import (
@@ -94,6 +98,7 @@ __all__ = [
     "Kernel",
     "Operator",
     "PairBasis",
+    "SuperconductingChannel",
     "System",
     "SystemError",
     "spin_orbital_names",

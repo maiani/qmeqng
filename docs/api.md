@@ -58,11 +58,39 @@ Every per-site argument takes a scalar to broadcast or a mapping to vary.
 | `model.space()`, `model.hamiltonian(space)` | the pieces, if you want them |
 | `model.wire(leads)` | the `System`: diagonalise, attach the channels |
 
-**`Lead(name, mu, temperature, coupling, spins)`** — one *physical* reservoir.
-It expands to one `Channel` per spin, because spin-up and spin-down electrons in
-the same lead are separate reservoirs and are counted separately: `Lead("L", …)`
-with the default spins produces channels `L.up` and `L.dn`. `coupling` maps
-*site* name to amplitude; the spin index is added for you.
+**`Lead(name, mu, temperature, coupling, spins, delta, zeeman)`** — one
+*physical* reservoir. It expands to one `Channel` per spin, because spin-up and
+spin-down electrons in the same lead are separate reservoirs and are counted
+separately: `Lead("L", …)` with the default spins produces channels `L.up` and
+`L.dn`. `coupling` maps *site* name to amplitude; the spin index is added for
+you.
+
+A nonzero `delta` makes the lead a BCS superconductor with the singlet gap
+`Δ₀ e^{iφ₀}`. Its spin labels are then no longer independent — the gap ties
+spin-up electrons to spin-down holes — so they become the two components of one
+`SuperconductingChannel`, still named and counted `L.up` and `L.dn`. `zeeman`
+is the field inside that superconductor, a scalar (`B_z`) or three components
+as for `Hubbard`. It needs a gap, because a flat band shifted rigidly has no
+edge to move. A field off the z axis is taken into the couplings by choosing
+the lead's spin frame along it, which is exact for a spin-isotropic band and a
+singlet gap. The components are then the spin projections along the field, and
+the spin counter counts along it too.
+
+```python
+import numpy as np
+
+proximitised = ng.Hubbard(sites=["d"], energy=0.1, zeeman=0.02).wire([
+    ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 0.1},
+            delta=0.5 * np.exp(0.3j), zeeman=(0.04, 0.0, 0.0)),
+    ng.Lead("N", mu=0.2, temperature=0.05, coupling={"d": 0.1}),
+])
+proximitised.channel_names   # ('S.up', 'S.dn', 'N.up', 'N.dn')
+proximitised.pairing[0, 1]   # the gap, between the components of S
+```
+
+No method solves a paired system yet. Every one of them raises rather than
+treating the components as normal channels, which would give a wrong answer
+with nothing to flag it.
 
 | function | what it does |
 |---|---|
@@ -152,6 +180,24 @@ Temperatures are per channel and may differ freely: a thermal bias costs
 nothing at first order and a second integral path at second order, with no
 restriction on the ratio.
 Nothing in the core knows the word "spin": `Lead` supplies that.
+
+**`SuperconductingChannel(names, mu, temperature, coupling, delta, zeeman)`** —
+one BCS reservoir. It is a channel in the same sense, a set of lead modes
+independent of every other channel, but it has two components, because the gap
+correlates them. In the frame rotating at `mu`, with a flat normal band,
+
+    H_S = sum_{k,c} (omega_k + epsilon_c) c†_{ck} c_{ck}
+          + sum_k (Delta c†_{1,k} c†_{2,-k} + h.c.),   epsilon = (+h/2, -h/2)
+
+`coupling` is one mode-to-amplitude map per component, as for `Channel`.
+`System.from_hamiltonian` accepts it in the channel list, adds its two
+components as consecutive channels, and records the gap as
+`system.pairing[a, b] = Delta = -system.pairing[b, a]` and the splitting as
+`system.band_offset`. Both are `None` for a system with no gap, so a normal
+system carries nothing new. The device Hamiltonian is still number conserving;
+the gap belongs to the reservoir. Every superconducting reservoir must share
+one `mu`, since the phase of a gap at a different `mu` winds at the difference
+and there is no stationary state.
 
 **`System`** — what every kernel consumes, and the only thing they consume. Two
 constructors, because the core must be testable without any model:

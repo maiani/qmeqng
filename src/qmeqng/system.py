@@ -34,6 +34,20 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   normalisation the
   published diagram rules are written in [explainer:eq:trescale]; the
   conversion happens once, where the diagrams are evaluated, and never here.
+* **Pairing.** A :class:`SuperconductingChannel` is one BCS reservoir whose two
+  components ``a, b`` share ``mu`` and ``T``. In the frame rotating at ``mu``,
+  with a flat normal band [explainer:eq:HBCS],
+
+      H_S = sum_{k, c} (omega_k + epsilon_c) c^dag_{ck} c_{ck}
+            + sum_k (Delta c^dag_{a,k} c^dag_{b,-k} + h.c.),
+
+  and it is stored as ``pairing[a, b] = Delta = -pairing[b, a]`` and
+  ``band_offset[a] = +h/2 = -band_offset[b]``. The antisymmetric form is the
+  only one with content: ``c^dag_a c^dag_b = -c^dag_b c^dag_a``, so a
+  symmetric part would multiply zero. The phase of ``Delta`` is defined in the
+  frame of ``mu``, which is why every paired channel must share one ``mu``: a
+  second superconductor at another ``mu`` has a phase winding at the
+  difference, and no stationary state.
 """
 from __future__ import annotations
 
@@ -134,6 +148,90 @@ class Channel:
 
 
 @dataclass(frozen=True, slots=True)
+class SuperconductingChannel:
+    """One BCS reservoir: a channel with two components tied by a gap.
+
+    A channel in the sense of :class:`Channel` -- a set of lead modes whose
+    correlations are independent of every other channel's -- but with two
+    components rather than one, because the gap correlates them: an electron
+    added to the first component and one removed from the second differ by a
+    Cooper pair, which the condensate absorbs. The Hamiltonian and its storage
+    are the "Pairing" convention of this module. Each component couples to the
+    device exactly as a :class:`Channel` does, ``g`` on ``d^dag``.
+
+    Nothing here knows the word "spin". For a spinful lead the components are
+    the two spin projections along the reservoir's own field, and
+    :class:`~qmeqng.leads.Lead` builds them; the singlet gap is invariant under
+    a spin rotation of determinant one, so it keeps its phase in that frame.
+
+    Parameters
+    ----------
+    names
+        The two components' names. Results and counters are keyed by them, as
+        by a :class:`Channel`'s name.
+    mu, temperature
+        Shared by both components, because they are one reservoir.
+    coupling
+        ``({mode: g_p}, {mode: g_p})``: each component's amplitude to each
+        device mode, as in :attr:`Channel.coupling`.
+    delta
+        The gap ``Delta = |Delta| e^{i phi}``, the coefficient of
+        ``c^dag_{a,k} c^dag_{b,-k}``. Zero leaves two ordinary channels.
+    zeeman
+        The splitting ``h`` between the components' bands: ``+h/2`` on the
+        first, ``-h/2`` on the second. Refused without a gap, because a rigid
+        shift of a flat band has no edge to move and changes nothing.
+    """
+
+    names: tuple[str, str]
+    mu: float
+    temperature: float
+    coupling: tuple[Mapping[str, complex], Mapping[str, complex]]
+    delta: complex = 0.0
+    zeeman: float = 0.0
+
+    def __post_init__(self) -> None:
+        if len(self.names) != 2 or len(self.coupling) != 2:
+            raise SystemError(
+                "a superconducting channel has exactly two components, each "
+                f"with a name and a coupling; got names {self.names!r} and "
+                f"{len(self.coupling)} couplings"
+            )
+        if self.names[0] == self.names[1]:
+            raise SystemError(
+                f"the two components need distinct names, got {self.names!r}"
+            )
+        if not np.isfinite(self.delta):
+            raise SystemError(f"the gap must be finite, got {self.delta!r}")
+        if np.iscomplexobj(self.zeeman) or not np.isfinite(self.zeeman):
+            raise SystemError(
+                f"the Zeeman splitting must be real and finite, got {self.zeeman!r}"
+            )
+        if self.zeeman != 0.0 and self.delta == 0.0:
+            raise SystemError(
+                f"{self.names!r} has a Zeeman splitting and no gap. A flat band "
+                "shifted rigidly has no edge to move, so the splitting would "
+                "change nothing; a spin-polarised normal lead needs "
+                "spin-dependent couplings instead"
+            )
+        self.channels()
+
+    def channels(self) -> tuple[Channel, Channel]:
+        """The two components as channels, which is how the kernels see them.
+
+        Returns
+        -------
+        tuple of Channel
+            One per component, sharing this reservoir's ``mu`` and temperature.
+        """
+        first, second = (
+            Channel(name, self.mu, self.temperature, dict(coupling))
+            for name, coupling in zip(self.names, self.coupling, strict=True)
+        )
+        return first, second
+
+
+@dataclass(frozen=True, slots=True)
 class System:
     """An eigensystem plus its channels: the input to every kernel.
 
@@ -158,6 +256,16 @@ class System:
         ``(n_channels, n_modes)`` single-particle amplitudes ``g_{c,p}``, when
         known.  The stationary RTD2 energy-current contact term needs their
         inter-channel overlaps; ordinary kernels do not.
+    pairing
+        ``(n_channels, n_channels)`` antisymmetric gaps, ``pairing[a, b] =
+        Delta`` for the components ``(a, b)`` of a superconducting channel;
+        see the module docstring. ``None`` when no channel is paired, and never
+        an all-zero array, so ``pairing is None`` is the whole test for a
+        normal system.
+    band_offset
+        ``(n_channels,)`` real band offsets ``epsilon_c``: opposite on the two
+        components of a pair, zero elsewhere. ``None`` exactly when
+        ``pairing`` is.
     """
 
     energies: np.ndarray
@@ -168,6 +276,8 @@ class System:
     channel_names: tuple[str, ...]
     eigenvectors: np.ndarray | None = field(default=None)
     couplings: np.ndarray | None = field(default=None)
+    pairing: np.ndarray | None = field(default=None)
+    band_offset: np.ndarray | None = field(default=None)
 
     def __post_init__(self) -> None:
         n_states = self.energies.shape[0]
@@ -240,6 +350,7 @@ class System:
                 f"amplitudes are not Hermitian per channel (error {asymmetry:.3e}); "
                 "store M^c_{ba} together with its conjugate partner M^c_{ab}"
             )
+        _check_pairing(self)
 
     # -- shape and lookup --------------------------------------------------
     @property
@@ -263,6 +374,17 @@ class System:
             One per :class:`Channel` given.
         """
         return len(self.channel_names)
+
+    @property
+    def superconducting(self) -> bool:
+        """Whether any channel is paired by a superconducting gap.
+
+        Returns
+        -------
+        bool
+            ``True`` exactly when :attr:`pairing` is not ``None``.
+        """
+        return self.pairing is not None
 
     @property
     def charge_sectors(self) -> dict[int, np.ndarray]:
@@ -401,14 +523,15 @@ class System:
         cls,
         space: FockSpace,
         hamiltonian: Operator | np.ndarray,
-        channels: Sequence[Channel],
+        channels: Sequence[Channel | SuperconductingChannel],
     ) -> System:
         """Diagonalise ``hamiltonian`` by charge sector and rotate the channels.
 
         ``hamiltonian`` must be Hermitian and commute with the total number
         operator; both are checked, because the whole block structure below
         depends on them and a violation shows up as an inexplicable kernel
-        rather than as an error.
+        rather than as an error. The device stays number conserving with a
+        superconducting lead: the gap lives in the reservoir.
 
         Parameters
         ----------
@@ -419,7 +542,10 @@ class System:
             :class:`~qmeqng.fockspace.Operator` or a dense
             matrix on that space.
         channels
-            One :class:`Channel` per counted lead channel.
+            One :class:`Channel` per counted lead channel, or a
+            :class:`SuperconductingChannel`, which contributes its two
+            components as consecutive channels and fills :attr:`pairing` and
+            :attr:`band_offset` when its gap is nonzero.
 
         Returns
         -------
@@ -431,7 +557,8 @@ class System:
         ------
         SystemError
             If ``hamiltonian`` is not Hermitian, or does not commute with
-            the total number operator.
+            the total number operator, or the paired channels break the
+            conditions of :attr:`pairing`.
 
         Warns
         -----
@@ -464,6 +591,7 @@ class System:
                 f"hamiltonian does not conserve particle number: error {leakage:.3e}"
             )
 
+        channels, pairing, band_offset = _flatten_channels(channels)
         energies, vectors, charges = _diagonalise_by_sector(space, matrix)
         creation = [
             vectors.conj().T @ space.cdag(mode).matrix @ vectors
@@ -497,6 +625,8 @@ class System:
             couplings=np.asarray([
                 channel.amplitude_vector(space) for channel in channels
             ], dtype=complex).reshape(len(channels), space.n_modes),
+            pairing=pairing,
+            band_offset=band_offset,
         )
 
     # -- observables -------------------------------------------------------
@@ -524,6 +654,118 @@ class System:
             else np.asarray(operator, dtype=complex)
         )
         return self.eigenvectors.conj().T @ matrix @ self.eigenvectors
+
+
+def _flatten_channels(
+    entries: Sequence[Channel | SuperconductingChannel],
+) -> tuple[list[Channel], np.ndarray | None, np.ndarray | None]:
+    """Components as channels, and the pairing arrays when any gap is nonzero."""
+    channels: list[Channel] = []
+    pairs: list[tuple[int, complex, float]] = []
+    for entry in entries:
+        if isinstance(entry, SuperconductingChannel):
+            if entry.delta != 0.0:
+                pairs.append((len(channels), complex(entry.delta), float(entry.zeeman)))
+            channels.extend(entry.channels())
+        else:
+            channels.append(entry)
+    if not pairs:
+        return channels, None, None
+    pairing = np.zeros((len(channels), len(channels)), dtype=complex)
+    band_offset = np.zeros(len(channels), dtype=float)
+    for first, delta, zeeman in pairs:
+        pairing[first, first + 1] = delta
+        pairing[first + 1, first] = -delta
+        band_offset[first] = 0.5 * zeeman
+        band_offset[first + 1] = -0.5 * zeeman
+    return channels, pairing, band_offset
+
+
+def _check_pairing(system: System) -> None:
+    """The conditions under which ``pairing`` describes BCS reservoirs.
+
+    Each is a statement a kernel will rely on without re-checking: a channel has
+    at most one partner, partners are one reservoir (one ``mu``, one ``T``),
+    and every paired reservoir shares the ``mu`` that defines the gap's phase.
+    """
+    pairing, band_offset = system.pairing, system.band_offset
+    if pairing is None:
+        if band_offset is not None:
+            raise SystemError(
+                "band offsets without pairing: a flat normal band shifted "
+                "rigidly changes nothing, so band_offset is defined only for "
+                "paired channels"
+            )
+        return
+    n_channels = system.n_channels
+    pairing = np.asarray(pairing)
+    if pairing.shape != (n_channels, n_channels):
+        raise SystemError(
+            f"pairing must have shape {(n_channels, n_channels)}, got {pairing.shape}"
+        )
+    if not np.all(np.isfinite(pairing)):
+        raise SystemError("gaps must be finite")
+    scale = float(np.abs(pairing).max(initial=0.0))
+    if scale == 0.0:
+        raise SystemError(
+            "an all-zero pairing is a normal system; pass None, which is what "
+            "every method tests to tell the two apart"
+        )
+    if np.abs(pairing + pairing.T).max() > STRUCTURE_TOLERANCE * scale:
+        raise SystemError(
+            "pairing must be antisymmetric: c^dag_a c^dag_b = -c^dag_b c^dag_a, "
+            "so a symmetric part multiplies zero and cannot be meant"
+        )
+    names = system.channel_names
+    partners = [np.flatnonzero(row) for row in pairing]
+    for channel, found in enumerate(partners):
+        if found.size > 1:
+            raise SystemError(
+                f"channel {names[channel]!r} is paired with "
+                f"{[names[other] for other in found]}; a superconducting "
+                "channel pairs exactly two components"
+            )
+    paired = [channel for channel, found in enumerate(partners) if found.size]
+    for channel in paired:
+        partner = int(partners[channel][0])
+        if (
+            system.mu[channel] != system.mu[partner]
+            or system.temperature[channel] != system.temperature[partner]
+        ):
+            raise SystemError(
+                f"channels {names[channel]!r} and {names[partner]!r} are paired "
+                "but do not share mu and temperature, so they are not one "
+                "reservoir"
+            )
+    if np.unique(system.mu[paired]).size > 1:
+        raise SystemError(
+            "every superconducting reservoir must share one mu, got "
+            f"{sorted(set(system.mu[paired].tolist()))}; the phase of a gap at "
+            "another mu winds at the difference, which has no stationary state"
+        )
+    if band_offset is None:
+        raise SystemError("paired channels need band_offset, zero if unsplit")
+    band_offset = np.asarray(band_offset)
+    if (
+        band_offset.shape != (n_channels,)
+        or np.iscomplexobj(band_offset)
+        or not np.all(np.isfinite(band_offset))
+    ):
+        raise SystemError(
+            f"band_offset must be real, finite and of shape {(n_channels,)}"
+        )
+    for channel, found in enumerate(partners):
+        if found.size == 0 and band_offset[channel] != 0.0:
+            raise SystemError(
+                f"channel {names[channel]!r} is unpaired and has a band offset, "
+                "which a flat normal band cannot feel"
+            )
+        if found.size and band_offset[channel] != -band_offset[int(found[0])]:
+            raise SystemError(
+                f"the band offsets of {names[channel]!r} and its partner must "
+                "be opposite: their sum shifts the band rigidly and has no "
+                "effect, so only the difference is kept"
+            )
 
 
 def _check_state_order(energies: np.ndarray, charges: np.ndarray) -> None:

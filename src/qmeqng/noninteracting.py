@@ -114,9 +114,16 @@ def single_particle_model(system: System) -> negf.NoninteractingModel:
     ------
     InteractingSystemError
         If the system has no Fock basis, if its Hamiltonian is not the
-        vacuum energy plus a quadratic form, or if a channel's amplitude is
-        not a single-particle operator.
+        vacuum energy plus a quadratic form, if a channel's amplitude is
+        not a single-particle operator, or if a channel is paired: this model
+        has no anomalous self-energy and would drop the gap.
     """
+    if system.pairing is not None:
+        raise InteractingSystemError(
+            "the channels are paired by a superconducting gap, and this "
+            "single-particle model has no anomalous self-energy; it would "
+            "solve them as normal channels"
+        )
     space = _space_of(system)
     vectors = system.eigenvectors
     hamiltonian = (vectors * system.energies) @ vectors.conj().T
