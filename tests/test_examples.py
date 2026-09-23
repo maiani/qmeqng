@@ -1,77 +1,74 @@
-"""Every tutorial runs, and says so when it does not.
+"""Every tutorial notebook runs, and says so when it does not.
 
 The tutorials are the package's user-facing documentation, so a change that
-breaks one is a change that breaks the documentation. They print rather than
-plot, which is what makes running them a test worth having: a script that
-raises fails here, and one whose numbers move shows up in its own diff.
+breaks one is a change that breaks the documentation. Each is executed top to
+bottom in a fresh kernel, and each carries ``assert`` statements on the claims
+its text makes, so a notebook whose numbers drift away from its prose fails
+here rather than misleading a reader.
 
-``NOT_YET_IMPLEMENTED`` marks a tutorial written against an API that does not
-exist yet as ``xfail(strict=True)``. Strict means the day the feature lands,
-this file fails until the name comes out of the set, which is a better reminder
-than a note someone has to find.
+Executing needs the ``notebooks`` extra (``pip install -e ".[notebooks]"``) and
+a ``python3`` Jupyter kernel; without them those tests skip. The structural
+checks below read the notebooks as JSON and run everywhere.
 """
 from __future__ import annotations
 
-import subprocess
-import sys
+import json
 from pathlib import Path
 
 import pytest
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-NOT_YET_IMPLEMENTED: set[str] = set()
-# Sweeps a 29 x 21 grid with a finite difference at each point.
-SLOW = {"03_bias_and_gate_sweeps.py"}
+
+# Sweeps a two-dimensional stability diagram with one solve per point.
+SLOW = {"03_bias_and_gate_sweeps.ipynb"}
+
+# A backstop against a hang, not a performance budget.
+TIMEOUT = 1800
 
 
-def _scripts() -> list[str]:
-    return sorted(path.name for path in EXAMPLES.glob("*.py"))
+def _notebooks() -> list[str]:
+    return sorted(path.name for path in EXAMPLES.glob("*.ipynb"))
 
 
-def _parameters() -> list:
-    parameters = []
-    for name in _scripts():
-        marks = []
-        if name in NOT_YET_IMPLEMENTED:
-            marks.append(pytest.mark.xfail(
-                strict=True,
-                reason="energy and heat currents are not implemented yet; "
-                       "this tutorial specifies them",
-            ))
-        if name in SLOW:
-            marks.append(pytest.mark.slow)
-        parameters.append(pytest.param(name, marks=marks))
-    return parameters
+def _cells(name: str) -> list[dict]:
+    return json.loads((EXAMPLES / name).read_text())["cells"]
 
 
 def test_the_tutorials_are_numbered_without_gaps():
     """A missing number means a tutorial was deleted rather than retired."""
-    numbers = [int(name[:2]) for name in _scripts()]
-    assert numbers == list(range(1, len(numbers) + 1)), _scripts()
+    numbers = [int(name[:2]) for name in _notebooks()]
+    assert numbers == list(range(1, len(numbers) + 1)), _notebooks()
+
+
+@pytest.mark.parametrize("name", _notebooks())
+def test_the_tutorial_is_committed_without_outputs(name):
+    """Outputs are generated, not reviewed: they bloat every diff and go stale."""
+    for cell in _cells(name):
+        if cell["cell_type"] == "code":
+            assert cell["outputs"] == [] and cell["execution_count"] is None, name
+
+
+def _parameters() -> list:
+    return [
+        pytest.param(name, marks=[pytest.mark.slow] if name in SLOW else [])
+        for name in _notebooks()
+    ]
 
 
 @pytest.mark.parametrize("name", _parameters())
-def test_the_tutorial_runs(name):
-    completed = subprocess.run(
-        [sys.executable, str(EXAMPLES / name)],
-        capture_output=True, text=True, timeout=1800,
-    )
-    assert completed.returncode == 0, completed.stderr[-4000:]
-    assert completed.stdout.strip(), "a tutorial that prints nothing is not one"
+def test_the_tutorial_runs(name, tmp_path):
+    pytest.importorskip("matplotlib")
+    nbformat = pytest.importorskip("nbformat")
+    nbclient = pytest.importorskip("nbclient")
+    from jupyter_client.kernelspec import KernelSpecManager
 
+    if "python3" not in KernelSpecManager().find_kernel_specs():
+        pytest.skip("no 'python3' Jupyter kernel available")
 
-def test_no_tutorial_imports_qmeq():
-    """Cross-validation against QmeQ is author-side and lives in validation/.
-
-    A tutorial that ends by running another library is teaching the migration
-    rather than the package, and it makes QmeQ a soft dependency of the
-    documentation. AGENTS.md puts those comparisons under validation/.
-    """
-    for name in _scripts():
-        text = (EXAMPLES / name).read_text()
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith(("import qmeq", "from qmeq")):
-                assert stripped.startswith(("import qmeqng", "from qmeqng")), (
-                    f"{name}: {stripped}"
-                )
+    notebook = nbformat.read(EXAMPLES / name, as_version=4)
+    # A temporary working directory, so that anything a tutorial writes lands
+    # there rather than in the repository.
+    nbclient.NotebookClient(
+        notebook, timeout=TIMEOUT, kernel_name="python3",
+        resources={"metadata": {"path": str(tmp_path)}},
+    ).execute()

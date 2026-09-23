@@ -42,8 +42,7 @@ are valid at. Every word of it read plausibly.
 
 ## Running the tutorials
 
-`examples/` holds nine runnable tutorials, from a single orbital to a chain and
-a ring, with [its own README](../examples/README.md).
-`tests/test_examples.py` runs every one of them. They
-print rather than plot, so `python examples/01_first_transport_calculation.py`
-is the fastest way to see what the library does.
+`examples/` holds ten tutorial notebooks, from a single orbital to a spin
+valve, with [their own README](../examples/README.md); three of them reproduce
+a published result. `pip install -e ".[notebooks]"` installs what they need,
+and `tests/test_examples.py` executes every one of them.

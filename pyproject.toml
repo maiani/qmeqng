@@ -35,8 +35,14 @@ validation = [
     "qmeq-ng[test]",
     "qmeq",
 ]
+notebooks = [
+    "matplotlib>=3.9",
+    "nbclient>=0.10",
+    "nbformat>=5.10",
+    "ipykernel>=6.29",
+]
 dev = [
-    "qmeq-ng[test]",
+    "qmeq-ng[test,notebooks]",
     "ruff>=0.16,<0.17",
     "build",
 ]

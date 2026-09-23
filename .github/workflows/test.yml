@@ -27,7 +27,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install
-        run: python -m pip install -e ".[test]"
+        run: python -m pip install -e ".[test,notebooks]"
 
       - name: Physics tests
         run: pytest tests -q

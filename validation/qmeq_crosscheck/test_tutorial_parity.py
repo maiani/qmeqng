@@ -19,11 +19,11 @@ import qmeqng as ng
 
 qmeq = pytest.importorskip("qmeq", reason="author-side cross-check")
 
-# examples/01_first_transport_calculation.py
+# The single orbital of examples/01_first_transport_calculation.ipynb.
 GATE, FIELD, CHARGING = 0.0, 0.0, 20.0
 BIAS, TEMPERATURE, GAMMA = 0.5, 1.0, 0.5
 
-# examples/08_spinless_double_dot.py
+# A spinless serial double dot at strong coupling.
 DD_CHARGING, DD_BIAS, DD_TEMPERATURE, DD_GAMMA = 5.0, 0.5, 2.0, 1.0
 
 

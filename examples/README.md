@@ -1,64 +1,54 @@
 # Tutorials
 
-Run any of them from the repository root:
+Jupyter notebooks, committed without outputs. To run them, install the
+`notebooks` extra and open them from the repository root:
 
-    PYTHONPATH=src python3 examples/01_first_transport_calculation.py
+    pip install -e ".[notebooks]"
+    jupyter lab examples/
 
-They print numbers rather than drawing figures, so they work over ssh and their
-output can be diffed. `tests/test_examples.py` runs every one of them, so a
-change that breaks a tutorial fails the suite.
+`tests/test_examples.py` executes every notebook top to bottom, and each one
+asserts the claims its text makes, so a change that breaks a tutorial fails the
+suite.
 
-The sequence moves from a single orbital through interacting transport and
-counting statistics to chains and rings.
+The sequence moves from a single orbital through interacting transport,
+second order and counting statistics to chains, rings and a spin valve. Three
+of the tutorials reproduce a published result: Stoof and Nazarov's serial
+double dot (4), Thielmann *et al.*'s cotunnelling noise (6), and König and
+Martinek's spin precession (10). The references are in `docs/references.md`.
 
-| | what it shows |
+| | what it teaches |
 |---|---|
-| `01_first_transport_calculation.py` | build, wire, solve, read a current; five methods side by side |
-| `02_coulomb_blockade.py` | two resonances from one orbital, and why the plateau between them is an energy cost |
-| `03_bias_and_gate_sweeps.py` | the Coulomb diamonds as a printed stability diagram, and reading `U` off them |
-| `04_coherence_and_approximations.py` | where the methods disagree, graded against an exact large-bias result |
-| `05_energy_and_heat_transport.py` | energy and heat currents, the Seebeck effect, the thermopower, and the second law |
-| `06_second_order_and_cotunnelling.py` | the valley current first order cannot see, identified by its `Gamma^2` scaling |
-| `07_counting_statistics.py` | the second cumulant, Fano factors, and why noise discriminates better than current |
-| `08_spinless_double_dot.py` | `spins=None`, and a sweep of interdot hopping against gate |
-| `09_chains_and_rings.py` | chains and rings, the exponential wall, and what the degeneracy warning is for |
+| `01_first_transport_calculation` | build, wire, solve, read a current and a noise; the same model through the low-level layer |
+| `02_coulomb_blockade` | two resonances from one orbital, their `(T/2) ln 2` shift, and the blockade as an activation energy |
+| `03_bias_and_gate_sweeps` | the stability diagram, every line of it predicted from the addition energies, and `U` read off it |
+| `04_coherence_and_approximations` | a dark orbital that only coherent methods can fill, and Stoof and Nazarov's exact current |
+| `05_energy_and_heat_transport` | energy and heat currents, the Seebeck effect, a dot as a heat engine, the second law, and second order |
+| `06_second_order_and_cotunnelling` | elastic and inelastic cotunnelling, and the super-Poissonian noise of Thielmann *et al.* |
+| `07_counting_statistics` | Fano factors against the renewal formula, lead correlations, and noise that separates methods the current cannot |
+| `08_spinless_double_dot` | `spins=None`, the exact solution as a tool, and the coherence reductions of second order |
+| `09_chains_and_rings` | the basis wall, reading the degeneracy warning, and an Aharonov--Bohm notch |
+| `10_quantum_dot_spin_valve` | ferromagnetic leads in the low-level layer, the exchange field, and König and Martinek's two signatures |
 
-## `05` stays at first order
+## Which method to use
 
-`solve(..., energy=True)` gives `result.energy_current` and
-`result.heat_current`. At first order the counting weight is the energy of the
-tunnelling line, which the flanking resolvents pin, so no moment of it is
-needed and no cutoff enters. `RTD2` gives the same two currents through
-`Gamma^2` from the stationary conservation identity; what is still open there
-is the energy *counting statistics*, the noise and the joint charge--energy
-cumulants.
+The tutorials keep returning to one rule, so it is worth stating once. Every
+method here shares the golden-rule rates, so at weak coupling and with split
+levels they agree on the current. They part in three places:
 
-Nothing in the first-order derivation asks the tunnel amplitudes to be real, so
-a physical tunnel phase is admitted.
+- **Near a degeneracy.** When a same-charge splitting is not large against the
+  broadening, the coherence between the two states carries weight. `RTD1` drops
+  it, and so does a secular generator between states that are not exactly
+  degenerate; `Redfield`, `ULE` and `RTD2` keep it. Tutorials 4, 8, 9 and 10
+  show four different ways this matters.
+- **Inside a Coulomb valley.** First order sees only thermally activated
+  transport there; the cotunnelling current is second order (Tutorial 6).
+- **In the noise.** A second cumulant is more sensitive than a current to both
+  of the above (Tutorials 6 and 7).
 
-## Why `RTD1` and `Redfield` differ
-
-`Redfield` and `RTD(order=1, coherences="keep")` are *not* the same kernel,
-which is the one thing here worth knowing. Both keep their coherences, and they
-differ in where a coherent column reads its Fermi weight: `Redfield` dresses
-each amplitude at its own transition energy, which is what Bloch–Redfield
-means, and the RTD kernel reads it off the cut. They agree exactly wherever the
-index the cut leaves untouched is a population label — so a model with no split
-same-charge pair cannot tell them apart — and differ at that pair's splitting
-otherwise. Both are first-order closures, so the gap is `Gamma^2` and neither
-is wrong.
-
-## What `04` and `07` are actually for
-
-Every method here shares the same golden-rule rates, so at weak coupling a
-current does not discriminate between them. Three things do, and these two
-tutorials measure all of them: a coherence-weighted observable, an exactly
-known limit, and the second cumulant.
-
-On a near-degenerate double dot the dark-mode occupation comes out 0.400 from
-the secular generator — exactly its population-only value — and 0.410 from
-every method that keeps the coherences. On a serial double dot at large bias,
-where Stoof and Nazarov's closed form is exact, the coherent methods reproduce
-it to machine precision while the secular one saturates at `Gamma/3` and is
-three times too large at `2T/Gamma = 0.4`. And on the same near-degenerate dot
-the currents span 27% across the five methods while the Fano factors span 104%.
+`Redfield` and `RTD(order=1, coherences="keep")` are not the same kernel. Both
+keep their coherences, and they differ in where a coherent column reads its
+Fermi weight: `Redfield` dresses each amplitude at its own transition energy,
+and the real-time kernel reads it off the cut. They agree exactly wherever the
+index the cut leaves untouched is a population label, and differ at that
+pair's splitting otherwise. Both are first-order closures, so the gap is
+`Gamma^2` and neither is wrong.

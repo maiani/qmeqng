@@ -68,7 +68,7 @@ the `qmeq-explainer` note.
       bruteforce/        exact finite-mode Nakajima--Zwanzig kernel, and the bridges
                          that evaluate this package's diagrams on the same lead
       qmeq_crosscheck/   comparison against QmeQ
-    examples/            tutorials, each run by tests/test_examples.py
+    examples/            tutorial notebooks, each run by tests/test_examples.py
     scripts/             benchmark against QmeQ, fixture import
     docs/                API, methods, derivations and references
 
