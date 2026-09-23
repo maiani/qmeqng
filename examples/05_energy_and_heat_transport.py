@@ -6,7 +6,7 @@ moves with it, and the difference is what makes a dot a thermoelectric device.
 Two quantities carry that information:
 
 * the **energy current** ``E``, the rate at which the transferred electrons
-  carry energy into the dot;
+  carry energy into the device;
 * the **heat current** ``Q = E - mu I``, the part that is not chemical work,
   and the one that enters the second law.
 
@@ -14,7 +14,7 @@ Two quantities carry that information:
 energy of the tunnelling line, pinned by the resolvents flanking it, so no
 integral over it is needed. At second order the line energy is integrated, and
 ``RTD2`` computes the stationary current from the conservation identity instead
--- the lead-resolved kernel contracted with the dot energy, plus a contact term
+-- the lead-resolved kernel contracted with the device energy, plus a contact term
 -- which is exact through ``Gamma^2``. This tutorial stays at first order.
 """
 from __future__ import annotations

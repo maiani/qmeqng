@@ -210,7 +210,7 @@ def current(
     Returns
     -------
     float
-        The current of that quantity into the dot.
+        The current of that quantity into the device.
     """
     trace = trace_row(kernel)
     return float(np.real(trace @ kernel.moment(weights) @ state))
@@ -250,7 +250,7 @@ def energy_current(
     weights: np.ndarray,
     energies: np.ndarray,
 ) -> float:
-    """``E = sum_ij (eps_i - eps_j) K^|w|_ij rho_j``, into the dot.
+    """``E = sum_ij (eps_i - eps_j) K^|w|_ij rho_j``, into the device.
 
     The first-order energy current [explainer:eq:heatfirstcurrent]. At one line
     the flanking resolvents pin the line energy to the transition energy, so no
@@ -272,7 +272,7 @@ def energy_current(
     Returns
     -------
     float
-        The energy current into the dot through the weighted channels.
+        The energy current into the device through the weighted channels.
     """
     epsilon = pair_energies(kernel, energies)
     trace = trace_row(kernel)
@@ -347,7 +347,7 @@ def line_energy_current(
     Returns
     -------
     float
-        The energy current into the dot through the weighted channels.
+        The energy current into the device through the weighted channels.
     """
     return float(np.real(
         trace_row(kernel) @ kernel.moment(np.asarray(weights, dtype=float))
@@ -358,7 +358,7 @@ def line_energy_current(
 def rtd2_energy_currents(
     kernel: Kernel, state: np.ndarray, system: System
 ) -> np.ndarray:
-    """Stationary RTD2 energy current into the dot, one value per channel.
+    """Stationary RTD2 energy current into the device, one value per channel.
 
     From the definition ``J_alpha = -d<H_alpha>/dt`` and the exact operator
     identity [explainer:eq:energyward], a stationary state gives
@@ -383,7 +383,7 @@ def rtd2_energy_currents(
     Returns
     -------
     numpy.ndarray
-        Real energy current into the dot for every channel.
+        Real energy current into the device for every channel.
 
     Raises
     ------
@@ -399,14 +399,14 @@ def rtd2_energy_currents(
         )
     energy_row = np.zeros(kernel.basis.size, dtype=complex)
     energy_row[kernel.basis.populations] = system.energies
-    dot_term = np.array([
+    device_term = np.array([
         float(np.real(energy_row @ block @ state))
         for block in kernel.lead_blocks
     ])
     density = np.zeros((system.n_states, system.n_states), dtype=complex)
     for position, (ket, bra) in enumerate(kernel.basis.pairs):
         density[int(ket), int(bra)] = state[position]
-    return dot_term + _contact_energy_currents(density, system)
+    return device_term + _contact_energy_currents(density, system)
 
 
 def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
@@ -428,7 +428,7 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                                - f_alpha Gamma^a G^a Gamma^b / 2 ],
 
     ``Gamma^c = g_c g_c^dag`` in this package's normalisation, and ``G`` the
-    isolated dot's Green's function in the stationary state ``rho``: that is
+    isolated device's Green's function in the stationary state ``rho``: that is
     already the leading order, since the prefactor is ``O(Gamma^2)``.
 
     In the eigenbasis ``Gamma^a R Gamma^b`` traces to ``s_ab r_ab``, with
@@ -474,7 +474,7 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                 upper = sectors.get(charge + 1)
                 if upper is None or upper.size == 0 or lower.size == 0:
                     continue
-                # Part 1: rho on the lower sector, the dot passes through b up.
+                # Part 1: rho on the lower sector, the device passes through b up.
                 # Part 2: rho on the upper sector, through b down; it is also
                 # the G^< weight l_ab.
                 for kets, others, from_upper in (
@@ -896,4 +896,86 @@ def joint_covariance(tilt_of, counters: list) -> tuple[np.ndarray, np.ndarray]:
             covariance[k, m] = covariance[m, k] = 0.5 * (
                 second - covariance[k, k] - covariance[m, m]
             )
+    return means, covariance
+
+
+def device_energy_covariance(
+    kernel: Kernel, generator: np.ndarray, state: np.ndarray, counters: list,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Means and covariance of counters on charge and the device-energy field.
+
+    Counter ``(a, b)`` weights a row by ``a . q + b . phi``: the transfer and
+    the device-energy phase of :class:`~qmeqng.kernel.EnergyMoments`. Its first
+    and second moments are therefore linear and bilinear in the stored ones,
+    and the covariance is the formula of :func:`cumulants` with those moments
+    in place of the charge ones -- the same pseudo-inverse and the same memory
+    term.
+
+    Parameters
+    ----------
+    kernel
+        The reduced kernel, with ``energy_moments``.
+    generator, state
+        Its generator and stationary state.
+    counters
+        A list of ``(a, b)`` pairs of ``(n_channels,)`` arrays.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(means, covariance)``, real.
+    """
+    moments = kernel.energy_moments
+    trace = trace_row(kernel)
+    resolvent = pseudo_inverse(generator, state, trace)
+    derivative = kernel.total_derivative
+    identity = np.eye(kernel.n_channels)
+    charge = [kernel.moment(identity[c]) for c in range(kernel.n_channels)]
+    charge_dz = [
+        kernel.moment(identity[c], derivative=True)
+        for c in range(kernel.n_channels)
+    ]
+
+    def first(a, b):
+        return (
+            sum(a[c] * charge[c] + b[c] * moments.first[c]
+                for c in range(kernel.n_channels)),
+            sum(a[c] * charge_dz[c] + b[c] * moments.first_dz[c]
+                for c in range(kernel.n_channels)),
+        )
+
+    def second(x, y):
+        (a, b), (a2, b2) = x, y
+        total = 0.0
+        for c in range(kernel.n_channels):
+            for d in range(kernel.n_channels):
+                total = total + (
+                    a[c] * a2[d] * kernel.second_moment(identity[c], identity[d])
+                    + a[c] * b2[d] * moments.charge_energy[c, d]
+                    + b[c] * a2[d] * moments.charge_energy[d, c]
+                    + b[c] * b2[d] * moments.second[c, d]
+                )
+        return total
+
+    firsts = [first(*counter) for counter in counters]
+    means = np.array([float(np.real(trace @ m @ state)) for m, _ in firsts])
+    memory = np.array([
+        complex(trace @ (mz - m @ resolvent @ derivative) @ state)
+        for m, mz in firsts
+    ])
+    n = len(counters)
+    covariance = np.zeros((n, n))
+    for i in range(n):
+        for j in range(i, n):
+            value = complex(
+                trace @ second(counters[i], counters[j]) @ state
+                - trace @ (
+                    firsts[i][0] @ resolvent @ firsts[j][0]
+                    + firsts[j][0] @ resolvent @ firsts[i][0]
+                ) @ state
+            )
+            value += LAPLACE_ORIENTATION * (
+                means[i] * memory[j] + means[j] * memory[i]
+            )
+            covariance[i, j] = covariance[j, i] = value.real
     return means, covariance

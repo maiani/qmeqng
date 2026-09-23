@@ -83,22 +83,22 @@ channel current: counters are weighted combinations of channels, passed to
 import qmeqng as ng
 
 # 1. A Fock space over named single-particle modes.
-dot = ng.FockSpace(["1up", "1dn", "2up", "2dn"])
+space = ng.FockSpace(["1up", "1dn", "2up", "2dn"])
 
 # 2. A Hamiltonian, as an operator expression on that space.
 H = (
-    -0.05 * (dot.n("1up") + dot.n("1dn"))
-    + 0.10 * (dot.n("2up") + dot.n("2dn"))
-    + 0.08 * (dot.hop("1up", "2up") + dot.hop("1dn", "2dn"))
-    + 0.60 * dot.n("1up") * dot.n("1dn")
-    + 0.62 * dot.n("2up") * dot.n("2dn")
-    + 0.30 * (dot.n("1up") + dot.n("1dn")) * (dot.n("2up") + dot.n("2dn"))
+    -0.05 * (space.n("1up") + space.n("1dn"))
+    + 0.10 * (space.n("2up") + space.n("2dn"))
+    + 0.08 * (space.hop("1up", "2up") + space.hop("1dn", "2dn"))
+    + 0.60 * space.n("1up") * space.n("1dn")
+    + 0.62 * space.n("2up") * space.n("2dn")
+    + 0.30 * (space.n("1up") + space.n("1dn")) * (space.n("2up") + space.n("2dn"))
     # A small Zeeman field, different on the two orbitals. Without it the spin
     # doublets are exactly degenerate and nothing in the model connects the two
     # states, so the stationary state is not unique and every method here says
     # so rather than picking one. See "Solving".
-    + 0.020 * (dot.n("1up") - dot.n("1dn"))
-    + 0.035 * (dot.n("2up") - dot.n("2dn"))
+    + 0.020 * (space.n("1up") - space.n("1dn"))
+    + 0.035 * (space.n("2up") - space.n("2dn"))
 )
 
 # 3. Channels: one independent reservoir species each, named. The amplitudes
@@ -117,7 +117,7 @@ channels = [
 ]
 
 # 4. The system: diagonalises H by charge sector and rotates the amplitudes.
-system = ng.System.from_hamiltonian(dot, H, channels)
+system = ng.System.from_hamiltonian(space, H, channels)
 
 # 5. Solve, with a charge counter and a spin counter at the left lead.
 result = ng.solve(system, ng.RTD(order=1), counters={
@@ -207,9 +207,9 @@ non-interacting system, and it raises `MethodError` on an interacting one. What 
 |---|---|
 | `density` | `(n, n)` complex density matrix in the eigenbasis |
 | `populations` | its real diagonal |
-| `current` | `dict[counter, float]`, particle current into the dot |
+| `current` | `dict[counter, float]`, particle current into the device |
 | `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
-| `energy_current` | `dict[counter, float]` energy into the dot, or `None` unless `energy=True` |
+| `energy_current` | `dict[counter, float]` energy into the device, or `None` unless `energy=True` |
 | `heat_current` | `dict[counter, float]`, `Q = E - mu I`, same condition |
 | `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `Davies`, `ULE` and `NEGF` |
 | `charge_energy_noise`, `charge_heat_noise` | the cross-covariances `S_NE` and `S_NQ`, same condition |
@@ -247,7 +247,7 @@ result.diagnostics.problems(max_negativity=1e-9) # a stricter positivity bound
 ## Sweeping the coupling
 
 `solve_coupling_sweep(system, scales, method="RTD2", *, counters=None,
-counting=True)` solves the same dot at several level-width multipliers and
+counting=True)` solves the same system at several level-width multipliers and
 returns one `Result` per scale, in the order asked for. `system.with_coupling_scale(s)`
 is the single-point version of the same rescaling: amplitudes pick up `sqrt(s)`,
 so rates pick up `s`, and nothing else about the system moves.
@@ -265,7 +265,7 @@ homogeneous in it:
 
 so the order-2 kernel — which is the whole cost of a second-order solve to
 within a per cent — is built once and rescaled, rather than rebuilt per point.
-On a 16-state, 4-channel dot a six-point sweep takes about a seventh of the
+On the 16-state, 4-channel reference system a six-point sweep takes about a seventh of the
 time. Nothing is expanded in `Gamma`: `K(s) p(s) = 0` is solved afresh at every
 point, and the reduction, the Schur complement and the cumulants are all redone.
 
@@ -273,7 +273,7 @@ What is *not* reused is the retained coherence set, because `"auto"` compares a
 splitting against a broadening and the broadening is proportional to `s`. A
 sweep that crosses that boundary builds more than once, and the results are the
 same as solving each point on its own — to the conditioning of the stationary
-solve, which on an ill-conditioned dot shows up in the eleventh digit.
+solve, which on an ill-conditioned system shows up in the eleventh digit.
 
 The Markovian closures are swept point by point, because they have no expensive
 build to amortise.
@@ -300,55 +300,40 @@ migrated = system_from_qmeq(
 )
 ```
 
-Compatibility is offered on the **input** side only. The output side is where
-adopting QmeQ's interface would re-import every friction point listed below.
-Arguments QmeQ has and this package does not — `dband`, `itype`, `indexing`,
-`kerntype`, `symq`, `norm_row`, `mfreeq` — are refused **by name, with the
-reason**, rather than accepted and ignored.
+Compatibility is offered on the **input** side only. Arguments with no local
+counterpart — `dband`, `itype`, `indexing`, `kerntype`, `symq`, `norm_row`,
+`mfreeq` — are refused **by name, with the reason**, rather than accepted and
+ignored.
 
 ---
 
-## What QmeQ does that we do not
+## Interface guarantees
 
-1. **No attribute routing.** QmeQ's `Builder.__getattr__` dispatches result and
-   configuration names through a module-level `attribute_map` to whichever of
-   four sub-objects owns them, so a mistyped name fails with a bare
-   `AttributeError` and some mapped names exist only for some approaches. Here
-   every result is a field of a frozen `Result` dataclass.
+1. **Results are explicit fields.** Every result is a field of the frozen
+   `Result` dataclass; there is no attribute-routing layer.
 
-2. **No approach-dependent dead arguments.** QmeQ accepts
-   `off_diag_corrections` for every `kerntype` but reads it only in RTD, and
-   `principal_part='quad'` is the default for one approach and a `ValueError`
-   for another. Options live on the method object that uses them.
+2. **Options belong to the method that uses them.** There are no accepted but
+   inactive arguments.
 
-3. **No silent fallback on an unknown method.** QmeQ warns and substitutes
-   `'Pauli'` for an unrecognised `kerntype`. An unknown method name raises.
+3. **Unknown methods raise.** A misspelled method never selects a fallback.
 
-4. **No packed density-matrix vector.** QmeQ's `phi0` is a real vector of length
-   `npauli + 2*(ndm0-npauli)` in which one of each Hermitian pair is stored, the
-   imaginary parts live at a separate offset, and reconstructing `rho[b, bp]`
-   needs a conjugation sign — a layout documented only in a module a user has no
-   reason to open. `Result.density` is the density matrix.
+4. **The density matrix is a matrix.** `Result.density` is complex and square,
+   not a packed real vector with a separate layout convention.
 
-5. **No implicit state ordering.** QmeQ's `indexing` argument resolves to a
-   different value depending on the approach and the spin symmetry, and its
-   property setter warns instead of setting. There is one ordering here: by
-   charge, then by energy within a charge sector, with a fixed eigenvector
-   phase. It is a documented invariant with a test.
+5. **State ordering is fixed.** States are ordered by charge, then by energy
+   within a charge sector, with a deterministic eigenvector phase. This is a
+   documented invariant with a test.
 
-6. **No integer lead indices in results.** `mulst`, `tlst` and `tleads` are
-   parallel containers keyed by an integer whose meaning lives in the user's
-   head. Channels are named, and results are keyed by those names.
+6. **Channels are named.** Inputs and results use the same names; their meaning
+   does not depend on a parallel integer-indexed container.
 
-7. **No `success` flag.** A solve that does not converge, or a system whose
-   stationary state is not unique, raises. There is no truthy return value whose
-   Python type depends on the backend.
+7. **Failures raise.** A failed solve or a non-unique stationary state cannot
+   be mistaken for a successful result carrying a flag.
 
-8. **No mutable model editing.** QmeQ's `change()`/`add()` mutate a builder in
-   place and invalidate previously read results. Build another `System`; the
-   diagonalisation is the cheap part.
+8. **Models and results are immutable.** Changing a parameter constructs a new
+   `System`; it cannot invalidate an earlier `Result`.
 
-9. **No cutoff.** These kernels are cutoff-free: the bandwidth logarithm is
+9. **The flat-band kernels are cutoff-free.** The bandwidth logarithm is
    dropped analytically because it is proportional to the identity in each
    charge sector [explainer:eq:identitycollapse]. There is no `dband` to set and
    no band-edge case to handle, and the numerical parameters that remain — the

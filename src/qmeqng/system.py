@@ -25,13 +25,13 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   and its Hermitian partner ``M^c_{ab} = conj(M^c_{ba})`` for the reverse
   transition, so ``amplitudes[c]`` is a Hermitian matrix. **No conjugation**: a
   channel's ``coupling`` entry ``g`` is the amplitude for an electron to enter
-  the dot, so it is the coefficient of ``d^dag`` and the tunnelling Hamiltonian
+  the device, so it is the coefficient of ``d^dag`` and the tunnelling Hamiltonian
   it belongs to is ``sum_p conj(g_p) c^dag_c d_p + h.c.``. Writing ``g`` on the
   lead operator instead conjugates every amplitude, which maps the model to its
   **time reverse** -- same spectrum, same ``|M|^2``, same golden-rule rates,
   opposite flux -- so the choice is invisible until an observable feels a loop
-  phase. It is the convention QmeQ's ``tleads`` uses. The kernels work
-  internally with ``t = M / sqrt(2 pi)``, which is the normalisation the
+  phase. The kernels work internally with ``t = M / sqrt(2 pi)``, which is the
+  normalisation the
   published diagram rules are written in [explainer:eq:trescale]; the
   conversion happens once, where the diagrams are evaluated, and never here.
 """
@@ -72,7 +72,7 @@ class DegenerateSubspaceWarning(UserWarning):
 
 @dataclass(frozen=True, slots=True)
 class Channel:
-    """One independent reservoir species, and how it couples to the dot.
+    """One independent reservoir species and its device coupling.
 
     A channel is a set of lead modes whose occupations are statistically
     independent of every other channel's: ``<c^dag_{c k} c_{c' k'}>`` is
@@ -90,7 +90,7 @@ class Channel:
         differ between channels; see ``rtd/integrals.py`` for what that costs.
     coupling
         ``{mode name: g_p}``, the single-particle tunnelling amplitude between
-        this channel and each dot mode. Complex, and the phases matter: a
+        this channel and each device mode. Complex, and the phases matter: a
         closed loop of them is a flux and is gauge-invariant.
     """
 
@@ -333,7 +333,7 @@ class System:
         return self.amplitudes / SQRT_TWO_PI
 
     def with_coupling_scale(self, scale: float) -> System:
-        """The same dot with every level width multiplied by ``scale``.
+        """The same device with every level width multiplied by ``scale``.
 
         A level width is quadratic in a tunnelling amplitude, ``Gamma ~ |M|^2``,
         so the amplitudes pick up ``sqrt(scale)`` and the rates pick up
@@ -415,7 +415,8 @@ class System:
         space
             The Fock space the operator and the couplings are written on.
         hamiltonian
-            ``H_dot``, as an :class:`~qmeqng.fockspace.Operator` or a dense
+            The device Hamiltonian, as an
+            :class:`~qmeqng.fockspace.Operator` or a dense
             matrix on that space.
         channels
             One :class:`Channel` per counted lead channel.

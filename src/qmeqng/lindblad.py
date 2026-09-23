@@ -216,7 +216,7 @@ def jump_operators(
         scaled = (transitions - system.mu[channel]) / system.temperature[channel]
         occupation = specfunc.fermi(scaled)
         families = (
-            # (weight, transfer, conjugate) -- the electron line raises the dot
+            # (weight, transfer, conjugate) -- the electron line raises the system
             # charge and the hole line lowers it.
             (np.sqrt(occupation), +1, False),
             (np.sqrt(1.0 - occupation), -1, True),

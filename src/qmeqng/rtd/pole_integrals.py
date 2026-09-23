@@ -3,7 +3,7 @@
 The closed forms in :mod:`qmeqng.rtd.integrals` give the **real** part of a
 four-vertex diagram. That is all a kernel needs when the tunnelling amplitudes
 are real, because the diagram enters the kernel as ``2 Re{A J}`` and a real
-``A`` cannot see ``Im J``. With complex amplitudes -- a flux through the dot,
+``A`` cannot see ``Im J``. With complex amplitudes -- for example a flux through a loop,
 non-collinear fields, any physical phase -- the term ``-2 Im{A} Im{J}`` survives
 and is a genuine ``O(Gamma^2)`` contribution. Omitting it leaves the RTD2
 current wrong at second order in exactly the cases the phases matter, which is

@@ -357,6 +357,102 @@ class PairBasis:
 
 
 @dataclass(frozen=True)
+class EnergyMoments:
+    """The device-energy counting field of a kernel, to second order.
+
+    Counting the device energy a channel delivers tilts each of its vertices by
+    ``exp(i lambda dE_v / 2)``, with ``dE_v`` the eigenenergy change of the
+    index that vertex moves [explainer:eq:deviceenergytilt]. The phase of a
+    diagram in channel ``c`` is therefore ``phi_c``, half the sum of its
+    channel-``c`` vertices' ``dE_v``, and these arrays are the kernel weighted
+    by it -- the counted analogue of the transfer blocks, which weight by
+    ``q`` instead. No integration variable enters, so none of them carries a
+    bandwidth.
+
+    Attributes
+    ----------
+    first
+        ``(n_channels, size, size)``: ``sum phi_c K``.
+    first_dz
+        ``(n_channels, size, size)``: ``sum phi_c dK/dz``, stored orientation.
+    charge_energy
+        ``(n_channels, n_channels, size, size)``: ``[c, c'] = sum q_c phi_c' K``.
+    second
+        ``(n_channels, n_channels, size, size)``: ``sum phi_c phi_c' K``.
+    """
+
+    first: np.ndarray
+    first_dz: np.ndarray
+    charge_energy: np.ndarray
+    second: np.ndarray
+
+    @classmethod
+    def zeros(cls, n_channels: int, size: int) -> EnergyMoments:
+        """Empty moments on a basis of ``size``.
+
+        Parameters
+        ----------
+        n_channels, size
+            The shape.
+
+        Returns
+        -------
+        EnergyMoments
+            All zero.
+        """
+        first = np.zeros((n_channels, size, size), dtype=complex)
+        second = np.zeros((n_channels, n_channels, size, size), dtype=complex)
+        return cls(first, first.copy(), second, second.copy())
+
+    def __add__(self, other: EnergyMoments) -> EnergyMoments:
+        return EnergyMoments(
+            self.first + other.first,
+            self.first_dz + other.first_dz,
+            self.charge_energy + other.charge_energy,
+            self.second + other.second,
+        )
+
+    def scaled(self, factor: float) -> EnergyMoments:
+        """Every moment multiplied by ``factor``.
+
+        Parameters
+        ----------
+        factor
+            The multiplier.
+
+        Returns
+        -------
+        EnergyMoments
+            A new set of moments.
+        """
+        return EnergyMoments(
+            factor * self.first, factor * self.first_dz,
+            factor * self.charge_energy, factor * self.second,
+        )
+
+    def restricted(self, positions: np.ndarray) -> EnergyMoments:
+        """The retained-by-retained block of every moment.
+
+        Parameters
+        ----------
+        positions
+            Basis positions to keep.
+
+        Returns
+        -------
+        EnergyMoments
+            Copies on the smaller basis.
+        """
+        inner = np.ix_(positions, positions)
+        return EnergyMoments(
+            self.first[:, inner[0], inner[1]],
+            self.first_dz[:, inner[0], inner[1]],
+            self.charge_energy[:, :, inner[0], inner[1]],
+            self.second[:, :, inner[0], inner[1]],
+        )
+
+
+@dataclass(frozen=True)
 class Kernel:
     """A memory kernel resolved by how many electrons each channel transferred.
 
@@ -376,6 +472,9 @@ class Kernel:
         Optional ``(n_channels, size, size)`` decomposition by the reservoir
         of the leftmost tunnelling vertex.  It is assembled only for the RTD2
         stationary energy current; counting statistics do not need it.
+    energy_moments
+        Optional :class:`EnergyMoments`: the device-energy counting field, for
+        energy and heat noise. Assembled only when asked for.
     """
 
     basis: PairBasis
@@ -383,6 +482,7 @@ class Kernel:
     derivatives: Mapping[TransferVector, np.ndarray]
     n_channels: int
     lead_blocks: np.ndarray | None = None
+    energy_moments: EnergyMoments | None = None
 
     @classmethod
     def zeros(cls, basis: PairBasis, n_channels: int) -> Kernel:
@@ -414,12 +514,16 @@ class Kernel:
         lead_blocks = None
         if self.lead_blocks is not None and other.lead_blocks is not None:
             lead_blocks = self.lead_blocks + other.lead_blocks
+        energy_moments = None
+        if self.energy_moments is not None and other.energy_moments is not None:
+            energy_moments = self.energy_moments + other.energy_moments
         return Kernel(
             basis=self.basis,
             blocks=blocks,
             derivatives=derivatives,
             n_channels=self.n_channels,
             lead_blocks=lead_blocks,
+            energy_moments=energy_moments,
         )
 
     def scaled(self, factor: float) -> Kernel:
@@ -454,6 +558,10 @@ class Kernel:
                 q: factor * block for q, block in self.derivatives.items()
             },
             n_channels=self.n_channels,
+            energy_moments=(
+                None if self.energy_moments is None
+                else self.energy_moments.scaled(factor)
+            ),
         )
 
     @cached_property

@@ -202,16 +202,83 @@ def test_the_heat_noise_is_the_energy_noise_less_mu_times_the_charge():
         assert r.heat_noise[(name, name)] == pytest.approx(expected, rel=1e-9)
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="no second-order energy counting field yet")
-def test_the_second_order_heat_noise_obeys_the_fluctuation_dissipation_theorem():
-    """The test the second-order variance has to pass, written out.
+def _unshared_chain(scale, mu=(0.6, -0.6), temperatures=(0.5, 0.5)):
+    """Three levels with a flux; lead L on levels 0 and 1, lead R on 2 only.
 
-    ``RTD2`` returns the energy and heat *currents* through ``Gamma^2``, but
-    their variance needs the energy counting field at second order, which is
-    open (AGENTS.md, step 1). Strict, so it fails once that lands and is
-    removed then.
+    No level couples to both leads, so the contact term vanishes as an
+    operator [explainer:eq:contactoperator] and the second-order energy
+    counting field is the device-energy one.
+    """
+    from test_energy_transport import _chain, _chain_system
+
+    single_particle, coupling, _, _ = _chain(True)
+    coupling = coupling.copy()
+    coupling[1, 1] = 0.0
+    return _chain_system(
+        single_particle, coupling, np.array(mu), np.array(temperatures), scale
+    )
+
+
+def test_second_order_energy_and_heat_noise_is_third_order_accurate():
+    """``Gamma^3`` for all six covariances of ``N``, ``E`` and ``Q``.
+
+    The device-energy counting field [explainer:eq:deviceenergytilt] tilts each
+    vertex by a discrete eigenenergy change, so no bandwidth enters, and with
+    no shared level it is the whole second-order energy counting field.
+    """
+    errors = []
+    for scale in SCALES:
+        system = _unshared_chain(scale)
+        approximate = ng.solve(system, "RTD2", energy=True)
+        exact = ng.solve(system, "NEGF", energy=True)
+        name = system.channel_names[0]
+        errors.append(np.abs(covariances(approximate, name) - covariances(exact, name)))
+    errors = np.array(errors)
+    for column, pair in enumerate(PAIRS):
+        order = np.polyfit(np.log(SCALES), np.log(errors[:, column]), 1)[0]
+        assert 2.85 < order < 3.2, f"{pair}: order {order:.2f}"
+
+
+def test_the_second_order_fdt_holds_to_the_order_of_the_kernel():
+    """At ``RTD2`` the theorem holds to ``O(Gamma^2)`` relative, for heat as for charge.
+
+    A truncated kernel need not obey it exactly, and ``RTD2`` does not: its
+    *charge* noise, which the energy counting field does not touch, misses by
+    the same relative amount. What is asserted is that the heat noise is no
+    worse, and that the violation falls as ``Gamma^2``.
+    """
+    violations = []
+    for scale in (0.02, 0.005):
+        system = _unshared_chain(scale, mu=(0.1, 0.1))
+        pairs = fluctuation_dissipation(system, "RTD2")
+        relative = [abs(n - r) / abs(r) for n, r in pairs]
+        assert max(relative[1:]) < 3.0 * relative[0], relative
+        violations.append(max(relative))
+    order = np.log(violations[0] / violations[1]) / np.log(4.0)
+    assert 1.8 < order < 2.2, order
+
+
+def test_a_shared_level_is_refused_rather_than_guessed():
+    """With a level coupled to two leads the contact correlations are needed.
+
+    Until they are derived, ``RTD2`` returns no energy noise there rather than
+    the device-energy part alone.
+    """
+    result = ng.solve(two_levels(phases=True).at(0.02), "RTD2", energy=True)
+    assert result.energy_noise is None
+    assert result.energy_current is not None
+
+
+@pytest.mark.xfail(strict=True, raises=TypeError,
+                   reason="contact correlations of the energy counting field "
+                          "are not derived yet")
+def test_the_second_order_heat_noise_obeys_the_fdt_with_a_shared_level():
+    """The test the contact correlations have to pass, written out.
+
+    With a shared level the contact term enters the noise through
+    ``2 S_DC + S_CC`` (AGENTS.md, step 1). Strict, so it fails once they land
+    and is removed then.
     """
     system = two_levels(phases=True, bias=0.0).at(0.02)
     for noise, response in fluctuation_dissipation(system, "RTD2"):
-        assert noise == pytest.approx(response, rel=1e-6)
+        assert noise == pytest.approx(response, rel=1e-3)

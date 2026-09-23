@@ -353,7 +353,7 @@ def test_the_contact_term_vanishes_without_a_shared_level():
     """``[H_T,alpha, H_T,beta]`` is proportional to ``sum_m conj(g_bm) g_am``.
 
     With no level coupled to two leads it is zero, so the whole second-order
-    energy current is the dot-energy contraction of the lead-resolved kernel.
+    energy current is the device-energy contraction of the lead-resolved kernel.
     """
     single_particle, coupling, mu, temperature = _chain(True)
     coupling = coupling.copy()

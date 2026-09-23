@@ -13,7 +13,7 @@ acts first on the initial density matrix, vertex ``2X`` last. Each vertex carrie
 
 * a **branch** ``p = +1`` (acting from the left of ``rho``, the ket side) or
   ``-1`` (from the right, the bra side);
-* an **electron--hole** index ``eta = +1`` (creates a dot electron) or ``-1``;
+* an **electron--hole** index ``eta = +1`` (creates a device electron) or ``-1``;
 * the **channel** of the line it belongs to.
 
 ``X`` lines pair the vertices, each line joining two vertices of the same channel

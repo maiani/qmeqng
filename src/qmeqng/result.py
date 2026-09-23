@@ -65,18 +65,18 @@ class Result:
 
     @property
     def current(self) -> dict[str, float]:
-        """Particle current into the dot through each counter.
+        """Particle current into the device through each counter.
 
         Returns
         -------
         dict
-            Counter name to its current, positive into the dot.
+            Counter name to its current, positive into the device.
         """
         return dict(zip(self.counters, self.current_array.tolist()))
 
     @property
     def energy_current(self) -> dict[str, float] | None:
-        """Energy into the dot through each counter, or ``None``.
+        """Energy into the device through each counter, or ``None``.
 
         ``None`` unless ``solve(..., energy=True)`` asked for it. RTD2 uses the
         stationary continuity identity [explainer:eq:energyward], with the
@@ -85,7 +85,7 @@ class Result:
         Returns
         -------
         dict or None
-            Counter name to the energy current into the dot, or ``None``.
+            Counter name to the energy current into the device, or ``None``.
         """
         if self.energy_array is None:
             return None
@@ -98,7 +98,7 @@ class Result:
         Returns
         -------
         dict or None
-            Counter name to the heat current into the dot, or ``None``.
+            Counter name to the heat current into the device, or ``None``.
         """
         if self.heat_array is None:
             return None

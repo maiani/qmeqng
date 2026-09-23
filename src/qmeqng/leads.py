@@ -40,7 +40,8 @@ class Lead:
     coupling
         ``{site: g}`` -- the amplitude to each *site*, spin diagonal. Which
         sites appear here is what fixes the geometry: both ends of a chain make
-        a two-terminal wire, one site makes a dot. The relative phases between
+        a two-terminal wire, while coupling both leads to one site makes a dot.
+        The relative phases between
         different leads' coupling vectors form a flux and are physical, so they
         are complex.
     spins
@@ -181,7 +182,7 @@ def dark_mode_number(
     """Occupation of the site combination a lead does **not** couple to.
 
     With coupling ``{a: g1, b: g2}`` the dark combination is
-    ``(-g2 d_a + g1 d_b) / |g|``, summed over spin. The lead couples to the dot
+    ``(-g2 d_a + g1 d_b) / |g|``, summed over spin. The lead couples to the system
     through ``sum_i g_i d^dag_i`` [qmeqng.system], so the bright annihilation
     operator is ``sum_i conj(g_i) d_i`` and this is its orthogonal complement.
     Conjugating the coefficients here instead would build the complement of the

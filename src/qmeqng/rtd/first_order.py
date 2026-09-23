@@ -103,7 +103,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import specfunc
-from ..kernel import Kernel, PairBasis
+from ..kernel import EnergyMoments, Kernel, PairBasis
 from ..system import System
 
 PI = math.pi
@@ -223,10 +223,9 @@ def coherence_source(
     ``(AD + BC)/dE`` and the wrong one gives ``(AD - BC)/dE``. At zero
     interaction that error lies in the null direction of the stationary
     problem, so even an exact non-interacting reference cannot see it in a
-    current [explainer:sec:orderleak]. It was found by comparing against QmeQ
-    and against the implementation this package was rewritten from, which agree
-    with each other to 1e-9 and disagree with the operator-slice version by
-    percent once the dot is interacting. ``W_nn`` needs the same placement, for
+    current [explainer:sec:orderleak]. Independent implementations agree on
+    this placement to 1e-9 and disagree with the operator-slice version by
+    percent once the system is interacting. ``W_nn`` needs the same placement, for
     the same reason [explainer:sec:cutplacement].
 
     ``derivative`` returns ``dSigma/dzeta`` at ``zeta = 0`` instead. Each entry
@@ -604,6 +603,7 @@ def first_order_kernel(
     placement: str = "cut",
     line_energy: bool = False,
     lead_resolved: bool = False,
+    energy_counting: bool = False,
 ) -> Kernel:
     """The complete two-vertex kernel, transfer resolved, on the pair basis.
 
@@ -664,6 +664,10 @@ def first_order_kernel(
         weight is the pair-energy difference applied to the ordinary kernel,
         not a second kernel. The Laplace derivatives are left empty, since the
         noise would need the line's second moment as well.
+    energy_counting
+        Also assemble the device-energy counting field. At one line both vertices
+        belong to the same channel, so the phase of every entry is the
+        pair-energy difference ``eps_i - eps_j`` [explainer:eq:deviceenergytilt].
     lead_resolved
         Also retain the physical kernel from each channel separately. This is
         needed only by the stationary second-order energy-current identity and
@@ -757,7 +761,7 @@ def first_order_kernel(
                 # to be settled against an exact reference rather than by a
                 # structural check.
                 if electron_hole == +1:
-                    # Electron line: V = A raises the dot charge and carries the
+                    # Electron line: V = A raises the device charge and carries the
                     # transfer. The bra-side weight rides on the row factor.
                     row_factor = _dressed(amplitude, bra)
                     column_factor = _dressed_dagger(amplitude, ket)
@@ -819,10 +823,35 @@ def first_order_kernel(
                 lead_resolved=False,
             ).total
 
+    energy_moments = None
+    if energy_counting:
+        energy_moments = EnergyMoments.zeros(system.n_channels, basis.size)
+        pair = 0.5 * (
+            system.energies[basis.pairs[:, 0]] + system.energies[basis.pairs[:, 1]]
+        )
+        difference = pair[:, None] - pair[None, :]
+        for channel in range(system.n_channels):
+            amplitudes = np.zeros_like(system.amplitudes)
+            amplitudes[channel] = system.amplitudes[channel]
+            isolated = first_order_kernel(
+                replace(system, amplitudes=amplitudes), basis, retained,
+                placement=placement, line_energy=line_energy,
+            )
+            for transfer, block in isolated.blocks.items():
+                weighted = block * difference
+                energy_moments.first[channel] += weighted
+                energy_moments.charge_energy[channel, channel] += (
+                    transfer[channel] * weighted
+                )
+                energy_moments.second[channel, channel] += weighted * difference
+            for block in isolated.derivatives.values():
+                energy_moments.first_dz[channel] += block * difference
+
     return Kernel(
         basis=basis,
         blocks=blocks,
         derivatives=derivatives,
         n_channels=system.n_channels,
         lead_blocks=lead_blocks,
+        energy_moments=energy_moments,
     )

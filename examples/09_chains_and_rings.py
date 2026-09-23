@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""A chain with leads on its ends: not a dot, and the same machinery.
+"""A chain with leads on its ends, using the same device machinery.
 
-Nothing in the kernels knows what a dot is, so a wire is the same call with a
+The kernels do not assume a device geometry, so a wire is the same call with a
 different graph. ``Hubbard.chain`` builds the nearest-neighbour hopping, and
 which sites the leads touch is what makes this two-terminal -- geometry is a
 property of the leads, not of the model.

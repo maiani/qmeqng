@@ -44,7 +44,7 @@ module's arithmetic. Rescaling a block is one multiplication and is often
 exact; what is *not* exact is the other side of the comparison. Building the
 same kernel from amplitudes that differ by a factor rounds its integrals
 differently, at the ``1e-16`` the evaluation is good to. The stationary solve
-then amplifies that by its condition number, which on a 16-state dot with a
+then amplifies that by its condition number, which on the 16-state reference system with a
 flux is around ``1e7``, so two mathematically identical kernels give currents
 that differ in the eleventh digit. Measured on the systems in
 ``tests/test_sweep.py`` the worst relative difference is ``6e-11``, and most

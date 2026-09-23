@@ -12,8 +12,8 @@ One function, one call, no hidden state. ``solve`` is a function of a
 frozen :class:`Result`. Running a second method on the same system is another
 call.
 
-The design decisions here, and what each of them is a reaction to in QmeQ's
-API, are in ``docs/api.md``. In one line each: methods are objects so no option
+The design decisions are in ``docs/api.md``. In one line each: methods are
+objects so no option
 can be silently irrelevant; an unknown method raises rather than falling back to
 another one; results are keyed by channel *name*; and the density matrix is a
 density matrix, not a packed real vector with a layout documented elsewhere.
@@ -168,7 +168,7 @@ class Redfield:
     the cut does not: the cut's weight is pinned by the flanking resolvents and
     therefore conserves identically, while this one is read at each vertex and
     does not. The failure is ``O(Gamma^2)``, one order beyond what either
-    closure claims, and it appears only once the dot is interacting.
+    closure claims, and it appears only once the system is interacting.
     """
 
     name: str = field(default="Redfield", init=False)
@@ -369,9 +369,10 @@ def _rtd_first_order(
     layout: RTDLayout,
     placement: str = "cut",
     lead_resolved: bool = False,
+    energy_counting: bool = False,
 ) -> Kernel:
     """The order-1 kernel on the layout's basis. Linear in the coupling scale."""
-    if layout.populations_only and not lead_resolved:
+    if layout.populations_only and not (lead_resolved or energy_counting):
         return layout.population_kernel
     return first_order_kernel(
         system,
@@ -379,6 +380,7 @@ def _rtd_first_order(
         layout.retained_coherences,
         placement=placement,
         lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
     )
 
 
@@ -388,6 +390,7 @@ def _rtd_second_order(
     layout: RTDLayout,
     counting: bool,
     lead_resolved: bool = False,
+    energy_counting: bool = False,
 ) -> Kernel | None:
     """The order-2 kernel on the layout's basis, or ``None`` at order 1.
 
@@ -408,6 +411,7 @@ def _rtd_second_order(
         system, layout.basis, counting=counting,
         retained=layout.retained_coherences,
         lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
     )
 
 
@@ -430,6 +434,7 @@ def _rtd_generator(
         derivatives=kernel.derivatives,
         n_channels=system.n_channels,
         lead_blocks=kernel.lead_blocks,
+        energy_moments=kernel.energy_moments,
     )
 
 
@@ -480,16 +485,36 @@ def _solve_rtd(
 ) -> Result:
     layout = _rtd_layout(system, method)
     lead_resolved = energy and method.order >= 2
+    # The second-order energy noise needs the device-energy counting field at both
+    # orders, in the same convention; the first-order noise uses the pinned
+    # tilt, which needs nothing extra.
+    energy_counting = energy and counting and method.order >= 2
     first = _rtd_first_order(
-        system, layout, placement, lead_resolved=lead_resolved
+        system, layout, placement, lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
     )
     second = _rtd_second_order(
-        system, method, layout, counting, lead_resolved=lead_resolved
+        system, method, layout, counting, lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
     )
     return _rtd_result(
         system, method, counters, counting, energy, placement,
         layout, first, second, cumulant_order=cumulant_order,
     )
+def _channels_share_a_level(system: System) -> bool:
+    """Whether two channels couple to a common single-particle level.
+
+    ``[H_T,a, H_T,b]`` is proportional to ``sum_m conj(g_bm) g_am``
+    [explainer:eq:contactoperator], so the contact term vanishes exactly
+    when every such overlap does.
+    """
+    couplings = np.asarray(system.couplings, dtype=complex)
+    overlap = couplings.conj() @ couplings.T
+    off_diagonal = overlap - np.diag(np.diag(overlap))
+    scale = max(float(np.abs(np.diag(overlap)).max()), np.finfo(float).tiny)
+    return bool(np.abs(off_diagonal).max() > 1e-12 * scale)
+
+
 def _rtd_result(
     system: System,
     method: RTD,
@@ -565,6 +590,19 @@ def _rtd_result(
             lambda a, b: observables.energy_tilt(reduced, a, b, system.energies),
             observables.energy_counters(weights, system.mu),
         )
+    if (
+        energy and counting and method.order >= 2
+        and not _channels_share_a_level(system)
+    ):
+        # With no level shared between channels the contact term vanishes as
+        # an operator, so the lead energy is the device energy each channel
+        # delivers plus a bounded term, and its counting field is the
+        # device-energy one [explainer:eq:deviceenergytilt]. A shared level adds
+        # contact correlations, which are not derived yet.
+        _, energy_covariance = observables.device_energy_covariance(
+            reduced, generator, state,
+            observables.energy_counters(weights, system.mu),
+        )
     cumulant_array = (
         None if cumulant_order is None
         else observables.higher_cumulants(reduced, weights, cumulant_order)
@@ -618,7 +656,7 @@ def solve(
     energy
         Also compute the stationary energy and heat currents, as
         ``result.energy_current`` and ``result.heat_current``. At RTD2 these
-        use the stationary energy-continuity identity: the dot-energy
+        use the stationary energy-continuity identity: the device-energy
         contraction of the lead-resolved kernel plus its cutoff-free contact
         term [explainer:eq:energyward, explainer:eq:contactcomplex]. This supplies the mean current,
         not energy-current noise or a finite energy counting field.

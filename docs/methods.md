@@ -162,10 +162,14 @@ transition energies do.
 
 The Landauer--Büttiker currents, the Levitov--Lesovik--Klich cumulants and the
 stationary state of a non-interacting system, at all orders in `Gamma`
-(`qmeqng.negf`). The state is exact because a quadratic dot relaxes to a
+(`qmeqng.negf`). The state is exact because a quadratic device relaxes to a
 Gaussian state, fixed by its one-body correlation matrix. It is the reference
 the other methods are graded against, and it lets one device be compared with
-itself:
+itself. Everything linear in the Fermi functions -- the state and the currents
+of charge, energy and heat -- is in closed form, a matrix digamma function and
+one Sylvester equation per channel; the covariances are one quadrature over the
+transport window; higher cumulants (`cumulant_order`) come from the determinant
+by a contour integral:
 
 ```python
 import qmeqng as ng
@@ -182,7 +186,8 @@ is decided on the `System` -- its Hamiltonian and its tunnelling amplitudes are
 compared against their quadratic parts as operators -- so it catches an
 interaction written directly as an operator expression, and a one-body shift
 written as `U (n - 1)^2`. With the charging energy above, `NEGF` raises and
-`RTD2` answers.
+`RTD2` answers. A mode coupled to no lead raises `ValueError`: the leads do not
+fix its occupation, so there is no unique stationary state.
 
 ## The Lamb shift
 
@@ -198,11 +203,3 @@ diagonal the shift is not determined at this order: the closures differ there by
 method's own derivation produces. Setting one method to another's weight is
 legitimate and occasionally informative — the spread between them *is* the error
 bar — but it is not a better answer.
-
-## Deliberately not here
-
-Superconducting leads, strong coupling (RG, NRG, Kondo), time-dependent driving,
-electron–phonon coupling, and 2vN. The first two break the charge-sector block
-structure the whole design rests on; the rest are scope rather than difficulty.
-If `Gamma` is not small against temperature, no method on this page applies and
-`result.diagnostics` will say so.

@@ -17,7 +17,7 @@ how to rebuild it.
 
 A **readable, generic, verifiable** quantum master equation solver: second-order
 generators and real-time diagrammatic kernels with full counting statistics, for
-an arbitrary particle-number-conserving dot Hamiltonian coupled to
+an arbitrary particle-number-conserving device Hamiltonian coupled to
 noninteracting leads. Superconducting leads are the planned extension after
 energy and heat, and they lift the number-conservation qualifier; see "What is
 open", step 2.
@@ -384,13 +384,27 @@ so no bandwidth enters. All six covariances converge to the exact ones as
 and `Davies`, with a flux, while ULE breaks it at `O(Gamma)` relative, beyond
 its order (`tests/test_energy_noise.py`).
 
-What stays open is the second-order energy **counting field**: `RTD2`'s energy
-and heat variance, and the fluctuation theorem below. The route is the
-decomposition `-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
-[explainer:sec:heatfirstnoise]: the dot-attributed part needs no new integral,
-and `2 S_DC + S_CC`, the diagrams with one or two resolvents removed, has to be
-derived. `tests/test_energy_noise.py` carries that FDT check as a strict
-`xfail`. The direct energy moments
+**Second-order energy and heat noise is done where no level is shared.** The
+lead energy splits as `-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
+[explainer:eq:energysplit]. The device energy `D_alpha` is counted by tilting each
+channel-`alpha` vertex with half the eigenenergy change of the index it moves
+[explainer:eq:deviceenergytilt]: no integration variable and no bandwidth, at any
+order, with the phases composing through the coherence elimination as the
+transfers do. Its first moment equals `Tr(H_D W_alpha rho)` to `1e-15`. With no
+level coupled to two leads the contact term vanishes as an operator, and there
+all six `RTD2` covariances converge to the exact ones as `Gamma^3.0`; the FDT
+holds to `O(Gamma^2)` relative, for heat as for charge.
+
+What stays open is a **shared level**, where `2 S_DC + S_CC` enters at
+`O(Gamma^2)` [explainer:sec:heatsecondnoise]. `S_CC` is a free-lead
+correlation. `S_DC` and `S_NC` need the contact term as a superoperator: a
+contact event can move the system between states, and the relaxation between
+events enters through the pseudo-inverse. Per placement of the contact vertex
+that needs the open `Q'`; summed over placements it collapses to one
+composite line at a single frequency, which is the derivation to do. `RTD2`
+returns no energy noise for such a system, and
+`tests/test_energy_noise.py` carries its FDT check as a strict `xfail`. The
+fluctuation theorem below waits on the same thing. The direct energy moments
 carry a genuine `ln D` in the assembled kernel [explainer:sec:heatreduced], and
 a tilted generator has to reproduce the contact term at first derivative.
 
@@ -421,7 +435,7 @@ no oracle at all:
    wrong `mu` in the heat subtraction survives every other check here and fails
    this one.
 3. **Onsager reciprocity.** `L_ij(B) = L_ji(-B)` for the four-by-four response
-   matrix of a three-lead dot about equilibrium, with the affinities
+   matrix of a three-lead system about equilibrium, with the affinities
    `A_N^r = mu_r/T_r - mu_ref/T_ref` and `A_E^r = 1/T_ref - 1/T_r` and the last
    lead as the reference, whose pair conservation removes. `RTD1` and `Davies`
    satisfy it exactly: what remains is the difference quotient's own `O(h^2)`,
@@ -595,7 +609,7 @@ show the sites, the bonds with their phases, and which sites each lead
 couples to, with what strength.
 
 Two constraints decide the design. `System` stays the contract, so the
-builder produces one and no kernel ever sees a lattice. And the dot is a
+builder produces one and no kernel ever sees a lattice. And the device is a
 many-body Fock space, exponential in its modes (`BasisTooLargeError` is where
 that shows), so the builder is for structured *small* devices: its value is
 saying a ring with a flux, a proximitised double dot or a graphene flake

@@ -1,8 +1,8 @@
 # qmeq-ng
 
 A next-generation quantum master equation solver: Lindblad and real-time
-diagrammatic (RTD) kernels with full counting statistics, for interacting
-quantum dots with a generic particle-number-conserving Hamiltonian.
+diagrammatic (RTD) kernels with full counting statistics, for an interacting
+device with a generic particle-number-conserving Hamiltonian.
 
 ## Provenance
 

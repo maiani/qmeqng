@@ -4,14 +4,6 @@
 Builds a model, wires it to leads, solves it, and reads off a current -- the
 four steps every later tutorial repeats. One orbital with charging energy is
 the smallest system where an interaction does something.
-
-Coming from QmeQ, the translation is one line: its ``tleads`` entry ``t`` and
-this package's ``coupling`` entry ``g`` are related by ``g = sqrt(2 pi) t``, so
-a QmeQ model written with ``t0 = sqrt(gam/2 pi)`` becomes ``g = sqrt(gam)``
-here. Nothing else converts -- there is no bandwidth to set, because these
-kernels are cutoff free, and no ``itype``, because there is one
-principal-value convention. The numerical agreement that claim rests on is
-checked under ``validation/``, not here.
 """
 from __future__ import annotations
 

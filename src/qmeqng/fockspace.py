@@ -28,7 +28,7 @@ is not this module but the density-matrix basis: the same-charge pairs number
 seven, and 12870 at eight -- 2.6 GB. Seven modes is comfortable, eight wants a
 big machine, nine is out. See ``MAX_BASIS_SIZE`` in :mod:`qmeqng.kernel`, which
 turns that wall into an error rather than an OOM kill. It is a real limit of the
-whole design: these kernels diagonalise the dot exactly.
+whole design: these kernels diagonalise the device exactly.
 """
 from __future__ import annotations
 

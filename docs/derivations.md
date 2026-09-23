@@ -356,7 +356,7 @@ terminals with one channel each cannot show it: a two-by-two unitary `S` has
 `|S_LR| = |S_RL|`, so with `S(B)^T = S(-B)` the transmission is even in the flux
 at every coupling and the exact current has no flux-odd part to miss. With
 three leads it does, one power of `Gamma` down on the current — at leading
-order the dot propagator is Hermitian and `|G_ab| = |G_ba|`, and it is the
+order the device propagator is Hermitian and `|G_ab| = |G_ba|`, and it is the
 `i Gamma / 2` correction that separates them. `RTD2` recovers that part to a few
 per cent; every first-order kernel but ULE returns exactly none of it.
 `validation/negf/test_flux_parity.py` grades all of this against the scattering
@@ -549,7 +549,7 @@ no new integral; contracted with `N` instead of `H_D`, `W_alpha` reproduces the
 transfer-vector charge current to `1e-16`, flux included. The second is a
 lead--lead correlation, `2 Im sum_beta <X>` with
 `X = sum v_am conj(v_bm) a_b^dag a_a`, and Langreth's rules with the isolated
-dot's Lehmann Green's functions give it per transition and pair of leads
+device's Lehmann Green's functions give it per transition and pair of leads
 [explainer:eq:contactcomplex]:
 
     J^C_ab = -(P_l + P_u)/(2 pi) Re w [phi(x_a) - phi(x_b) + ln(T_b/T_a)]

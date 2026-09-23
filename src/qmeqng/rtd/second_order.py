@@ -99,7 +99,7 @@ from itertools import product
 
 import numpy as np
 
-from ..kernel import Kernel, PairBasis
+from ..kernel import EnergyMoments, Kernel, PairBasis
 from ..system import System
 from . import diagrams, integrals, unequal_integrals
 
@@ -549,6 +549,77 @@ def _add_with_inverse(
         )
 
 
+def _energy_phases(
+    row: DiagramRows, energies: np.ndarray, n_channels: int,
+    outer: tuple[int, int] | None = None,
+) -> np.ndarray:
+    """``phi_c`` of every row: half its channel-``c`` vertices' ``dE_v``.
+
+    ``dE_v`` is the eigenenergy change of the index vertex ``v`` moves, from
+    the label it held to the label it takes [explainer:eq:deviceenergytilt]. The
+    four-partner insertion flips an outer vertex from one side of ``rho`` to
+    the other, which moves the other index between the same two states, so it
+    only flips the sign of that vertex's ``dE_v``; ``outer`` is ``(p_1,
+    p_last)`` for the population block and ``None`` where the branch word is
+    already explicit.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(n_channels, n_rows)``.
+    """
+    family = row.family
+    phases = np.zeros((n_channels, row.size))
+    last = family.n_vertices - 1
+    for vertex in range(family.n_vertices):
+        before = (
+            family.ket_label[vertex] if family.branch[vertex] > 0
+            else family.bra_label[vertex]
+        )
+        change = (
+            energies[row.states[family.created[vertex]]]
+            - energies[row.states[before]]
+        )
+        if outer is not None and vertex == 0:
+            change = outer[0] * family.branch[0] * change
+        if outer is not None and vertex == last:
+            change = outer[1] * family.branch[-1] * change
+        phases[row.channels[family.line_of_vertex[vertex]]] += 0.5 * change
+    return phases
+
+
+def _add_energy_moments(
+    moments, rows, columns, weight, derivative, phases, transfer, mirror,
+    counting,
+) -> None:
+    """Scatter one group of rows into :class:`~qmeqng.kernel.EnergyMoments`.
+
+    The index-inverted partner carries the same phase: inversion moves the
+    other index between the same states at every vertex.
+    """
+    n_channels = phases.shape[0]
+    for c in range(n_channels):
+        if not np.any(phases[c]):
+            continue
+        _add_value(moments.first[c], rows, columns, weight * phases[c], mirror)
+        if counting:
+            _add_derivative(
+                moments.first_dz[c], rows, columns, derivative * phases[c],
+                mirror,
+            )
+        for other in range(n_channels):
+            if transfer[other]:
+                _add_value(
+                    moments.charge_energy[other, c], rows, columns,
+                    weight * transfer[other] * phases[c], mirror,
+                )
+            if np.any(phases[other]):
+                _add_value(
+                    moments.second[c, other], rows, columns,
+                    weight * phases[c] * phases[other], mirror,
+                )
+
+
 def _add_value(
     block: np.ndarray, rows: np.ndarray, columns: np.ndarray,
     values: np.ndarray, mirror: np.ndarray,
@@ -580,6 +651,7 @@ def population_block(
     temperature: float,
     unequal: bool = False,
     lead_blocks: np.ndarray | None = None,
+    energy_moments=None,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_dd``: four vertices, a population in and a population out.
 
@@ -686,6 +758,15 @@ def population_block(
                     target(derivative_blocks, key), target_rows, columns,
                     sign * derivative, mirror,
                 )
+                if energy_moments is not None:
+                    _add_energy_moments(
+                        energy_moments, target_rows, columns, sign * value,
+                        sign * derivative,
+                        _energy_phases(
+                            row, system.energies, system.n_channels, outer
+                        ),
+                        transfer, mirror, counting,
+                    )
 
     return blocks, derivative_blocks
 
@@ -700,6 +781,7 @@ def coherence_blocks(
     temperature: float,
     unequal: bool = False,
     lead_blocks: np.ndarray | None = None,
+    energy_moments=None,
 ) -> tuple[dict, dict]:
     """``Sigma^(2)_ds``, ``Sigma^(2)_sd`` and ``Sigma^(2)_ss``, together.
 
@@ -871,6 +953,14 @@ def coherence_blocks(
                     target(derivative_blocks, key), positions, columns,
                     sign * derivative_block[start:stop][keep], mirror,
                 )
+            if energy_moments is not None:
+                _add_energy_moments(
+                    energy_moments, positions, columns,
+                    sign * value_block[start:stop][keep],
+                    sign * derivative_block[start:stop][keep],
+                    _energy_phases(row, system.energies, system.n_channels)[:, keep],
+                    transfer, mirror, counting,
+                )
     return blocks, derivative_blocks
 
 
@@ -882,6 +972,7 @@ def second_order_kernel(
     amplitude_floor: float | None = None,
     retained: np.ndarray | None = None,
     lead_resolved: bool = False,
+    energy_counting: bool = False,
 ) -> Kernel:
     """The second-order self-energy, transfer resolved, with its derivative.
 
@@ -933,6 +1024,9 @@ def second_order_kernel(
         Drop diagram rows whose amplitude product falls below this.
     retained
         Basis positions of the coherences the reduction keeps.
+    energy_counting
+        Also assemble the device-energy counting field, as
+        :class:`~qmeqng.kernel.EnergyMoments`, for energy and heat noise.
     lead_resolved
         Also retain the physical kernel resolved by its leftmost reservoir
         vertex. Needed by the stationary energy-current identity; off by
@@ -957,6 +1051,10 @@ def second_order_kernel(
         np.zeros((system.n_channels, basis.size, basis.size), dtype=complex)
         if lead_resolved else None
     )
+    energy_moments = (
+        EnergyMoments.zeros(system.n_channels, basis.size)
+        if energy_counting else None
+    )
     blocks, derivative_blocks = population_block(
         system, basis,
         counting=counting,
@@ -964,6 +1062,7 @@ def second_order_kernel(
         temperature=temperature,
         unequal=unequal,
         lead_blocks=lead_blocks,
+        energy_moments=energy_moments,
     )
     if retained is not None and len(np.atleast_1d(retained)):
         extra, extra_derivatives = coherence_blocks(
@@ -974,6 +1073,7 @@ def second_order_kernel(
             temperature=temperature,
             unequal=unequal,
             lead_blocks=lead_blocks,
+            energy_moments=energy_moments,
         )
         for store, source in (
             (blocks, extra), (derivative_blocks, extra_derivatives),
@@ -990,4 +1090,5 @@ def second_order_kernel(
         derivatives=derivative_blocks,
         n_channels=system.n_channels,
         lead_blocks=lead_blocks,
+        energy_moments=energy_moments,
     )

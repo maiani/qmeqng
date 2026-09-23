@@ -318,6 +318,51 @@ def bare_resolvent_diagonal(
     return -1j / splitting
 
 
+def _reduce_energy_moments(moments, kernel, resolvent, resolvent_dz, out, back):
+    """Fold the eliminated block into the device-energy moments, in place.
+
+    A path that leaves the retained set with phase ``phi_1`` and returns with
+    ``phi_2`` is the product of its two halves and carries ``phi_1 + phi_2``,
+    as its transfer carries ``q_1 + q_2``. So each moment of the Schur
+    complement ``K_ii + K_io R K_oi`` is the moment of that product:
+    ``phi`` on either half for the first moment, and for the second the two
+    squares plus the cross term, twice, between one half's weight and the
+    other's.
+    """
+    total = kernel.total
+    total_dz = kernel.total_derivative
+    charge = [
+        sum(transfer[c] * block for transfer, block in kernel.blocks.items())
+        for c in range(kernel.n_channels)
+    ]
+    full = kernel.energy_moments
+
+    def fold(left, right):
+        return (left[out] * resolvent) @ right[back]
+
+    for c in range(kernel.n_channels):
+        moments.first[c] += fold(full.first[c], total) + fold(total, full.first[c])
+        moments.first_dz[c] += (
+            fold(full.first_dz[c], total) + fold(full.first[c], total_dz)
+            + fold(total_dz, full.first[c]) + fold(total, full.first_dz[c])
+            + (full.first[c][out] * resolvent_dz) @ total[back]
+            + (total[out] * resolvent_dz) @ full.first[c][back]
+        )
+        for other in range(kernel.n_channels):
+            moments.charge_energy[other, c] += (
+                fold(full.charge_energy[other, c], total)
+                + fold(total, full.charge_energy[other, c])
+                + fold(charge[other], full.first[c])
+                + fold(full.first[c], charge[other])
+            )
+            moments.second[c, other] += (
+                fold(full.second[c, other], total)
+                + fold(total, full.second[c, other])
+                + fold(full.first[c], full.first[other])
+                + fold(full.first[other], full.first[c])
+            )
+
+
 def reduce_kernel(
     kernel: Kernel,
     energies: np.ndarray,
@@ -380,6 +425,10 @@ def reduce_kernel(
         None if kernel.lead_blocks is None
         else kernel.lead_blocks[:, retained][:, :, retained].copy()
     )
+    moments = (
+        None if kernel.energy_moments is None
+        else kernel.energy_moments.restricted(retained)
+    )
 
     if include_coupling and eliminated.size:
         resolvent = bare_resolvent_diagonal(basis, energies, eliminated)
@@ -416,6 +465,11 @@ def reduce_kernel(
                 left = kernel.lead_blocks[channel][out]
                 lead_blocks[channel] += (left * resolvent) @ right_total
 
+        if moments is not None:
+            _reduce_energy_moments(
+                moments, kernel, resolvent, resolvent_dz, out, back,
+            )
+
     reduced_basis = PairBasis(
         pairs=basis.pairs[retained], n_populations=basis.n_populations
     )
@@ -425,6 +479,7 @@ def reduce_kernel(
         derivatives=derivatives,
         n_channels=kernel.n_channels,
         lead_blocks=lead_blocks,
+        energy_moments=moments,
     )
     return reduced, reduction
 

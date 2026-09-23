@@ -4,7 +4,7 @@ Four pages, and which one you want depends on what you are doing.
 
 | page | for |
 |---|---|
-| [api.md](api.md) | **Start here.** The two API layers, every public name, and what each decision is a reaction to in QmeQ. |
+| [api.md](api.md) | **Start here.** The two API layers, every public name, and the interface guarantees. |
 | [methods.md](methods.md) | Which method to use, what it is derived for, and where it stops being right. |
 | [derivations.md](derivations.md) | What building the kernels established that the derivation note did not say, what it said wrongly, and what is still open. |
 | [references.md](references.md) | The literature, with stable keys, and the LaTeX-label citation convention. |
@@ -43,7 +43,7 @@ are valid at. Every word of it read plausibly.
 ## Running the tutorials
 
 `examples/` holds nine runnable tutorials, from a single orbital to a chain and
-a ring, with [its own README](../examples/README.md). They are a superset of
-QmeQ's tutorial set, and `tests/test_examples.py` runs every one of them. They
+a ring, with [its own README](../examples/README.md).
+`tests/test_examples.py` runs every one of them. They
 print rather than plot, so `python examples/01_first_transport_calculation.py`
 is the fastest way to see what the library does.

@@ -8,8 +8,8 @@ They print numbers rather than drawing figures, so they work over ssh and their
 output can be diffed. `tests/test_examples.py` runs every one of them, so a
 change that breaks a tutorial fails the suite.
 
-The sequence is a superset of QmeQ's tutorial set: 01-07 cover the same ground
-in the same order, and 08-09 are models QmeQ has no tutorial for.
+The sequence moves from a single orbital through interacting transport and
+counting statistics to chains and rings.
 
 | | what it shows |
 |---|---|
@@ -33,23 +33,10 @@ needed and no cutoff enters. `RTD2` gives the same two currents through
 is the energy *counting statistics*, the noise and the joint charge--energy
 cumulants.
 
-One consequence is worth knowing, because it is where this package goes past
-QmeQ rather than matching it: nothing in the first-order derivation asks the
-tunnel amplitudes to be real, so a tunnel phase is admitted. QmeQ's own
-second-order kernel fills the energy current with `NaN` when any amplitude is
-complex, and `validation/qmeq_crosscheck/test_energy_parity.py` records that.
+Nothing in the first-order derivation asks the tunnel amplitudes to be real, so
+a physical tunnel phase is admitted.
 
-## The QmeQ comparisons
-
-The tutorials teach this package and do not import QmeQ. The comparisons are
-author-side and live in `validation/qmeq_crosscheck/test_tutorial_parity.py`,
-where `AGENTS.md` puts cross-validation, and they are asserted rather than
-printed: `rel=1e-12`.
-
-QmeQ's `pyPauli` and this package's `RTD1` are the same approximation, as are
-its `pyRedfield` and this package's `Redfield`, so each pair agrees to machine
-precision rather than approximately — two independently written implementations
-of one kernel, in different conventions, landing on the same number.
+## Why `RTD1` and `Redfield` differ
 
 `Redfield` and `RTD(order=1, coherences="keep")` are *not* the same kernel,
 which is the one thing here worth knowing. Both keep their coherences, and they
@@ -60,13 +47,6 @@ index the cut leaves untouched is a population label — so a model with no spli
 same-charge pair cannot tell them apart — and differ at that pair's splitting
 otherwise. Both are first-order closures, so the gap is `Gamma^2` and neither
 is wrong.
-
-The amplitude translation is one line. QmeQ's `tleads` entry `t` and this
-package's `coupling` entry `g` are related by `g = sqrt(2 pi) t`, so a QmeQ
-model written with `t0 = sqrt(gam / 2 pi)` becomes `g = sqrt(gam)` here.
-Nothing else converts: there is no `dband` to set, because these kernels are
-cutoff free, and no `itype`, because there is only one principal-value
-convention.
 
 ## What `04` and `07` are actually for
 
