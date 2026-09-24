@@ -8,8 +8,8 @@ version = "0.0.1.dev0"
 description = "Quantum master equation kernels with full counting statistics"
 readme = "README.md"
 requires-python = ">=3.13"
-license = "BSD-2-Clause"
-license-files = ["LICENSE.md", "licenses/*"]
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [
     {name = "Andrea Maiani", email = "andrea.maiani@su.se"},
 ]

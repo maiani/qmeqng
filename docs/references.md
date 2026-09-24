@@ -29,8 +29,8 @@ in `docs/derivations.md` is easier to close with its reference already fixed.
 Two sections are not roles. [The `qmeq-explainer`
 note](#the-qmeq-explainer-note) maps the LaTeX labels the code cites to where
 they live in that note, and [Inherited from QmeQ](#inherited-from-qmeq) records
-the licence, the one thing this package must not take from the predecessor, and
-the one convention of its that must not be re-derived.
+the one thing this package must not take from the predecessor, and the one
+convention of its that must not be re-derived.
 
 **Adding one.** Import it into the `pynakes` stash under the same key, and
 check that the DOI returns the *title you meant* — `verify --online` confirms
@@ -659,12 +659,12 @@ in this codebase.
 
 ## Inherited from QmeQ
 
-This package is a successor to QmeQ in intent, not a fork. QmeQ's solver --
-`qmeq/approach/`, `qmeq/specfunc/`, `qmeq/builder/` -- was never copied and
-should not be: importing those kernels would entangle a rewrite with the code
-whose conventions are the thing being reconsidered. QmeQ stays on the other
-side of a comparison, in `validation/`. It is BSD-2-Clause, and the notice is
-retained in [licences](../licenses/QMEQ-LICENSE.md).
+This package is a successor to QmeQ in intent, not a fork, and contains none of
+its code. QmeQ's solver -- `qmeq/approach/`, `qmeq/specfunc/`, `qmeq/builder/`
+-- was never copied and should not be: importing those kernels would entangle a
+rewrite with the code whose conventions are the thing being reconsidered. QmeQ
+stays on the other side of a comparison, in `validation/`, as an author-side
+dependency.
 
 One page of QmeQ's is worth knowing about precisely because it is not here.
 Its RTD conventions page derives the bare-resolvent orientation from the free
