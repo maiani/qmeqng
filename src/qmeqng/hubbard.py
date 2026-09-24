@@ -11,15 +11,27 @@ loses nothing.
 One class covers the models this package is for, because they are all the same
 Hamiltonian on different graphs:
 
-    Hubbard(sites=("1",), charging=U)                       Anderson dot
-    Hubbard(sites=("1", "2"), hopping={("1","2"): t})       double dot
-    Hubbard.chain(4, hopping=t)                             four-site chain
-    Hubbard.ring(6, hopping=t)                              six-site ring
-    Hubbard.chain(3, hopping=t, spins=None)                 spinless chain
+    Hubbard(sites=("1",), spinful=True, charging=U)                  Anderson dot
+    Hubbard(sites=("1", "2"), spinful=True, hopping={("1","2"): t})  double dot
+    Hubbard.chain(4, spinful=True, hopping=t)                        four-site chain
+    Hubbard.ring(6, spinful=True, hopping=t)                         six-site ring
+    Hubbard.chain(3, spinful=False, hopping=t)                       spinless chain
 
 with leads attached wherever you like -- both ends of a chain, one site of a
 ring, every site at once. What makes something a "dot" rather than a "chain" is
 which sites the leads touch, and that is a property of the leads.
+
+Every site is one orbital, and ``spinful`` fixes its local Fock space:
+
+    spinful=True    modes  site.up, site.dn    basis |0>, |up>, |dn>, |up dn>    d = 4
+    spinful=False   mode   site                basis |0>, |1>                    d = 2
+
+It has no default, because neither answer is the obvious one. Several orbitals
+on one dot are several sites with no bond between them, and ``interaction`` for
+the repulsion between them. A local space this class does not spell -- other
+labels, or more modes per orbital -- is written on a
+:class:`~qmeqng.problem.Problem` directly, with
+:func:`~qmeqng.fockspace.spin_orbital_names` for the names.
 
 Conventions, in units ``e = hbar = k_B = 1``:
 
@@ -29,17 +41,17 @@ Conventions, in units ``e = hbar = k_B = 1``:
       + sum_i U_i n_{i,up} n_{i,dn}
       + sum_{(i,j)} V_ij n_i n_j
 
-A scalar hopping is spin conserving; a ``2 x 2`` matrix ``T_ij`` replaces
-``t_ij delta_{ss'}`` and carries a spin--orbit rotation. A scalar Zeeman entry
-means a field along ``z``.
+with ``s`` over ``up, dn`` when spinful and absent when not, and
+``n_i = sum_s n_{is}``. A scalar hopping is spin conserving; a ``2 x 2`` matrix
+``T_ij``, rows and columns ordered ``up, dn``, replaces ``t_ij delta_{ss'}`` and
+carries a spin--orbit rotation. A scalar Zeeman entry means a field along ``z``.
 Every per-site parameter accepts either one value for all sites or a mapping
 keyed by site name; a missing key is zero, not an error, because "this site has
 no charging energy" is a normal thing to say.
 
-Mode names are ``f"{site}.{spin}"`` when the model is spinful and the bare site
-name when ``spins=None``. Spinless models have no on-site charging and no
-Zeeman term -- there is no second spin to interact with or to split -- and both
-are refused rather than silently ignored.
+Spinless models have no on-site charging and no Zeeman term -- there is no
+second spin to interact with or to split -- and both are refused rather than
+silently ignored.
 """
 from __future__ import annotations
 
@@ -48,8 +60,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .fockspace import FockSpace, Operator
-from .leads import FieldValue, Lead, channels_of
+from .fockspace import FockSpace, Operator, spin_orbital_names
+from .leads import SPINFUL, FieldValue, Lead, channels_of
 from .leads import field_vector as _field
 from .problem import Problem, terms_operator
 
@@ -58,8 +70,6 @@ Hopping = Scalar | np.ndarray
 PerSite = Scalar | Mapping[str, Scalar]
 PerSiteField = FieldValue | Mapping[str, FieldValue]
 Pair = tuple[str, str]
-
-SPINFUL: tuple[str, str] = ("up", "dn")
 
 
 def _per_site(value: PerSite, sites: Sequence[str]) -> dict[str, complex]:
@@ -95,12 +105,18 @@ class Hubbard:
     ----------
     sites
         Site names, in the order that fixes the Jordan--Wigner string.
+    spinful
+        What one site holds. ``True``: one spin-degenerate orbital, the modes
+        ``"<site>.up"`` and ``"<site>.dn"``, a local Fock space of dimension 4.
+        ``False``: one spinless level, the mode ``"<site>"``, dimension 2, with
+        no ``charging`` and no ``zeeman``. Required, and keyword only.
     energy
         On-site energy per site.
     hopping
-        ``{(i, j): t_ij}``: a complex scalar, spin conserving, or a ``2 x 2``
-        matrix over the spin labels, ``sum_{ss'} T[s, s'] d^dag_{is} d_{js'}``,
-        for a spin--orbit rotation in the bond. Give each bond once; the
+        ``{(i, j): t_ij}``: a complex scalar, spin conserving, or, when
+        spinful, a ``2 x 2`` matrix over ``(up, dn)``,
+        ``sum_{ss'} T[s, s'] d^dag_{is} d_{js'}``, for a spin--orbit rotation in
+        the bond. Give each bond once; the
         Hermitian partner is added, so ``{("1", "2"): t}`` is the whole term.
         Listing both directions is an error rather than a doubling, because a
         doubling would be silent.
@@ -113,17 +129,15 @@ class Hubbard:
         distinct pair -- which is a long-range model, not a nearest-neighbour
         one; use :meth:`chain` or an explicit mapping for that. Keyed like
         ``hopping``.
-    spins
-        Conserved reservoir labels, or ``None`` for a spinless model.
     """
 
     sites: Sequence[str]
+    spinful: bool = field(kw_only=True)
     energy: PerSite = 0.0
     hopping: Mapping[Pair, Hopping] = field(default_factory=dict)
     zeeman: PerSiteField = 0.0
     charging: PerSite = 0.0
     interaction: Scalar | Mapping[Pair, Scalar] = 0.0
-    spins: Sequence[str] | None = SPINFUL
 
     def __post_init__(self) -> None:
         names = tuple(self.sites)
@@ -152,30 +166,17 @@ class Hubbard:
 
     # -- shape -------------------------------------------------------------
     @property
-    def spinful(self) -> bool:
-        """Whether the model carries a spin label.
-
-        Returns
-        -------
-        bool
-            ``True`` when a Zeeman field or a spinful interaction was given.
-        """
-        return bool(self.spins) and len(self.spins) == 2
-
-    @property
     def modes(self) -> tuple[str, ...]:
-        """Mode names: ``"site.spin"`` when spinful, bare site names otherwise.
+        """Mode names: ``"<site>.up"``, ``"<site>.dn"`` when spinful, else sites.
 
         Returns
         -------
         tuple of str
-            In the order :meth:`space` lays them out.
+            Site-major, in the order :meth:`space` lays them out.
         """
-        if not self.spins:
+        if not self.spinful:
             return tuple(self.sites)
-        return tuple(
-            f"{site}.{spin}" for site in self.sites for spin in self.spins
-        )
+        return spin_orbital_names(self.sites, SPINFUL)
 
     def space(self) -> FockSpace:
         """The Fock space this model lives on.
@@ -188,9 +189,9 @@ class Hubbard:
         return FockSpace(self.modes)
 
     def _modes_of(self, site: str) -> tuple[str, ...]:
-        if not self.spins:
+        if not self.spinful:
             return (site,)
-        return tuple(f"{site}.{spin}" for spin in self.spins)
+        return spin_orbital_names((site,), SPINFUL)
 
     # -- named constructions ----------------------------------------------
     @classmethod
@@ -198,6 +199,7 @@ class Hubbard:
         cls,
         n_sites: int,
         *,
+        spinful: bool,
         hopping: Scalar,
         interaction: Scalar = 0.0,
         prefix: str = "s",
@@ -215,6 +217,9 @@ class Hubbard:
         ----------
         n_sites
             How many sites, at least one.
+        spinful
+            As for the constructor: one spin-degenerate orbital per site, or
+            one spinless level.
         hopping
             The uniform nearest-neighbour amplitude.
         interaction
@@ -231,6 +236,7 @@ class Hubbard:
         bonds = tuple(zip(sites, sites[1:]))
         return cls(
             sites=sites,
+            spinful=spinful,
             hopping={bond: hopping for bond in bonds},
             interaction={bond: interaction for bond in bonds} if interaction else 0.0,
             **parameters,
@@ -241,6 +247,7 @@ class Hubbard:
         cls,
         n_sites: int,
         *,
+        spinful: bool,
         hopping: Scalar,
         interaction: Scalar = 0.0,
         prefix: str = "s",
@@ -255,6 +262,9 @@ class Hubbard:
         ----------
         n_sites
             How many sites, at least three.
+        spinful
+            As for the constructor: one spin-degenerate orbital per site, or
+            one spinless level.
         hopping
             The uniform amplitude on every bond, including the closing one.
         interaction
@@ -279,7 +289,7 @@ class Hubbard:
                 "the closing bond is the opening bond"
             )
         chain = cls.chain(
-            n_sites, hopping=hopping, interaction=interaction,
+            n_sites, spinful=spinful, hopping=hopping, interaction=interaction,
             prefix=prefix, **parameters,
         )
         closing = (chain.sites[-1], chain.sites[0])
@@ -296,7 +306,7 @@ class Hubbard:
 
         The on-site energies, the Zeeman fields and the hopping. A scalar hopping
         ``t_ij`` is spin conserving; a ``2 x 2`` matrix ``T`` acts on the spin
-        labels in the order of :attr:`spins`, as
+        labels in the order ``up, dn``, as
         ``sum_{ss'} T[s, s'] d^dag_{is} d_{js'} + h.c.``, which is how a
         spin--orbit rotation enters a tunnel barrier.
 
@@ -362,7 +372,7 @@ class Hubbard:
 
     def _hopping_block(self, first: str, second: str, amplitude) -> np.ndarray:
         value = np.asarray(amplitude, dtype=complex)
-        size = len(self.spins) if self.spins else 1
+        size = 2 if self.spinful else 1
         if value.ndim == 0:
             return complex(value) * np.eye(size)
         if value.shape != (size, size) or not self.spinful:
@@ -460,7 +470,21 @@ class Hubbard:
             With one channel per lead and spin label; a lead with a gap
             contributes its two spin labels as the components of one
             superconducting channel.
+
+        Raises
+        ------
+        ValueError
+            When a lead's ``spinful`` differs from the model's: its channels
+            would couple to modes this model does not have.
         """
+        mismatched = [lead.name for lead in leads if lead.spinful != self.spinful]
+        if mismatched:
+            kind = "spinful" if self.spinful else "spinless"
+            raise ValueError(
+                f"leads {mismatched} do not match this {kind} model; a lead "
+                "couples to the model's modes by name, so both take the same "
+                "`spinful`"
+            )
         return Problem(
             modes=self.modes,
             one_body=self.one_body(),

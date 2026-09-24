@@ -40,14 +40,14 @@ def _rotation(angle, axis):
 
 def _double_dot(**changes):
     parameters = dict(
-        sites=("1", "2"), energy={"1": 0.1, "2": -0.2}, hopping={("1", "2"): 0.15},
-        zeeman={"1": 0.05},
+        sites=("1", "2"), spinful=True, energy={"1": 0.1, "2": -0.2},
+        hopping={("1", "2"): 0.15}, zeeman={"1": 0.05},
     )
     parameters.update(changes)
     dot = ng.Hubbard(**parameters)
     leads = [
-        ng.Lead("L", mu=0.3, temperature=0.1, coupling={"1": 0.2}),
-        ng.Lead("R", mu=-0.2, temperature=0.15, coupling={"2": 0.25 * np.exp(0.4j)}),
+        ng.Lead("L", mu=0.3, temperature=0.1, coupling={"1": 0.2}, spinful=True),
+        ng.Lead("R", mu=-0.2, temperature=0.15, coupling={"2": 0.25 * np.exp(0.4j)}, spinful=True),
     ]
     return dot, leads
 
@@ -58,10 +58,10 @@ def _quiet():
 
 # -- definition ----------------------------------------------------------------
 def test_wiring_diagonalises_nothing_and_a_large_problem_is_defined_at_once():
-    chain = ng.Hubbard.chain(40, hopping=1.0, energy=0.1, charging=4.0)
+    chain = ng.Hubbard.chain(40, spinful=True, hopping=1.0, energy=0.1, charging=4.0)
     leads = [
-        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}),
-        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}),
+        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}, spinful=True),
+        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}, spinful=True),
     ]
     started = time.perf_counter()
     problem = chain.wire(leads)
@@ -84,10 +84,10 @@ def test_a_large_non_interacting_problem_is_solved_without_a_fock_space():
     core on the same matrices, and its density matrix is never formed -- not
     by the solve, and not by the diagnostics.
     """
-    chain = ng.Hubbard.chain(40, hopping=1.0, energy=0.1)
+    chain = ng.Hubbard.chain(40, spinful=True, hopping=1.0, energy=0.1)
     leads = [
-        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}),
-        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}),
+        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}, spinful=True),
+        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}, spinful=True),
     ]
     problem = chain.wire(leads)
     result = ng.solve(problem, "NEGF", counters=ng.counters_of(leads, spin=False))
@@ -211,7 +211,7 @@ def test_a_coupling_sweep_takes_a_problem():
 # -- spin--orbit hopping ----------------------------------------------------------
 def test_a_spin_matrix_hopping_is_the_operator_it_names():
     rotation = 0.3 * _rotation(0.8, (0.0, 1.0, 0.0))
-    dot = ng.Hubbard(sites=("1", "2"), hopping={("1", "2"): rotation})
+    dot = ng.Hubbard(sites=("1", "2"), spinful=True, hopping={("1", "2"): rotation})
     space = dot.space()
     direct = np.zeros((space.dim, space.dim), dtype=complex)
     for s, first in enumerate(("up", "dn")):
@@ -234,12 +234,12 @@ def test_a_rotation_on_an_open_bond_is_a_gauge():
         currents = []
         for rotation in (np.eye(2), _rotation(1.1, (1.0, 1.0, 0.0))):
             dot = ng.Hubbard(
-                sites=("1", "2"), energy={"1": 0.1, "2": -0.1},
+                sites=("1", "2"), spinful=True, energy={"1": 0.1, "2": -0.1},
                 hopping={("1", "2"): 0.2 * rotation}, zeeman=field,
             )
             leads = [
-                ng.Lead("L", mu=0.3, temperature=0.1, coupling={"1": 0.2}),
-                ng.Lead("R", mu=-0.3, temperature=0.1, coupling={"2": 0.2}),
+                ng.Lead("L", mu=0.3, temperature=0.1, coupling={"1": 0.2}, spinful=True),
+                ng.Lead("R", mu=-0.3, temperature=0.1, coupling={"2": 0.2}, spinful=True),
             ]
             counters = ng.counters_of(leads, spin=False)
             currents.append(ng.solve(dot.wire(leads), "NEGF", counters=counters).current["I_L"])
@@ -250,9 +250,9 @@ def test_a_rotation_on_an_open_bond_is_a_gauge():
 
 def test_a_hopping_matrix_of_the_wrong_shape_is_refused():
     with pytest.raises(ValueError, match="2 x 2"):
-        ng.Hubbard(sites=("1", "2"), hopping={("1", "2"): np.eye(3)})
+        ng.Hubbard(sites=("1", "2"), spinful=True, hopping={("1", "2"): np.eye(3)})
     with pytest.raises(ValueError, match="spinless"):
-        ng.Hubbard(sites=("1", "2"), hopping={("1", "2"): np.eye(2)}, spins=None)
+        ng.Hubbard(sites=("1", "2"), hopping={("1", "2"): np.eye(2)}, spinful=False)
 
 
 # -- the exact scattering matrix ------------------------------------------------------

@@ -35,13 +35,13 @@ import qmeqng as ng
 
 # A three-site chain: spinful, so six modes. Four sites would be eight
 # modes and 12870 same-charge pairs, which is the wall documented in
-# qmeqng.kernel -- make the chain spinless (spins=None) to go longer.
-chain = ng.Hubbard.chain(3, hopping=0.3, energy=-0.5, charging=2.0)
+# qmeqng.kernel -- make the chain spinless (spinful=False) to go longer.
+chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5, charging=2.0)
 
 # Leads on the two ends. One Lead becomes one channel per spin.
 leads = ng.biased([
-    ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}),
-    ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}),
+    ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}, spinful=True),
+    ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}, spinful=True),
 ], bias=0.4)
 
 result = ng.solve(chain.wire(leads), "RTD1", counters=ng.counters_of(leads))
@@ -49,17 +49,31 @@ result.current["I_L"]       # charge current at the left lead
 result.current["I_L_spin"]  # spin current at the left lead
 ```
 
-**`Hubbard(sites, energy, hopping, zeeman, charging, interaction, spins)`** — one
-class for every model this package is for, because they are the same model on
-different graphs. `sites` are names; `hopping` is `{(a, b): t}`; `charging` is
-the on-site `U n_up n_dn`; `interaction` is the inter-site `V n_a n_b`, either
-one scalar for every bond or a mapping; `zeeman` is a scalar (meaning `B_z`) or
-three components, per site or shared. `spins=None` makes the model spinless.
+**`Hubbard(sites, *, spinful, energy, hopping, zeeman, charging, interaction)`** —
+one class for every model this package is for, because they are the same model
+on different graphs. `sites` are names; `hopping` is `{(a, b): t}`; `charging`
+is the on-site `U n_up n_dn`; `interaction` is the inter-site `V n_a n_b`,
+either one scalar for every bond or a mapping; `zeeman` is a scalar (meaning
+`B_z`) or three components, per site or shared.
+
+Every site is one orbital, and the required `spinful` fixes its local Fock
+space:
+
+| `spinful` | modes of site `a` | local basis | dimension |
+|---|---|---|---|
+| `True` | `a.up`, `a.dn` | `\|0⟩, \|↑⟩, \|↓⟩, \|↑↓⟩` | 4 |
+| `False` | `a` | `\|0⟩, \|1⟩` | 2 |
+
+A spinless model takes no `charging` and no `zeeman`, since it has no second
+spin to repel or to split. Several orbitals on one dot are several sites with
+no bond between them, and `interaction` for the repulsion between them. A local
+space with other labels, or more modes per orbital, belongs to the low-level
+layer: name the modes on a `Problem`, with `spin_orbital_names` to spell them.
 
 Every per-site argument takes a scalar to broadcast or a mapping to vary.
 
-A hopping is a scalar, which conserves spin, or a `2 x 2` matrix over the spin
-labels, `sum_{ss'} T[s, s'] d†_{as} d_{bs'} + h.c.`, which is how spin–orbit
+A hopping is a scalar, which conserves spin, or, when spinful, a `2 x 2` matrix
+over `(up, dn)`, `sum_{ss'} T[s, s'] d†_{as} d_{bs'} + h.c.`, which is how spin–orbit
 coupling enters: as a spin rotation of the tunnel amplitude.
 
 ```python
@@ -69,25 +83,26 @@ sigma_y = np.array([[0.0, -1.0j], [1.0j, 0.0]])
 # Spin-conserving amplitude w and spin-flip amplitude w_so, the rotation a
 # Rashba field gives a bond.
 rashba = 0.2 * np.eye(2) + 0.05j * sigma_y
-wire = ng.Hubbard(sites=("L", "R"), hopping={("L", "R"): rashba}, zeeman=0.4)
+wire = ng.Hubbard(sites=("L", "R"), spinful=True, hopping={("L", "R"): rashba}, zeeman=0.4)
 ```
 
 | constructor or method | what it gives |
 |---|---|
-| `Hubbard.chain(n, hopping=..., ...)` | sites `s1..sn` in a line |
-| `Hubbard.ring(n, hopping=..., ...)` | the same, with the closing bond |
-| `Hubbard(sites=[...], hopping={...})` | any graph at all |
+| `Hubbard.chain(n, spinful=..., hopping=..., ...)` | sites `s1..sn` in a line |
+| `Hubbard.ring(n, spinful=..., hopping=..., ...)` | the same, with the closing bond |
+| `Hubbard(sites=[...], spinful=..., hopping={...})` | any graph at all |
 | `model.gated(gate)` | the same model with every level lowered by `gate` |
 | `model.one_body()`, `model.two_body()` | the Hamiltonian as terms |
 | `model.space()`, `model.hamiltonian(space)` | the Fock space and the operator, if you want them |
 | `model.wire(leads)` | the `Problem`: the terms and the leads' channels, nothing diagonalised |
 
-**`Lead(name, mu, temperature, coupling, spins, delta, zeeman)`** — one
-*physical* reservoir. It expands to one `Channel` per spin, because spin-up and
-spin-down electrons in the same lead are separate reservoirs and are counted
-separately: `Lead("L", …)` with the default spins produces channels `L.up` and
-`L.dn`. `coupling` maps *site* name to amplitude; the spin index is added for
-you.
+**`Lead(name, mu, temperature, coupling, *, spinful, delta, zeeman)`** — one
+*physical* reservoir. `spinful` must match the model's. A spinful lead expands
+to one `Channel` per spin, because spin-up and spin-down electrons in the same
+lead are separate reservoirs and are counted separately: `Lead("L", …,
+spinful=True)` produces channels `L.up` and `L.dn`, and `spinful=False` the one
+channel `L`. `coupling` maps *site* name to amplitude; the spin index is added
+for you. A lead that reaches one spin only is a `Channel` keyed by `"a.up"`.
 
 A nonzero `delta` makes the lead a BCS superconductor with the singlet gap
 `Δ₀ e^{iφ₀}`. Its spin labels are then no longer independent — the gap ties
@@ -104,11 +119,11 @@ the spin counter counts along it too.
 import numpy as np
 
 leads = [
-    ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 0.1},
+    ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 0.1}, spinful=True,
             delta=0.5 * np.exp(0.3j), zeeman=(0.04, 0.0, 0.0)),
-    ng.Lead("N", mu=0.2, temperature=0.05, coupling={"d": 0.1}),
+    ng.Lead("N", mu=0.2, temperature=0.05, coupling={"d": 0.1}, spinful=True),
 ]
-proximitised = ng.Hubbard(sites=["d"], energy=0.1, zeeman=0.02).wire(leads)
+proximitised = ng.Hubbard(sites=["d"], spinful=True, energy=0.1, zeeman=0.02).wire(leads)
 proximitised.channel_names   # ('S.up', 'S.dn', 'N.up', 'N.dn')
 proximitised.pairing[0, 1]   # the gap, between the components of S
 ```
@@ -141,7 +156,7 @@ channels, which would give a wrong answer with nothing to flag it.
 | `biased(leads, bias, thermal_bias=0.0)` | shift two leads to `±bias/2`, and their temperatures likewise |
 | `channels_of(leads)` | the `Channel` list, if you are building a `System` yourself |
 | `counters_of(leads, spin=True)` | counter weights: one charge counter per lead, and one spin counter if the leads are spinful |
-| `dark_mode_number(space, coupling, spins=None)` | the number operator of the combination a coupling vector does *not* reach |
+| `dark_mode_number(space, coupling, *, spinful)` | the number operator of the combination a coupling vector does *not* reach |
 
 `counters_of` is why `result.current["I_L"]` above is a lead current rather than a
 channel current: counters are weighted combinations of channels, passed to

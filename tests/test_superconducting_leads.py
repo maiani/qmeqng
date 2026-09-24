@@ -197,14 +197,14 @@ def test_a_rescaled_coupling_keeps_the_gap():
 def _lead(**changes):
     arguments = dict(
         name="S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j},
-        delta=0.4 * np.exp(0.7j),
+        spinful=True, delta=0.4 * np.exp(0.7j),
     )
     arguments.update(changes)
     return ng.Lead(**arguments)
 
 
 def test_a_normal_lead_is_unchanged():
-    lead = ng.Lead("L", mu=0.1, temperature=0.05, coupling={"a": 0.2})
+    lead = ng.Lead("L", mu=0.1, temperature=0.05, coupling={"a": 0.2}, spinful=True)
     assert all(isinstance(channel, Channel) for channel in lead.channels())
     assert lead.channel_names == ("L.up", "L.dn")
 
@@ -218,10 +218,9 @@ def test_a_gapped_lead_is_one_superconducting_channel_with_the_usual_names():
     assert set(ng.counters_of([lead])["I_S"]) == set(channel.names)
 
 
-@pytest.mark.parametrize("spins", [None, ("up",)])
-def test_a_gap_needs_two_spin_labels(spins):
+def test_a_gap_needs_a_spinful_lead():
     with pytest.raises(ValueError, match="cannot pair with itself"):
-        _lead(spins=spins)
+        _lead(spinful=False)
 
 
 def test_a_field_without_a_gap_is_refused():
@@ -230,7 +229,7 @@ def test_a_field_without_a_gap_is_refused():
 
 
 def test_a_field_along_z_is_not_rotated_and_keeps_its_sign():
-    normal = ng.Lead("S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j})
+    normal = ng.Lead("S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j}, spinful=True)
     (channel,) = _lead(zeeman=-0.2).channels()
     assert channel.zeeman == -0.2
     for component, plain in zip(channel.channels(), normal.channels(), strict=True):
@@ -279,10 +278,10 @@ def test_field_vector_reads_a_scalar_as_bz():
 
 
 def test_hubbard_wires_a_superconducting_lead():
-    dot = ng.Hubbard(sites=["a"], energy=0.1, zeeman=0.02)
+    dot = ng.Hubbard(sites=["a"], spinful=True, energy=0.1, zeeman=0.02)
     leads = [
         _lead(coupling={"a": 0.1}, zeeman=(0.05, 0.0, 0.0)),
-        ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}),
+        ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True),
     ]
     system = dot.wire(leads)
     assert system.channel_names == ("S.up", "S.dn", "N.up", "N.dn")
@@ -291,18 +290,18 @@ def test_hubbard_wires_a_superconducting_lead():
 
 
 def test_a_normal_model_carries_no_pairing():
-    dot = ng.Hubbard(sites=["a"], energy=0.1, zeeman=0.02)
-    system = dot.wire([ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1})])
+    dot = ng.Hubbard(sites=["a"], spinful=True, energy=0.1, zeeman=0.02)
+    system = dot.wire([ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True)])
     assert system.pairing is None and system.band_offset is None
 
 
 # -- only NEGF solves it, and nothing else pretends to ----------------------
 @pytest.fixture
 def paired_system():
-    dot = ng.Hubbard(sites=["a"], energy=0.1, zeeman=0.02)
+    dot = ng.Hubbard(sites=["a"], spinful=True, energy=0.1, zeeman=0.02)
     return dot.wire([
         _lead(coupling={"a": 0.1}),
-        ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}),
+        ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True),
     ])
 
 

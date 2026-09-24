@@ -387,10 +387,10 @@ def test_a_channel_with_two_partners_is_refused():
 
 # -- through solve -----------------------------------------------------------
 def _junction(level=0.5, bias=0.7, gap=50.0, phase=0.0, mu_s=0.0, temperature=0.01):
-    dot = ng.Hubbard(sites=("d",), energy=level + mu_s)
+    dot = ng.Hubbard(sites=("d",), spinful=True, energy=level + mu_s)
     leads = [
-        ng.Lead("N", mu=bias + mu_s, temperature=temperature, coupling={"d": np.sqrt(0.2)}),
-        ng.Lead("S", mu=mu_s, temperature=temperature, coupling={"d": 1.0},
+        ng.Lead("N", mu=bias + mu_s, temperature=temperature, coupling={"d": np.sqrt(0.2)}, spinful=True),
+        ng.Lead("S", mu=mu_s, temperature=temperature, coupling={"d": 1.0}, spinful=True,
                 delta=gap * np.exp(1j * phase)),
     ]
     with warnings.catch_warnings():
@@ -488,12 +488,12 @@ def test_the_currents_of_any_counter_need_no_counting():
 
 
 def test_an_interacting_junction_is_refused():
-    dot = ng.Hubbard(sites=("d",), energy=-1.0, charging=2.0)
+    dot = ng.Hubbard(sites=("d",), spinful=True, energy=-1.0, charging=2.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DegenerateSubspaceWarning)
         system = dot.wire([
-            ng.Lead("N", mu=0.1, temperature=0.05, coupling={"d": 0.3}),
-            ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 1.0}, delta=5.0),
+            ng.Lead("N", mu=0.1, temperature=0.05, coupling={"d": 0.3}, spinful=True),
+            ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 1.0}, spinful=True, delta=5.0),
         ])
     with pytest.raises(ng.MethodError, match="non-interacting"):
         ng.solve(system, "NEGF", counting=False)

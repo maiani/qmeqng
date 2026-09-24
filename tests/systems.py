@@ -511,7 +511,7 @@ def double_dot(
 
     magnitude = 0.15
     dot = ng.Hubbard(
-        sites=("1", "2"),
+        sites=("1", "2"), spinful=True,
         energy={"1": 0.1, "2": -0.1},
         hopping={("1", "2"): magnitude},
         charging=1.0,
@@ -527,6 +527,7 @@ def double_dot(
                     "1": amplitude * 0.09 * np.exp(0.29j),
                     "2": amplitude * 0.0325,
                 },
+                spinful=True,
             ),
             ng.Lead(
                 "R", mu=0.0, temperature=0.05,
@@ -534,6 +535,7 @@ def double_dot(
                     "1": amplitude * 0.0325 * np.exp(-0.41j),
                     "2": amplitude * 0.09,
                 },
+                spinful=True,
             ),
         ],
         bias=bias,
@@ -573,7 +575,7 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
     left = coupling(device["gL_magnitudes"], device["flux_L"])
     right = coupling(device["gR_magnitudes"], device["flux_R"])
     dot = ng.Hubbard(
-        sites=("1", "2"),
+        sites=("1", "2"), spinful=True,
         energy={"1": device["epsilon1"], "2": device["epsilon2"]},
         hopping={("1", "2"): device["tc_magnitude"]},
         charging={"1": device["U"][0], "2": device["U"][1]},
@@ -585,11 +587,11 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
         [
             ng.Lead(
                 "L", mu=0.0, temperature=device["temperature"],
-                coupling={"1": scale * left[0], "2": scale * left[1]},
+                coupling={"1": scale * left[0], "2": scale * left[1]}, spinful=True,
             ),
             ng.Lead(
                 "R", mu=0.0, temperature=device["temperature"],
-                coupling={"1": scale * right[0], "2": scale * right[1]},
+                coupling={"1": scale * right[0], "2": scale * right[1]}, spinful=True,
             ),
         ],
         bias=row["bias"],
@@ -612,7 +614,7 @@ def observables_of(result, system, dot, drain_coupling) -> dict[str, float]:
     """The twelve reference columns, from a solved result."""
     import qmeqng as ng
 
-    dark = ng.dark_mode_number(dot.space(), drain_coupling)
+    dark = ng.dark_mode_number(dot.space(), drain_coupling, spinful=True)
     noise = result.noise
     return {
         "I_L": result.current["I_L"],
@@ -640,13 +642,13 @@ def spin_blockade(bias: float = 0.6) -> System:
     import qmeqng as ng
 
     dot = ng.Hubbard(
-        sites=("1", "2"), energy={"1": 0.0, "2": -1.0},
+        sites=("1", "2"), spinful=True, energy={"1": 0.0, "2": -1.0},
         hopping={("1", "2"): 0.02}, charging={"1": 3.0, "2": 2.0},
         interaction=1.0, zeeman={"1": (0.003, 0.0, 0.0), "2": (0.0, 0.0, 0.003)},
     ).gated(1.0)
     leads = ng.biased(
-        [ng.Lead("L", mu=0.0, temperature=0.01, coupling={"1": 0.03}),
-         ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03})],
+        [ng.Lead("L", mu=0.0, temperature=0.01, coupling={"1": 0.03}, spinful=True),
+         ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03}, spinful=True)],
         bias=bias, thermal_bias=0.0,
     )
     return dot.wire(leads).system()

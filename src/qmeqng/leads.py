@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -108,13 +108,13 @@ def spin_frame(field: np.ndarray) -> tuple[np.ndarray, float]:
 
 @dataclass(frozen=True)
 class Lead:
-    """A reservoir, contributing one channel per conserved spin label.
+    """A reservoir: one channel per spin when spinful, one channel when not.
 
     Parameters
     ----------
     name
-        Channel names become ``f"{name}.{spin}"``, e.g. ``"L.up"``, or just
-        ``name`` for a spinless model.
+        Channel names become ``f"{name}.up"`` and ``f"{name}.dn"`` when
+        spinful, or just ``name`` when not.
     mu, temperature
         Shared by every channel of this lead, because they are one reservoir.
     coupling
@@ -124,16 +124,18 @@ class Lead:
         The relative phases between
         different leads' coupling vectors form a flux and are physical, so they
         are complex.
-    spins
-        Conserved labels, or ``None`` for a spinless model, in which case the
-        lead is a single channel.
+    spinful
+        As the model's ``spinful``, which it must match: a spinful lead couples
+        to the modes ``"<site>.up"`` and ``"<site>.dn"``, a spinless one to
+        ``"<site>"``. Required, and keyword only. A lead that reaches one spin
+        only is a :class:`~qmeqng.system.Channel` keyed by ``"<site>.up"``.
     delta
         The singlet gap ``Delta_0 e^{i phi_0}``, entering the lead as the BCS
         mean field ``-Delta c^dag_{up,k} c^dag_{dn,-k} + h.c.``
         [explainer:eq:HBCS]. Nonzero
         makes the lead one
-        :class:`~qmeqng.system.SuperconductingChannel`; it needs exactly two
-        spin labels, since a single label cannot pair with itself.
+        :class:`~qmeqng.system.SuperconductingChannel`; it needs a spinful
+        lead, since a singlet pairs ``up`` with ``dn``.
     zeeman
         The field in the lead, as ``Hubbard``'s: a scalar (meaning ``B_z``) or
         three components, entering as ``(1/2) B . sigma``. It needs a gap: a
@@ -148,7 +150,7 @@ class Lead:
     mu: float
     temperature: float
     coupling: Mapping[str, complex]
-    spins: Sequence[str] | None = SPINFUL
+    spinful: bool = field(kw_only=True)
     delta: complex = 0.0
     zeeman: FieldValue = 0.0
 
@@ -165,11 +167,10 @@ class Lead:
                 "nothing; a spin-polarised normal lead needs spin-dependent "
                 "couplings, which Channel takes directly"
             )
-        if self.superconducting and (not self.spins or len(self.spins) != 2):
+        if self.superconducting and not self.spinful:
             raise ValueError(
-                f"lead {self.name!r} has a gap but spins {self.spins!r}; a "
-                "singlet pairs two spin labels, and one label cannot pair with "
-                "itself"
+                f"lead {self.name!r} has a gap but is spinless; a singlet "
+                "pairs the two spins, and one spin cannot pair with itself"
             )
 
     @property
@@ -198,7 +199,7 @@ class Lead:
         """
         if self.superconducting:
             return [self._superconducting_channel()]
-        if not self.spins:
+        if not self.spinful:
             return [
                 Channel(
                     name=self.name,
@@ -217,7 +218,7 @@ class Lead:
                     for site, amplitude in self.coupling.items()
                 },
             )
-            for spin in self.spins
+            for spin in SPINFUL
         ]
 
     def _superconducting_channel(self) -> SuperconductingChannel:
@@ -233,13 +234,13 @@ class Lead:
             {
                 f"{site}.{spin}": amplitude * rotation[row, column]
                 for site, amplitude in self.coupling.items()
-                for row, spin in enumerate(self.spins)
+                for row, spin in enumerate(SPINFUL)
                 if rotation[row, column] != 0.0
             }
             for column in range(2)
         )
         return SuperconductingChannel(
-            names=tuple(f"{self.name}.{spin}" for spin in self.spins),
+            names=tuple(f"{self.name}.{spin}" for spin in SPINFUL),
             mu=self.mu,
             temperature=self.temperature,
             coupling=couplings,
@@ -273,21 +274,24 @@ class Lead:
     def spin_counter(self) -> dict[str, float]:
         """Weights that count spin, with the ``1/2`` that makes it a spin.
 
-        Meaningful only for exactly two spin labels; a spinless or fully
-        polarised lead has no spin current to speak of, and saying so beats
-        returning zeros. The spin is along z, except in a superconducting lead
+        Meaningful only for a spinful lead; a spinless one has no spin current
+        to speak of, and saying so beats returning zeros. The spin is along z, except in a superconducting lead
         with a field off the z axis, whose components are the projections
         along that field.
 
         Returns
         -------
         dict
-            Channel name to ``+-0.5``; empty when there are not exactly two spin
-            labels.
+            Channel name to ``+-0.5``.
+
+        Raises
+        ------
+        ValueError
+            For a spinless lead.
         """
-        if not self.spins or len(self.spins) != 2:
+        if not self.spinful:
             raise ValueError(
-                f"a spin current needs two spin labels, got {self.spins!r}"
+                f"lead {self.name!r} is spinless and has no spin current"
             )
         first, second = self.channel_names
         return {first: +0.5, second: -0.5}
@@ -325,7 +329,7 @@ def counters_of(
     leads
         The leads to build counters for.
     spin
-        Also emit a spin counter per lead that has two spin labels.
+        Also emit a spin counter per spinful lead.
 
     Returns
     -------
@@ -335,7 +339,7 @@ def counters_of(
     counters: dict[str, dict[str, float]] = {}
     for lead in leads:
         counters[f"I_{lead.name}"] = lead.charge_counter()
-        if spin and lead.spins and len(lead.spins) == 2:
+        if spin and lead.spinful:
             counters[f"I_{lead.name}_spin"] = lead.spin_counter()
     return counters
 
@@ -344,7 +348,7 @@ def dark_mode_number(
     space: FockSpace,
     coupling: Mapping[str, complex],
     *,
-    spins: Sequence[str] | None = SPINFUL,
+    spinful: bool,
 ) -> Operator:
     """Occupation of the site combination a lead does **not** couple to.
 
@@ -369,8 +373,9 @@ def dark_mode_number(
         The Fock space the modes live on.
     coupling
         Mode name to that lead's amplitude.
-    spins
-        Spin suffixes to sum over, or ``None`` for a spinless space.
+    spinful
+        Whether the space's modes are ``"<site>.up"`` and ``"<site>.dn"``,
+        summed over, or the bare site names.
 
     Returns
     -------
@@ -388,7 +393,7 @@ def dark_mode_number(
     if norm == 0.0:
         raise ValueError("a dark mode needs a nonzero coupling vector")
 
-    labels = tuple(spins) if spins else (None,)
+    labels = SPINFUL if spinful else (None,)
     total = space.zero
     for spin in labels:
         def mode(site: str, spin: str | None = spin) -> str:

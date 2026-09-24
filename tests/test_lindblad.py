@@ -213,10 +213,10 @@ def test_the_ule_current_is_particle_hole_symmetric_through_its_lamb_shift():
     mirror images used to differ by ``1e-5``."""
     def current(energy):
         dot = ng.Hubbard(sites=("l", "r"), energy=energy, hopping={("l", "r"): 0.01},
-                         interaction={("l", "r"): 5.0}, spins=None)
+                         interaction={("l", "r"): 5.0}, spinful=False)
         leads = ng.biased([
-            ng.Lead("L", mu=0.0, temperature=0.2, coupling={"l": 0.1}, spins=None),
-            ng.Lead("R", mu=0.0, temperature=0.2, coupling={"r": 0.1}, spins=None),
+            ng.Lead("L", mu=0.0, temperature=0.2, coupling={"l": 0.1}, spinful=False),
+            ng.Lead("R", mu=0.0, temperature=0.2, coupling={"r": 0.1}, spinful=False),
         ], bias=0.4)
         return ng.solve(dot.wire(leads), "ULE", counting=False).current["L"]
 

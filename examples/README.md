@@ -34,7 +34,7 @@ Dvir *et al.* (13), and the three-site chain of Bordin *et al.* and ten Haaf
 | `05_energy_and_heat_transport` | energy and heat currents, the Seebeck effect, a dot as a heat engine, the second law, and second order |
 | `06_second_order_and_cotunnelling` | elastic and inelastic cotunnelling, and the super-Poissonian noise of Thielmann *et al.* |
 | `07_counting_statistics` | Fano factors against the renewal formula, lead correlations, and noise that separates methods the current cannot |
-| `08_spinless_double_dot` | `spins=None`, the exact solution as a tool, and the coherence reductions of second order |
+| `08_spinless_double_dot` | `spinful=False`, the exact solution as a tool, and the coherence reductions of second order |
 | `09_chains_and_rings` | the basis wall, reading the degeneracy warning, and an Aharonov--Bohm notch |
 | `10_quantum_dot_spin_valve` | ferromagnetic leads in the low-level layer, the exchange field, and König and Martinek's two signatures |
 | `11_andreev_reflection` | a superconducting lead, resonant Andreev reflection, charge in units of `2e`, and the proximity effect |

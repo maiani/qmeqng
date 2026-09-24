@@ -16,10 +16,13 @@ leads attached wherever you like::
 
     # Three sites, spinful: six modes. Four sites would be eight, which is
     # past the basis wall documented in qmeqng.kernel.
-    chain = ng.Hubbard.chain(3, hopping=0.3, energy=-0.5, charging=2.0)
+    chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5,
+                             charging=2.0)
     leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}),
+        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1},
+                spinful=True),
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1},
+                spinful=True),
     ], bias=0.4)
 
     result = ng.solve(chain.wire(leads), "RTD1",

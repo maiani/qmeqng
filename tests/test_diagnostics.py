@@ -227,10 +227,10 @@ def test_a_conserved_quantity_hidden_by_dropping_coherences_is_reported():
     import qmeqng as ng
 
     hopping = {("s1", "s2"): 0.3, ("s2", "s3"): 0.3, ("s3", "s4"): 0.3, ("s4", "s1"): 0.3}
-    ring = ng.Hubbard(sites=("s1", "s2", "s3", "s4"), energy=-0.5, hopping=hopping, spins=None)
+    ring = ng.Hubbard(sites=("s1", "s2", "s3", "s4"), energy=-0.5, hopping=hopping, spinful=False)
     leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.06}, spins=None),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.06}, spins=None),
+        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.06}, spinful=False),
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.06}, spinful=False),
     ], bias=0.4)
     system = ring.wire(leads)
     with pytest.raises(ng.StationaryStateError):
