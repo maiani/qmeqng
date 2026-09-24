@@ -128,8 +128,9 @@ class Lead:
         Conserved labels, or ``None`` for a spinless model, in which case the
         lead is a single channel.
     delta
-        The singlet gap ``Delta_0 e^{i phi_0}``, the coefficient of
-        ``c^dag_{up,k} c^dag_{dn,-k}`` in the lead [explainer:eq:HBCS]. Nonzero
+        The singlet gap ``Delta_0 e^{i phi_0}``, entering the lead as the BCS
+        mean field ``-Delta c^dag_{up,k} c^dag_{dn,-k} + h.c.``
+        [explainer:eq:HBCS]. Nonzero
         makes the lead one
         :class:`~qmeqng.system.SuperconductingChannel`; it needs exactly two
         spin labels, since a single label cannot pair with itself.

@@ -39,9 +39,12 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   with a flat normal band [explainer:eq:HBCS],
 
       H_S = sum_{k, c} (omega_k + epsilon_c) c^dag_{ck} c_{ck}
-            + sum_k (Delta c^dag_{a,k} c^dag_{b,-k} + h.c.),
+            - sum_k (Delta c^dag_{a,k} c^dag_{b,-k} + h.c.),
 
-  and it is stored as ``pairing[a, b] = Delta = -pairing[b, a]`` and
+  the BCS mean field, with ``Delta = g sum_k <c_{b,-k} c_{a,k}>`` for an
+  attraction ``g > 0``. That sign is the one under which a large gap leaves
+  ``-(Gamma / 2) e^{i phi} d^dag_a d^dag_b + h.c.`` on the device
+  [explainer:eq:largegap]. It is stored as ``pairing[a, b] = Delta = -pairing[b, a]`` and
   ``band_offset[a] = +h/2 = -band_offset[b]``. The antisymmetric form is the
   only one with content: ``c^dag_a c^dag_b = -c^dag_b c^dag_a``, so a
   symmetric part would multiply zero. The arrays admit more than a
@@ -178,8 +181,9 @@ class SuperconductingChannel:
         ``({mode: g_p}, {mode: g_p})``: each component's amplitude to each
         device mode, as in :attr:`Channel.coupling`.
     delta
-        The gap ``Delta = |Delta| e^{i phi}``, the coefficient of
-        ``c^dag_{a,k} c^dag_{b,-k}``. Zero leaves two ordinary channels.
+        The gap ``Delta = |Delta| e^{i phi}``, entering the reservoir as
+        ``-Delta c^dag_{a,k} c^dag_{b,-k} + h.c.`` (the "Pairing" convention of
+        this module). Zero leaves two ordinary channels.
     zeeman
         The splitting ``h`` between the components' bands: ``+h/2`` on the
         first, ``-h/2`` on the second. Refused without a gap, because a rigid

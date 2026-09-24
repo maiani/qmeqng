@@ -187,7 +187,10 @@ independent of every other channel, but it has two components, because the gap
 correlates them. In the frame rotating at `mu`, with a flat normal band,
 
     H_S = sum_{k,c} (omega_k + epsilon_c) c†_{ck} c_{ck}
-          + sum_k (Delta c†_{1,k} c†_{2,-k} + h.c.),   epsilon = (+h/2, -h/2)
+          - sum_k (Delta c†_{1,k} c†_{2,-k} + h.c.),   epsilon = (+h/2, -h/2)
+
+the BCS mean field, whose sign makes a large gap leave `-(Gamma/2) e^{i phi}
+d†_1 d†_2 + h.c.` on the device.
 
 `coupling` is one mode-to-amplitude map per component, as for `Channel`.
 `System.from_hamiltonian` accepts it in the channel list, adds its two
