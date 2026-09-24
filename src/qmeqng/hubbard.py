@@ -1,10 +1,12 @@
 """A Hubbard model on an arbitrary graph of sites, said the way one says it.
 
 This is the high-level convenience layer over
-:class:`~qmeqng.system.System` and :class:`~qmeqng.fockspace.FockSpace`, which
-remain the contract the kernels consume. Nothing here is required: a caller
-whose Hamiltonian this class cannot express writes the operator expression
-directly and loses nothing.
+:class:`~qmeqng.problem.Problem`, which :meth:`Hubbard.wire` returns: the
+Hamiltonian as one-body and two-body terms, and the leads' channels. Nothing is
+diagonalised here, so a model of any size can be written down. Nothing here is
+required either: a caller whose Hamiltonian this class cannot express writes the
+terms, or an operator on a :class:`~qmeqng.fockspace.FockSpace`, directly and
+loses nothing.
 
 One class covers the models this package is for, because they are all the same
 Hamiltonian on different graphs:
@@ -27,7 +29,9 @@ Conventions, in units ``e = hbar = k_B = 1``:
       + sum_i U_i n_{i,up} n_{i,dn}
       + sum_{(i,j)} V_ij n_i n_j
 
-Hopping is spin conserving, and a scalar Zeeman entry means a field along ``z``.
+A scalar hopping is spin conserving; a ``2 x 2`` matrix ``T_ij`` replaces
+``t_ij delta_{ss'}`` and carries a spin--orbit rotation. A scalar Zeeman entry
+means a field along ``z``.
 Every per-site parameter accepts either one value for all sites or a mapping
 keyed by site name; a missing key is zero, not an error, because "this site has
 no charging energy" is a normal thing to say.
@@ -47,9 +51,10 @@ import numpy as np
 from .fockspace import FockSpace, Operator
 from .leads import FieldValue, Lead, channels_of
 from .leads import field_vector as _field
-from .system import System
+from .problem import Problem, terms_operator
 
 Scalar = float | complex
+Hopping = Scalar | np.ndarray
 PerSite = Scalar | Mapping[str, Scalar]
 PerSiteField = FieldValue | Mapping[str, FieldValue]
 Pair = tuple[str, str]
@@ -93,10 +98,12 @@ class Hubbard:
     energy
         On-site energy per site.
     hopping
-        ``{(i, j): t_ij}``, spin conserving and complex. Give each bond once;
-        the Hermitian partner is added, so ``{("1", "2"): t}`` is the whole
-        term. Listing both directions is an error rather than a doubling,
-        because a doubling would be silent.
+        ``{(i, j): t_ij}``: a complex scalar, spin conserving, or a ``2 x 2``
+        matrix over the spin labels, ``sum_{ss'} T[s, s'] d^dag_{is} d_{js'}``,
+        for a spin--orbit rotation in the bond. Give each bond once; the
+        Hermitian partner is added, so ``{("1", "2"): t}`` is the whole term.
+        Listing both directions is an error rather than a doubling, because a
+        doubling would be silent.
     zeeman
         Per site: a scalar for a field along ``z``, or ``(Bx, By, Bz)``.
     charging
@@ -112,7 +119,7 @@ class Hubbard:
 
     sites: Sequence[str]
     energy: PerSite = 0.0
-    hopping: Mapping[Pair, Scalar] = field(default_factory=dict)
+    hopping: Mapping[Pair, Hopping] = field(default_factory=dict)
     zeeman: PerSiteField = 0.0
     charging: PerSite = 0.0
     interaction: Scalar | Mapping[Pair, Scalar] = 0.0
@@ -125,6 +132,11 @@ class Hubbard:
         if len(set(names)) != len(names):
             raise ValueError(f"site names must be unique, got {list(names)}")
         _check_pairs(self.hopping, "hopping")
+        unknown = {site for pair in self.hopping for site in pair} - set(names)
+        if unknown:
+            raise ValueError(f"hopping names unknown sites {sorted(unknown)}")
+        for (first, second), amplitude in self.hopping.items():
+            self._hopping_block(first, second, amplitude)
         if isinstance(self.interaction, Mapping):
             _check_pairs(self.interaction, "interaction")
         if not self.spinful:
@@ -279,8 +291,95 @@ class Hubbard:
         return replace(chain, hopping=hoppings, interaction=interactions)
 
     # -- the Hamiltonian ---------------------------------------------------
+    def one_body(self) -> np.ndarray:
+        """``h`` with ``H_1 = sum_pq h[p, q] d^dag_p d_q`` over :attr:`modes`.
+
+        The on-site energies, the Zeeman fields and the hopping. A scalar hopping
+        ``t_ij`` is spin conserving; a ``2 x 2`` matrix ``T`` acts on the spin
+        labels in the order of :attr:`spins`, as
+        ``sum_{ss'} T[s, s'] d^dag_{is} d_{js'} + h.c.``, which is how a
+        spin--orbit rotation enters a tunnel barrier.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex Hermitian, ``(n_modes, n_modes)``.
+        """
+        sites = tuple(self.sites)
+        modes = self.modes
+        index = {mode: position for position, mode in enumerate(modes)}
+        energies = _per_site(self.energy, sites)
+        h = np.zeros((len(modes), len(modes)), dtype=complex)
+        for site in sites:
+            for mode in self._modes_of(site):
+                h[index[mode], index[mode]] += energies[site].real
+            if not self.spinful:
+                continue
+            up, down = (index[mode] for mode in self._modes_of(site))
+            bx, by, bz = _field(
+                self.zeeman.get(site, 0.0) if isinstance(self.zeeman, Mapping)
+                else self.zeeman
+            )
+            h[up, up] += 0.5 * bz
+            h[down, down] -= 0.5 * bz
+            h[up, down] += 0.5 * (bx - 1j * by)
+            h[down, up] += 0.5 * (bx + 1j * by)
+        for (first, second), amplitude in self.hopping.items():
+            block = self._hopping_block(first, second, amplitude)
+            rows = [index[mode] for mode in self._modes_of(first)]
+            columns = [index[mode] for mode in self._modes_of(second)]
+            h[np.ix_(rows, columns)] += block
+            h[np.ix_(columns, rows)] += block.conj().T
+        return h
+
+    def two_body(self) -> dict[tuple[str, str, str, str], complex]:
+        """The charging and the inter-site interaction, as two-body terms.
+
+        ``U n_up n_dn`` and ``V n_p n_q`` are the density--density terms
+        ``(p, q, q, p): U`` of :class:`~qmeqng.problem.Problem`.
+
+        Returns
+        -------
+        dict
+            Empty for a non-interacting model.
+        """
+        sites = tuple(self.sites)
+        terms: dict[tuple[str, str, str, str], complex] = {}
+
+        def add(p: str, q: str, value: float) -> None:
+            terms[(p, q, q, p)] = terms.get((p, q, q, p), 0.0) + value
+
+        if self.spinful:
+            for site, value in _per_site(self.charging, sites).items():
+                if value.real != 0.0:
+                    up, down = self._modes_of(site)
+                    add(up, down, value.real)
+        for (first, second), strength in self._interaction_pairs().items():
+            for p in self._modes_of(first):
+                for q in self._modes_of(second):
+                    add(p, q, float(np.real(strength)))
+        return terms
+
+    def _hopping_block(self, first: str, second: str, amplitude) -> np.ndarray:
+        value = np.asarray(amplitude, dtype=complex)
+        size = len(self.spins) if self.spins else 1
+        if value.ndim == 0:
+            return complex(value) * np.eye(size)
+        if value.shape != (size, size) or not self.spinful:
+            raise ValueError(
+                f"hopping {(first, second)} is a matrix of shape {value.shape}; "
+                "a spinful model takes a scalar or a 2 x 2 matrix over its "
+                "spins, and a spinless one a scalar"
+            )
+        if not np.all(np.isfinite(value)):
+            raise ValueError(f"hopping {(first, second)} is not finite")
+        return value
+
     def hamiltonian(self, space: FockSpace | None = None) -> Operator:
         """``H`` as an operator on :meth:`space`.
+
+        Built from :meth:`one_body` and :meth:`two_body`, the same terms a
+        :class:`~qmeqng.problem.Problem` holds.
 
         Parameters
         ----------
@@ -293,57 +392,12 @@ class Hubbard:
             ``H`` on that space.
         """
         space = space or self.space()
-        sites = tuple(self.sites)
-        energies = _per_site(self.energy, sites)
-        charging = _per_site(self.charging, sites)
-
-        hamiltonian = space.zero
-        for site in sites:
-            hamiltonian = hamiltonian + energies[site].real * self._number(
-                space, site
+        if tuple(space.modes) != self.modes:
+            raise ValueError(
+                f"the space has modes {list(space.modes)}, and this model "
+                f"{list(self.modes)}"
             )
-            if not self.spinful:
-                continue
-            up, down = self._modes_of(site)
-            bx, by, bz = _field(
-                self.zeeman[site]
-                if isinstance(self.zeeman, Mapping)
-                else self.zeeman
-            )
-            hamiltonian = hamiltonian + 0.5 * bz * (space.n(up) - space.n(down))
-            hamiltonian = hamiltonian + 0.5 * (bx - 1j * by) * space.transfer(
-                up, down
-            )
-            hamiltonian = hamiltonian + 0.5 * (bx + 1j * by) * space.transfer(
-                down, up
-            )
-            hamiltonian = hamiltonian + charging[site].real * (
-                space.n(up) * space.n(down)
-            )
-
-        spins = self.spins or (None,)
-        for (first, second), amplitude in self.hopping.items():
-            value = complex(amplitude)
-            for spin in spins:
-                left = f"{first}.{spin}" if spin else first
-                right = f"{second}.{spin}" if spin else second
-                hamiltonian = hamiltonian + value * space.transfer(left, right)
-                hamiltonian = hamiltonian + np.conj(value) * space.transfer(
-                    right, left
-                )
-
-        for (first, second), strength in self._interaction_pairs().items():
-            hamiltonian = hamiltonian + float(np.real(strength)) * (
-                self._number(space, first) * self._number(space, second)
-            )
-        return hamiltonian
-
-    def _number(self, space: FockSpace, site: str) -> Operator:
-        modes = self._modes_of(site)
-        total = space.n(modes[0])
-        for mode in modes[1:]:
-            total = total + space.n(mode)
-        return total
+        return terms_operator(space, self.one_body(), self.two_body())
 
     def _interaction_pairs(self) -> dict[Pair, complex]:
         sites = tuple(self.sites)
@@ -387,11 +441,13 @@ class Hubbard:
         )
 
     # -- wiring ------------------------------------------------------------
-    def wire(self, leads: Sequence[Lead]) -> System:
-        """Diagonalise this model and attach the leads' channels.
+    def wire(self, leads: Sequence[Lead]) -> Problem:
+        """This model with the leads' channels attached: a problem to solve.
 
         The leads decide the geometry: coupling them to the two ends of a chain
         makes a two-terminal wire, coupling both to one site makes a dot.
+        Nothing is diagonalised here, so a model of any size can be wired; a
+        method builds what it needs when it solves it.
 
         Parameters
         ----------
@@ -400,14 +456,16 @@ class Hubbard:
 
         Returns
         -------
-        System
-            Diagonalised, with one channel per lead and spin label; a lead
-            with a gap contributes its two spin labels as the components of
-            one superconducting channel.
+        Problem
+            With one channel per lead and spin label; a lead with a gap
+            contributes its two spin labels as the components of one
+            superconducting channel.
         """
-        space = self.space()
-        return System.from_hamiltonian(
-            space, self.hamiltonian(space), channels_of(leads)
+        return Problem(
+            modes=self.modes,
+            one_body=self.one_body(),
+            channels=tuple(channels_of(leads)),
+            two_body=self.two_body(),
         )
 
 

@@ -300,6 +300,94 @@ second-order rates depend on energy algebraically where first-order ones are
 exponentially suppressed. `tests/test_analytic_oracles.py` asserts each of
 those four.
 
+### `LeijnseFlensberg2012`
+
+M. Leijnse and K. Flensberg, "Parity qubits and poor man's Majorana bound
+states in double quantum dots," *Physical Review B* **86**, 134528 (2012).
+[DOI](https://doi.org/10.1103/PhysRevB.86.134528) ·
+[arXiv](https://arxiv.org/abs/1207.4299)
+
+The two-site Kitaev chain, `H = eps_1 n_1 + eps_2 n_2 + t d_1^dag d_2 +
+Delta d_1^dag d_2^dag + h.c.` (their Eq. 1). Eq. (4) gives the quasiparticle
+energies; Eqs. (5) the sweet spot `t = Delta`, `eps = 0`, with two zero modes;
+Eq. (7) the quadratic splitting `+-eps_1 eps_2 / 2 Delta` and Eq. (8) the linear
+one `+-(|Delta| - |t|)`. Fig. 2 is the zero-temperature conductance of a single
+normal lead on dot 1: a `2e^2/h` peak at the sweet spot that survives detuning
+the probed dot and is cut by a dip when the far dot is detuned. Their `Delta`
+multiplies `d_1^dag d_2^dag`, the opposite sign of `Dvir2023`'s, which is a
+gauge choice. Tutorial 13 asserts the peak, the dip and both splittings.
+
+### `Dvir2023`
+
+T. Dvir, G. Wang, N. van Loo, C.-X. Liu, G. P. Mazur, A. Bordin, S. L. D. ten
+Haaf, J.-Y. Wang, D. van Driel, F. Zatelli, X. Li, F. K. Malinowski, S.
+Gazibegovic, G. Badawy, E. P. A. M. Bakkers, M. Wimmer, and L. P. Kouwenhoven,
+"Realization of a minimal Kitaev chain in coupled quantum dots," *Nature*
+**614**, 445 (2023).
+[DOI](https://doi.org/10.1038/s41586-022-05585-1) ·
+[arXiv](https://arxiv.org/abs/2206.08045)
+
+The Methods state the model the theory panels use, and it is this package's
+exact scattering matrix: `S = 1 - i W^dag (omega - H + i W W^dag / 2)^{-1} W`
+with `W = diag(sqrt(Gamma), -sqrt(Gamma))`, `G_ab = delta_ab - |s_ee|^2 +
+|s_he|^2`, thermally smeared by convolution with `-f'`, at `t = Delta = 12`,
+`Gamma_L = Gamma_R = 4` ueV and 45 mK; the even-odd boundary is
+`eps_L eps_R = t^2 - Delta^2`. Tutorial 13 reproduces Fig. 4a and the
+zero-bias height at 45 mK, and checks the convolution against the derivative
+of the finite-temperature NEGF current.
+
+### `LiuWangDvirWimmer2022`
+
+C.-X. Liu, G. Wang, T. Dvir, and M. Wimmer, "Tunable Superconducting Coupling
+of Quantum Dots via Andreev Bound States in Semiconductor-Superconductor
+Nanowires," *Physical Review Letters* **129**, 267701 (2022).
+[DOI](https://doi.org/10.1103/PhysRevLett.129.267701) ·
+[arXiv](https://arxiv.org/abs/2203.00107)
+
+Cotunnelling and crossed Andreev reflection between two dots mediated by an
+Andreev bound state, at second order (Eq. 4), and why pairing between equal
+spins needs spin--orbit coupling (Eq. 7). Tutorial 13 grades the second-order
+couplings `t = t_0^2 cos(theta) mu_A / E_A^2` and `Delta = t_0^2 sin(theta)
+Delta_ind / E_A^2` of a spin rotation by `theta` per bond against the ones read
+off the exact Green's function, and the sweet spot `mu_A = Delta_ind tan(theta)`.
+In the arXiv source (v5), the main-text expression for the equal-spin CAR
+factor with a Zeeman field prints `(z^2 + 1 - delta^2)^2`; every other factor in
+it, and the supplement's version of the same one, has the exponent `-2`, which
+the time-reversal limit requires.
+
+### `Bordin2025`
+
+A. Bordin, C.-X. Liu, T. Dvir, F. Zatelli, S. L. D. ten Haaf, D. van Driel, G.
+Wang, N. van Loo, Y. Zhang, J. C. Wolff, T. Van Caekenberghe, G. Badawy, S.
+Gazibegovic, E. P. A. M. Bakkers, M. Wimmer, L. P. Kouwenhoven, and G. P.
+Mazur, "Enhanced Majorana stability in a three-site Kitaev chain," *Nature
+Nanotechnology* **20**, 726 (2025).
+[DOI](https://doi.org/10.1038/s41565-025-01894-4) ·
+[arXiv](https://arxiv.org/abs/2402.19382)
+
+The three-site chain, with a sweet spot on each bond (main text, Eq. 2), and
+the splitting under a detuning of every level, `delta E_N = mu_N prod_{i<N}
+mu_i / 2 t_i` (supplement, Eqs. 10-12): quadratic for two sites, cubic for
+three. Tutorial 14 asserts both slopes and the three-site prefactor.
+
+### `tenHaaf2025`
+
+S. L. D. ten Haaf, Y. Zhang, Q. Wang, A. Bordin, C.-X. Liu, I. Kulesh, V. P. M.
+Sietses, C. G. Prosko, D. Xiao, C. Thomas, M. J. Manfra, M. Wimmer, and S.
+Goswami, "Observation of edge and bulk states in a three-site Kitaev chain,"
+*Nature* **641**, 890 (2025).
+[DOI](https://doi.org/10.1038/s41586-025-08892-5) ·
+[arXiv](https://arxiv.org/abs/2410.00658)
+
+A three-site chain with the phase difference between its two superconductors
+controlled by a flux: zero modes on the end dots at `phi = 0`, and at
+`phi = pi` four, among them one on the middle dot and one shared by the ends,
+`chi_4 ~ t_2 gamma_1b - t_1 gamma_3b` (supplement, Eqs. S8-S13). Tutorial 14
+uses their simulation parameters, `t_1 = Delta_1 = 20`, `t_2 = Delta_2 = 25`
+ueV, and asserts the middle zero-bias peak at `pi` and the end peaks
+`2 t_1^2 / (t_1^2 + t_2^2)` and `2 t_2^2 / (t_1^2 + t_2^2)` that the shared mode
+leaves them.
+
 ## Exact constraints and bounds
 
 Relations that constrain a result without predicting it: symmetries forced by
@@ -308,6 +396,20 @@ They need no reference implementation, they hold at arbitrary interaction
 strength, and -- unlike everything above -- some of them expect a *different*
 verdict from each method, which is what makes them tests of an order-by-order
 construction rather than of one order twice.
+
+### `DanonEtAl2020`
+
+J. Danon, A. B. Hellenes, E. B. Hansen, L. Casparis, A. P. Higginbotham, and K.
+Flensberg, "Nonlocal Conductance Spectroscopy of Andreev Bound States: Symmetry
+Relations and BCS Charges," *Physical Review Letters* **124**, 036801 (2020).
+[DOI](https://doi.org/10.1103/PhysRevLett.124.036801) ·
+[arXiv](https://arxiv.org/abs/1905.05438)
+
+Below the gap, with scattering amplitudes that do not depend on the bias, the
+local and nonlocal conductances of one probe obey `G_LL(V) + G_LR(V) =
+G_LL(-V) + G_LR(-V)` (their Eq. 7), `G_LR = dI_L / dV_R`. A non-interacting
+device satisfies it exactly, so tutorial 13 checks it on the thermally smeared
+conductance matrix, to `1e-8`.
 
 ### `Seja2016`
 

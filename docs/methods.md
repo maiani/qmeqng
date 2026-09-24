@@ -181,11 +181,16 @@ exact = ng.solve(model.wire(leads), "NEGF")
 second_order = ng.solve(model.wire(leads), "RTD2")
 ```
 
-*Fails* by refusing: an interacting system raises `MethodError`. "Interacting"
-is decided on the `System` -- its Hamiltonian and its tunnelling amplitudes are
-compared against their quadratic parts as operators -- so it catches an
-interaction written directly as an operator expression, and a one-body shift
-written as `U (n - 1)^2`. With the charging energy above, `NEGF` raises and
+It needs no Fock space: a `Problem` is solved from its one-body matrix and its
+channel couplings, at any size, and the result's many-body density matrix is
+formed from the correlations only when it is read.
+
+*Fails* by refusing: an interacting problem raises `MethodError`. For a
+`Problem` that is any two-body term. For a `System` built from an operator it is
+decided on the operators -- the Hamiltonian and the tunnelling amplitudes are
+compared against their quadratic parts -- so it catches an interaction written
+directly as an operator expression, and a one-body shift written as
+`U (n - 1)^2`. With the charging energy above, `NEGF` raises and
 `RTD2` answers. A mode coupled to no lead raises `StationaryStateError`: the
 leads do not fix its occupation, so there is no unique stationary state.
 

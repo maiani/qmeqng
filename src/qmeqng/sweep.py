@@ -59,6 +59,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from .methods import (
+    NEGF,
     RTD,
     Method,
     Result,
@@ -72,11 +73,12 @@ from .methods import (
     resolve_method,
     solve,
 )
+from .problem import Problem
 from .system import System
 
 
 def solve_coupling_sweep(
-    system: System,
+    system: Problem | System,
     scales: Iterable[float],
     method: Method | str = "RTD2",
     *,
@@ -88,7 +90,7 @@ def solve_coupling_sweep(
     Parameters
     ----------
     system
-        The eigensystem and its channels, at the coupling the scales multiply.
+        The problem, or the eigensystem, at the coupling the scales multiply.
         A scale of ``1.0`` reproduces it exactly.
     scales
         The level-width multipliers, in the order the results should come back.
@@ -118,6 +120,10 @@ def solve_coupling_sweep(
     scales = [float(scale) for scale in scales]
     method = resolve_method(method)
     refuse_pairing(system, method)
+    if isinstance(system, Problem) and not isinstance(method, NEGF):
+        # Rescaling the couplings leaves the eigenbasis alone, so a kernel
+        # method builds it once for the whole sweep.
+        system = system.system()
     if not isinstance(method, RTD):
         return [
             solve(

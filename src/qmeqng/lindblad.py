@@ -97,7 +97,7 @@ from scipy.special import expit
 
 from . import observables, reduce, specfunc
 from .kernel import Kernel, PairBasis
-from .result import Result
+from .result import Result, StationaryState
 from .rtd.first_order import dropped_coherence_weight
 from .system import System
 
@@ -499,13 +499,11 @@ def solve_gkls(
         energy_array=energies,
         heat_array=heats,
         method=method.name,
-        system=system,
-        density=density,
+        state=StationaryState(system, density, rates),
         counters=names,
         current_array=currents,
         noise_array=covariance,
         retained_coherences=basis.n_coherences,
-        escape_rates=rates,
         # A GKLS generator retains every coherence as a variable, so nothing is
         # eliminated and the bare-splitting condition does not apply.
         eliminated_coherences=0,

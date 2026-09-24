@@ -1,4 +1,4 @@
-"""What one solve produced: :class:`Result`.
+"""What one solve produced: :class:`Result`, and its :class:`StationaryState`.
 
 Its own module rather than a class inside ``methods`` because two solve paths
 build one -- the diagrammatic kernels and the GKLS closures -- and a shared type
@@ -7,13 +7,102 @@ circular import, which is what this used to do.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import diagnostics as diagnostics_module
 from .fockspace import Operator
 from .system import System
+
+if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
+    from .problem import Problem
+
+
+class StationaryState:
+    """The stationary state of one solve, as a density matrix or what fixes it.
+
+    A kernel method has the many-body density matrix, and gives it. The exact
+    solver has a Gaussian state, fixed by its single-particle correlations, and
+    the many-body density matrix of a Gaussian state is ``2^n`` square: so it
+    gives the correlations, and a ``form`` that builds the density matrix and
+    the first-order escape rates on the eigensystem of its problem. They are
+    built on first read, and a problem too large for that raises then, not
+    when it is solved.
+
+    Parameters
+    ----------
+    system, density, escape_rates
+        The many-body eigensystem, the density matrix in its eigenbasis, and
+        the first-order escape rate of each state, when already built.
+    problem
+        The problem the state belongs to, when it was solved as one.
+    correlation
+        ``(n, n)``, ``C[j, k] = <d_k^dag d_j>`` over the problem's modes.
+    anomalous
+        ``(n, n)``, ``F[j, k] = <d_k d_j>``, or ``None`` without pairing.
+    form
+        ``form(system) -> (density, escape_rates)``.
+    """
+
+    def __init__(
+        self,
+        system: System | None = None,
+        density: np.ndarray | None = None,
+        escape_rates: np.ndarray | None = None,
+        *,
+        problem: Problem | None = None,
+        correlation: np.ndarray | None = None,
+        anomalous: np.ndarray | None = None,
+        form: Callable[[System], tuple[np.ndarray, np.ndarray]] | None = None,
+    ) -> None:
+        if density is None and form is None:
+            raise ValueError("a stationary state needs a density or a way to form one")
+        if system is None and problem is None:
+            raise ValueError("a stationary state needs its system or its problem")
+        self._system = system
+        self._given = None if density is None else (density, escape_rates)
+        self.problem = problem
+        self.correlation = correlation
+        self.anomalous = anomalous
+        self._form = form
+
+    @property
+    def formed(self) -> bool:
+        """Whether the many-body density matrix exists already."""
+        return self._given is not None or "_formed" in self.__dict__
+
+    def formable(self) -> bool:
+        """Whether forming the many-body density matrix fits in memory."""
+        if self.formed or self._system is not None:
+            return True
+        from .problem import MAX_FOCK_BYTES
+
+        return self.problem.fock_bytes() <= MAX_FOCK_BYTES
+
+    @cached_property
+    def system(self) -> System:
+        """The many-body eigensystem, built from the problem if not given."""
+        return self._system if self._system is not None else self.problem.system()
+
+    @cached_property
+    def _formed(self) -> tuple[np.ndarray, np.ndarray]:
+        return self._form(self.system)
+
+    @property
+    def density(self) -> np.ndarray:
+        """The many-body density matrix, in the eigenbasis of :attr:`system`."""
+        return self._given[0] if self._given is not None else self._formed[0]
+
+    @property
+    def escape_rates(self) -> np.ndarray:
+        """The first-order escape rate of each eigenstate."""
+        if self._given is not None and self._given[1] is not None:
+            return self._given[1]
+        return self._formed[1]
 
 
 @dataclass(frozen=True)
@@ -24,8 +113,11 @@ class Result:
     one per channel; pass your own to :func:`qmeqng.solve` to get charge, spin
     or any other linear combination directly.
 
-    The last two fields are what :attr:`diagnostics` needs and a solve already
-    knows: ``escape_rates`` is the total first-order rate out of each state,
+    ``state`` is the stationary state (:class:`StationaryState`), and
+    :attr:`system`, :attr:`density` and :attr:`escape_rates` read it. The
+    escape rates and ``eliminated_coherences`` are what :attr:`diagnostics`
+    needs and a solve already knows: ``escape_rates`` is the total first-order
+    rate out of each state,
     which is the broadening every domain condition is measured against, and
     ``eliminated_coherences`` counts the coherences that were Schur-complemented
     away by dividing by a bare splitting. It is zero for a first-order kernel,
@@ -43,13 +135,11 @@ class Result:
     """
 
     method: str
-    system: System
-    density: np.ndarray
+    state: StationaryState
     counters: tuple[str, ...]
     current_array: np.ndarray
     noise_array: np.ndarray | None
     retained_coherences: int
-    escape_rates: np.ndarray
     eliminated_coherences: int = 0
     dropped_coherences: int = 0
     dropped_coherence_weight: float = 0.0
@@ -58,6 +148,77 @@ class Result:
     weak_coupling: bool = True
     cumulant_array: np.ndarray | None = None
     energy_covariance_array: np.ndarray | None = None
+
+    @property
+    def system(self) -> System:
+        """The many-body eigensystem the state lives on.
+
+        For an exact solve of a :class:`~qmeqng.problem.Problem` it is built
+        on first read, which is the step whose memory grows as ``4^n``.
+
+        Returns
+        -------
+        System
+            The eigensystem.
+        """
+        return self.state.system
+
+    @property
+    def density(self) -> np.ndarray:
+        """The many-body density matrix in the eigenbasis of :attr:`system`.
+
+        For an exact solve it is the Gaussian state of :attr:`correlation`,
+        formed on first read.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(n_states, n_states)``.
+        """
+        return self.state.density
+
+    @property
+    def escape_rates(self) -> np.ndarray:
+        """The first-order escape rate out of each eigenstate.
+
+        Returns
+        -------
+        numpy.ndarray
+            Real, ``(n_states,)``.
+        """
+        return self.state.escape_rates
+
+    @property
+    def problem(self) -> Problem | None:
+        """The problem that was solved, or ``None`` for a ``System`` solve."""
+        return self.state.problem
+
+    @property
+    def correlation(self) -> np.ndarray | None:
+        """``C[j, k] = <d_k^dag d_j>`` over the problem's modes, from ``"NEGF"``.
+
+        With superconducting leads it is in the frame of the superconductors'
+        chemical potential, as :attr:`anomalous_correlation` is.
+
+        Returns
+        -------
+        numpy.ndarray or None
+            Complex Hermitian ``(n_modes, n_modes)``; ``None`` for a kernel
+            method, whose state is not Gaussian.
+        """
+        return self.state.correlation
+
+    @property
+    def anomalous_correlation(self) -> np.ndarray | None:
+        """``F[j, k] = <d_k d_j>``, the pair amplitudes, from ``"NEGF"``.
+
+        Returns
+        -------
+        numpy.ndarray or None
+            Complex antisymmetric ``(n_modes, n_modes)``; ``None`` without
+            superconducting leads, or for a kernel method.
+        """
+        return self.state.anomalous
 
     @property
     def populations(self) -> np.ndarray:
@@ -248,7 +409,6 @@ class Result:
 
     def __repr__(self) -> str:
         return (
-            f"Result({self.method}, {self.system.n_states} states, "
-            f"{len(self.counters)} counters, "
+            f"Result({self.method}, {len(self.counters)} counters, "
             f"{self.retained_coherences} coherences retained)"
         )

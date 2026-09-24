@@ -1,14 +1,20 @@
-"""The ``"NEGF"`` method: a ``System`` solved exactly, when it is non-interacting.
+"""The ``"NEGF"`` method: a problem solved exactly, when it is non-interacting.
 
-:mod:`qmeqng.negf` is the exact scattering solution, on plain arrays. This
-module is the one place that connects it to the package. It reads the
-single-particle model off a :class:`~qmeqng.system.System`, refuses a system
-that is not non-interacting, and returns the same
-:class:`~qmeqng.result.Result` every other method does. A convention error in
-the conversion would be shared by every use of ``"NEGF"`` as a reference, so it
-is kept here, small, and graded on its own in ``tests/test_negf_method.py``.
+:mod:`qmeqng.negf` and :mod:`qmeqng.nambu` are the exact solutions, on plain
+arrays. This module is the one place that connects them to the package. It
+takes the single-particle model from a :class:`~qmeqng.problem.Problem`, whose
+terms it is, or reads it off a :class:`~qmeqng.system.System`; refuses one that
+is not non-interacting; and returns the same :class:`~qmeqng.result.Result`
+every other method does. A convention error in the conversion would be shared
+by every use of ``"NEGF"`` as a reference, so it is kept here, small, and
+graded on its own in ``tests/test_negf_method.py``.
 
-## Reading the model off the system
+A problem is solved with no Fock space: its one-body matrix and channel
+couplings are the model. The result carries the single-particle correlations,
+which fix the Gaussian state at any size, and forms the many-body density
+matrix from them only when it is read (:class:`~qmeqng.result.StationaryState`).
+
+## Reading the model off a system
 
 The decision is made on the ``System``, not on how it was built, so a
 Hamiltonian written directly as an operator expression is covered too. A
@@ -46,6 +52,7 @@ a product of commuting factors, rotated into the system's eigenbasis.
 """
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -57,7 +64,8 @@ from .fockspace import FockSpace
 from .kernel import PairBasis
 from .observables import StationaryStateError
 from .reduce import escape_rates
-from .result import Result
+from .problem import Problem
+from .result import Result, StationaryState
 from .rtd.first_order import first_order_kernel
 from .system import System
 
@@ -137,14 +145,27 @@ def _quadratic_parts(system: System) -> tuple[np.ndarray, np.ndarray]:
     return 0.5 * (h + h.conj().T), couplings
 
 
-def single_particle_model(system: System) -> negf.NoninteractingModel:
-    """The exact solver's model of a system, or an error saying why not.
+def _single_particle(source: System | Problem) -> tuple[np.ndarray, np.ndarray]:
+    """``h`` and the coupling columns ``g_c``: held by a problem, read off a system."""
+    if isinstance(source, Problem):
+        if not source.quadratic:
+            raise InteractingSystemError(
+                "NEGF is exact only for a non-interacting problem, and this one "
+                f"has {len(source.two_body)} two-body terms"
+            )
+        return source.one_body, source.couplings.T
+    return _quadratic_parts(source)
+
+
+def single_particle_model(source: System | Problem) -> negf.NoninteractingModel:
+    """The exact solver's model of a problem or system, or an error saying why not.
 
     Parameters
     ----------
-    system
-        Built with :meth:`System.from_hamiltonian`, so that its Fock basis is
-        known.
+    source
+        A :class:`~qmeqng.problem.Problem`, whose terms are the model, or a
+        system built with :meth:`System.from_hamiltonian`, whose Fock basis
+        the model is read from.
 
     Returns
     -------
@@ -155,46 +176,46 @@ def single_particle_model(system: System) -> negf.NoninteractingModel:
     Raises
     ------
     InteractingSystemError
-        If the system has no Fock basis, if its Hamiltonian is not the
-        vacuum energy plus a quadratic form, if a channel's amplitude is
-        not a single-particle operator, or if a channel is paired: this model
-        has no anomalous self-energy, and :func:`nambu_model` is the one
-        that does.
+        If the Hamiltonian is not the vacuum energy plus a quadratic form, if
+        a channel's amplitude is not a single-particle operator, if a system
+        has no Fock basis, or if a channel is paired: this model has no
+        anomalous self-energy, and :func:`nambu_model` is the one that does.
     """
-    if system.pairing is not None:
+    if source.pairing is not None:
         raise InteractingSystemError(
             "the channels are paired by a superconducting gap, and this "
             "single-particle model has no anomalous self-energy; it would "
             "solve them as normal channels"
         )
-    h, couplings = _quadratic_parts(system)
+    h, couplings = _single_particle(source)
     return negf.NoninteractingModel(
         hamiltonian=h,
         couplings=couplings,
-        mu=np.asarray(system.mu, dtype=float),
-        temperature=np.asarray(system.temperature, dtype=float),
-        lead_of_channel=np.arange(system.n_channels),
+        mu=np.asarray(source.mu, dtype=float),
+        temperature=np.asarray(source.temperature, dtype=float),
+        lead_of_channel=np.arange(source.n_channels),
     )
 
 
-def nambu_model(system: System) -> nambu.NambuModel:
-    """The Nambu model of a system with paired channels.
+def nambu_model(source: System | Problem) -> nambu.NambuModel:
+    """The Nambu model of a problem or system with paired channels.
 
     Energies are measured from the paired channels' common chemical
     potential ``mu_S``: ``h - mu_S``, and ``mu - mu_S`` on every channel.
     That is the frame in which each gap's phase is defined, and in which the
     stationary state is stationary; a number-conserving observable does not
-    see the shift.
+    see the shift. Without pairing it is the normal model in Nambu form, with
+    ``mu_S = 0``.
 
     Parameters
     ----------
-    system
-        Built with :meth:`System.from_hamiltonian`, with ``pairing``.
+    source
+        As :func:`single_particle_model`.
 
     Returns
     -------
     nambu.NambuModel
-        With the system's ``pairing`` and ``band_offset``.
+        With the source's ``pairing`` and ``band_offset``.
 
     Raises
     ------
@@ -204,9 +225,16 @@ def nambu_model(system: System) -> nambu.NambuModel:
         If the paired channels sit at more than one chemical potential, or a
         channel is paired with more than one partner.
     """
-    h, couplings = _quadratic_parts(system)
-    pairing = np.asarray(system.pairing, dtype=complex)
-    mu = np.asarray(system.mu, dtype=float)
+    h, couplings = _single_particle(source)
+    mu = np.asarray(source.mu, dtype=float)
+    m = source.n_channels
+    if source.pairing is None:
+        return nambu.NambuModel(
+            hamiltonian=h, couplings=couplings, mu=mu,
+            temperature=np.asarray(source.temperature, dtype=float),
+            pairing=np.zeros((m, m), dtype=complex), band_offset=np.zeros(m),
+        )
+    pairing = np.asarray(source.pairing, dtype=complex)
     potentials = np.unique(mu[np.any(pairing != 0.0, axis=1)])
     if potentials.size != 1:
         raise nambu.UnsupportedModelError(
@@ -218,9 +246,9 @@ def nambu_model(system: System) -> nambu.NambuModel:
         hamiltonian=h - reference * np.eye(h.shape[0]),
         couplings=couplings,
         mu=mu - reference,
-        temperature=np.asarray(system.temperature, dtype=float),
+        temperature=np.asarray(source.temperature, dtype=float),
         pairing=pairing,
-        band_offset=np.asarray(system.band_offset, dtype=float),
+        band_offset=np.asarray(source.band_offset, dtype=float),
     )
 
 
@@ -366,24 +394,64 @@ def _paired_counters(
     return weights[:, ~paired] - on_paired[:, :1]
 
 
+def _state(
+    source: System | Problem, correlation: np.ndarray,
+    anomalous: np.ndarray | None,
+) -> StationaryState:
+    """The Gaussian state, with its density matrix formed on first read."""
+
+    def form(system: System) -> tuple[np.ndarray, np.ndarray]:
+        n = correlation.shape[0]
+        if anomalous is None:
+            density = density_matrix(system, correlation)
+        else:
+            doubled = np.block([
+                [correlation, anomalous],
+                [anomalous.conj().T, np.eye(n) - correlation.T],
+            ])
+            density = gaussian_state(system, doubled)
+        basis = PairBasis.from_charges(system.charges)
+        populations = PairBasis(
+            pairs=basis.pairs[:basis.n_populations],
+            n_populations=basis.n_populations,
+        )
+        # The first-order rates, which are a property of the system rather
+        # than of the method, with paired channels read as normal ones; kept
+        # so that the field means the same thing in every Result.
+        return density, escape_rates(first_order_kernel(system, populations).total)
+
+    if isinstance(source, Problem):
+        return StationaryState(
+            problem=source, correlation=correlation, anomalous=anomalous, form=form,
+        )
+    return StationaryState(
+        system=source, correlation=correlation, anomalous=anomalous, form=form,
+    )
+
+
+def _coherence_count(n_modes: int) -> int:
+    """Same-charge coherences of ``n`` modes: ``binom(2n, n) - 2^n``."""
+    return math.comb(2 * n_modes, n_modes) - 2**n_modes
+
+
 def _solve_paired(
-    system: System,
+    source: System | Problem,
     method: NEGF,
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool,
     cumulant_order: int | None,
 ) -> Result:
-    """:func:`solve_negf` for a system with superconducting channels."""
+    """:func:`solve_negf` with superconducting channels."""
     if energy:
         raise nambu.UnsupportedModelError(
             "energy and heat currents with superconducting leads are not "
             "implemented"
         )
-    model = nambu_model(system)
+    model = nambu_model(source)
     names, weights = counters
     normal_weights = (
-        _paired_counters(system, weights)
+        _paired_counters(source, weights)
         if counting or cumulant_order is not None else None
     )
     try:
@@ -402,47 +470,42 @@ def _solve_paired(
             if row.size else np.zeros(cumulant_order)
             for row in normal_weights
         ])
-
-    basis = PairBasis.from_charges(system.charges)
-    populations = PairBasis(
-        pairs=basis.pairs[:basis.n_populations],
-        n_populations=basis.n_populations,
-    )
+    n = model.nstates
     return Result(
         cumulant_array=cumulant_array,
         method=method.name,
-        system=system,
-        density=gaussian_state(system, correlation),
+        state=_state(source, correlation[:n, :n], correlation[:n, n:]),
         counters=names,
         current_array=weights @ channel_currents,
         noise_array=covariance,
-        retained_coherences=basis.n_coherences,
-        # As in solve_negf, with the paired channels read as normal ones:
-        # the golden-rule broadening of the normal state.
-        escape_rates=escape_rates(first_order_kernel(system, populations).total),
+        retained_coherences=_coherence_count(n),
         weak_coupling=False,
     )
 
 
 def solve_negf(
-    system: System,
+    source: System | Problem,
     method: NEGF,
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool,
     cumulant_order: int | None = None,
 ) -> Result:
-    """Currents, cumulants, heat and the density matrix, exactly.
+    """Currents, cumulants, heat and the stationary state, exactly.
 
     Everything is computed per channel -- the currents ``I_c``, the energy
     currents ``E_c`` and the covariance ``S_cc'`` -- and a counter ``w`` is then
     ``w @ I`` and ``w @ S @ w``. The second cumulant is bilinear in the
     weights, so no counter needs an integral of its own.
 
+    A :class:`~qmeqng.problem.Problem` is solved from its single-particle
+    terms, with no Fock space; the result's density matrix is formed from the
+    correlations when it is read.
+
     Parameters
     ----------
-    system
-        A non-interacting system built from a Hamiltonian.
+    source
+        A non-interacting problem, or a system built from a Hamiltonian.
     method
         The :class:`~qmeqng.methods.NEGF` instance, for its name.
     counters
@@ -464,13 +527,13 @@ def solve_negf(
         If a mode couples to no channel, so that its occupation, and with it
         the stationary state, is not fixed by the leads.
     """
-    if system.pairing is not None:
+    if source.pairing is not None:
         return _solve_paired(
-            system, method, counters, counting, energy, cumulant_order,
+            source, method, counters, counting, energy, cumulant_order,
         )
-    model = single_particle_model(system)
+    model = single_particle_model(source)
     names, weights = counters
-    n = system.n_channels
+    n = source.n_channels
 
     try:
         channel_currents, channel_energies = negf.channel_currents(model)
@@ -489,15 +552,10 @@ def solve_negf(
 
     energies = heats = None
     if energy:
-        channel_heats = channel_energies - system.mu * channel_currents
+        channel_heats = channel_energies - source.mu * channel_currents
         energies = weights @ channel_energies
         heats = weights @ channel_heats
 
-    basis = PairBasis.from_charges(system.charges)
-    populations = PairBasis(
-        pairs=basis.pairs[:basis.n_populations],
-        n_populations=basis.n_populations,
-    )
     cumulant_array = None
     if cumulant_order is not None:
         cumulant_array = np.array([
@@ -506,7 +564,7 @@ def solve_negf(
         ])
     energy_covariance = None
     if energy and counting:
-        pairs = observables.energy_counters(weights, system.mu)
+        pairs = observables.energy_counters(weights, source.mu)
         # (a, b) acts on (N, E) as a . N + b . E, since a heat counter's -w mu
         # multiplies the signed transfer and w the energy it carried.
         linear = np.array([np.concatenate([a, b]) for a, b in pairs])
@@ -515,17 +573,12 @@ def solve_negf(
         energy_covariance_array=energy_covariance,
         cumulant_array=cumulant_array,
         method=method.name,
-        system=system,
-        density=density_matrix(system, negf.correlation_matrix(model)),
+        state=_state(source, negf.correlation_matrix(model), None),
         counters=names,
         current_array=currents,
         noise_array=covariance,
         # The state is exact, so every same-charge coherence is in it.
-        retained_coherences=basis.n_coherences,
-        # The first-order rates, which are a property of the system rather
-        # than of the method; kept so that the field means the same thing in
-        # every Result.
-        escape_rates=escape_rates(first_order_kernel(system, populations).total),
+        retained_coherences=_coherence_count(model.nstates),
         energy_array=energies,
         heat_array=heats,
         weak_coupling=False,

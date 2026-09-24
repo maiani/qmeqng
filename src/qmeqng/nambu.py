@@ -99,6 +99,10 @@ MATSUBARA_EXACT = 128
 # singular value counts as zero.
 DEGENERACY_TOLERANCE = 1.0e-10
 
+# How far above the real axis, relative to the gap, the BCS function is taken
+# at an energy exactly on a gap edge, where it diverges.
+EDGE_OFFSET = 1.0e-12
+
 Window = tuple[float, float]
 
 
@@ -398,6 +402,12 @@ def _gap_root(z: np.ndarray, gap: float, real_axis: bool) -> np.ndarray:
     root[inside] = np.sqrt(gap**2 - x[inside] ** 2)
     outside = ~inside
     root[outside] = -1.0j * np.sign(x[outside]) * np.sqrt(x[outside] ** 2 - gap**2)
+    # Exactly at a gap edge the function diverges, integrably; the retarded
+    # limit from an infinitesimal distance above the axis keeps it finite.
+    edge = root == 0.0
+    if np.any(edge):
+        shifted = x[edge] + 1.0j * EDGE_OFFSET * max(gap, 1.0)
+        root[edge] = np.sqrt(gap**2 - shifted**2)
     return root
 
 

@@ -539,7 +539,7 @@ def double_dot(
         bias=bias,
         thermal_bias=thermal_bias,
     )
-    return dot.wire(leads), leads
+    return dot.wire(leads).system(), leads
 
 
 def from_reference_row(row, devices) -> tuple[System, dict, float]:
@@ -595,7 +595,7 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
         bias=row["bias"],
         thermal_bias=row["thermal_bias"],
     )
-    return dot.wire(leads), dot, {
+    return dot.wire(leads).system(), dot, {
         "1": scale * right[0], "2": scale * right[1]
     }
 
@@ -649,4 +649,4 @@ def spin_blockade(bias: float = 0.6) -> System:
          ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03})],
         bias=bias, thermal_bias=0.0,
     )
-    return dot.wire(leads)
+    return dot.wire(leads).system()

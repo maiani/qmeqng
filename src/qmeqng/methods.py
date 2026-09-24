@@ -28,9 +28,10 @@ import numpy as np
 from . import diagnostics, lindblad, nambu, noninteracting, observables
 from . import reduce as reduction_module
 from .kernel import Kernel, PairBasis
-from .result import Result
+from .result import Result, StationaryState
 from .rtd.first_order import dropped_coherence_weight, first_order_kernel
 from .rtd.second_order import second_order_kernel
+from .problem import Problem
 from .system import System
 
 
@@ -657,13 +658,11 @@ def _rtd_result(
         energy_array=energies,
         heat_array=heats,
         method=method.name,
-        system=system,
-        density=density,
+        state=StationaryState(system, density, rates),
         counters=names,
         current_array=currents,
         noise_array=covariance,
         retained_coherences=partition.n_retained_coherences,
-        escape_rates=rates,
         # A first-order kernel drops the coherences it does not retain rather
         # than Schur-complementing them, so it never divides by a splitting and
         # the gap condition does not apply to it.
@@ -675,7 +674,7 @@ def _rtd_result(
 
 
 def solve(
-    system: System,
+    system: Problem | System,
     method: Method | str = "RTD2",
     *,
     counters: Mapping[str, Mapping[str, float]] | None = None,
@@ -683,12 +682,16 @@ def solve(
     energy: bool = False,
     cumulant_order: int | None = None,
 ) -> Result:
-    """Solve one system with one method.
+    """Solve one problem with one method.
 
     Parameters
     ----------
     system
-        The eigensystem and its channels.
+        A :class:`~qmeqng.problem.Problem`, as :meth:`Hubbard.wire` returns,
+        or a :class:`~qmeqng.system.System` already diagonalised. The kernel
+        methods build the many-body eigensystem of a problem here, and a
+        problem too large for it raises here; ``"NEGF"`` solves a problem from
+        its single-particle terms, at any size.
     method
         A method object, or one of ``"RTD1"``, ``"RTD2"``, ``"Davies"``,
         ``"ULE"``, ``"Redfield"``, ``"NEGF"``. Unknown names raise.
@@ -744,6 +747,9 @@ def solve(
     StationaryStateError
         If the stationary state is not unique -- a decoupled sector or a
         conserved quantity -- whichever method is asked.
+    BasisTooLargeError
+        If a kernel method is asked of a problem whose many-body eigensystem,
+        or whose pair basis, would not fit in memory.
     """
     resolved = resolve_method(method)
     refuse_pairing(system, resolved)
@@ -766,6 +772,20 @@ def solve(
             f"cumulant_order must be a positive integer, got {cumulant_order!r}"
         )
     counter_arrays = _counter_arrays(system, counters)
+    if isinstance(resolved, NEGF):
+        try:
+            return noninteracting.solve_negf(
+                system, resolved, counter_arrays, counting, energy,
+                cumulant_order=cumulant_order,
+            )
+        except (
+            noninteracting.InteractingSystemError, nambu.UnsupportedModelError,
+        ) as error:
+            raise MethodError(str(error)) from error
+    if isinstance(system, Problem):
+        # The kernel methods work on the many-body eigenbasis; building it is
+        # where a problem's size is met.
+        system = system.system()
     if isinstance(resolved, RTD):
         return _solve_rtd(
             system, resolved, counter_arrays, counting, energy,
@@ -786,14 +806,4 @@ def solve(
             system, resolved, counter_arrays, counting, energy,
             cumulant_order=cumulant_order,
         )
-    if isinstance(resolved, NEGF):
-        try:
-            return noninteracting.solve_negf(
-                system, resolved, counter_arrays, counting, energy,
-                cumulant_order=cumulant_order,
-            )
-        except (
-            noninteracting.InteractingSystemError, nambu.UnsupportedModelError,
-        ) as error:
-            raise MethodError(str(error)) from error
     raise MethodError(f"unhandled method {resolved!r}")

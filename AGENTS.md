@@ -239,6 +239,15 @@ new combination of methods, be tried on problems that are already written down.
 Before narrowing a data model to what the first solver needs, check it against
 the extensions that are plausible next.
 
+**Define, then solve.** A definition allocates nothing that grows with the
+problem's Fock space: `Hubbard.wire` returns a `Problem`, the Hamiltonian as
+one-body and two-body terms plus the channels, at any size. A representation a
+method needs -- the many-body eigensystem (`Problem.system()`), a Gaussian
+state's density matrix -- is built when that method runs or when the result is
+read, and a size limit is met there, with a message, never at definition. New
+description types follow the same rule: store terms, not matrices over the
+Fock space, and let the solver choose the representation.
+
 **Blocks are physics; elimination is linear algebra.** Keep them in separate
 modules. Schur complements compose, so one block assembly must serve every
 reduction. A reduction is never allowed to be the only way to obtain a block.
@@ -560,8 +569,15 @@ Andreev current, its binomial counting statistics and the large-gap Josephson
 current. It refuses energy currents, counting above the gap or per
 superconducting component, a channel with several partners, and a Josephson
 junction out of equilibrium, which only a normal lead would make unique.
-Tutorials 11 and 12 run on it. The large-gap limit in the kernels is the next
-step, and this is the reference it is graded against.
+Tutorials 11 and 12 run on it. `ng.greens_function` and `ng.scattering_matrix`
+expose the energy-resolved exact quantities behind it, with the conductance
+matrix resolved into cotunnelling and crossed Andreev reflection;
+`tests/test_problem.py` grades the zero-temperature conductance against the
+derivative of the NEGF current. Tutorials 13 and 14 use them to reproduce the
+two- and three-site Kitaev-chain results of `LeijnseFlensberg2012`,
+`Dvir2023`, `Bordin2025` and `tenHaaf2025`, and to build the spinful devices
+with spin--orbit coupling in the high-level layer. The large-gap limit in the
+kernels is the next step, and this is the reference it is graded against.
 
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
@@ -646,14 +662,18 @@ orbitals per site, and leads attached to a set of sites. The picture should
 show the sites, the bonds with their phases, and which sites each lead
 couples to, with what strength.
 
-Two constraints decide the design. `System` stays the contract, so the
-builder produces one and no kernel ever sees a lattice. And the device is a
-many-body Fock space, exponential in its modes (`BasisTooLargeError` is where
-that shows), so the builder is for structured *small* devices: its value is
-saying a ring with a flux, a proximitised double dot or a graphene flake
-without transcription errors, not size. Plotting stays an optional
-dependency. A per-site orbital structure is also where a lead pseudospin
-would first appear, so this and step 2 should agree on it.
+Two constraints decide the design. The builder produces a `Problem`, terms
+and channels, and no method ever sees a lattice; a `Hubbard` hopping already
+takes a matrix over the spins, which is where more orbitals per site would go.
+And the size a problem can be solved at depends on the method, not on the
+description: the kernel methods need the many-body Fock space, exponential in
+the modes (`BasisTooLargeError` is where that shows), while `"NEGF"` and the
+exact scattering tools solve a non-interacting problem of hundreds of modes.
+So the builder's value is saying a ring with a flux, a proximitised double
+dot or a graphene flake without transcription errors, at any size, and each
+method says what it can do with it. Plotting stays an optional dependency. A
+per-site orbital structure is also where a lead pseudospin would first
+appear, so this and step 2 should agree on it.
 
 ### 6. A counting-statistics page in `docs/` — any time
 

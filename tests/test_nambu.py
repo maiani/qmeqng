@@ -434,8 +434,8 @@ def test_the_state_carries_the_correlations_it_was_built_from():
     assert np.linalg.eigvalsh(density).min() > -1e-12
     for j, first in enumerate(space.modes):
         for k, second in enumerate(space.modes):
-            normal = system.in_eigenbasis(space.cdag(second) * space.c(first))
-            anomalous = system.in_eigenbasis(space.c(second) * space.c(first))
+            normal = result.system.in_eigenbasis(space.cdag(second) * space.c(first))
+            anomalous = result.system.in_eigenbasis(space.c(second) * space.c(first))
             assert np.trace(normal @ density) == pytest.approx(correlation[j, k], abs=1e-12)
             assert np.trace(anomalous @ density) == pytest.approx(
                 correlation[j, 2 + k], abs=1e-12,

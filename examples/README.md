@@ -18,10 +18,12 @@ own claims, so a change that breaks a tutorial fails the suite.
 
 The sequence moves from a single orbital through interacting transport,
 second order and counting statistics to chains, rings, a spin valve and
-superconducting junctions. Three
-of the tutorials reproduce a published result: Stoof and Nazarov's serial
-double dot (4), Thielmann *et al.*'s cotunnelling noise (6), and König and
-Martinek's spin precession (10). The references are in `docs/references.md`.
+superconducting junctions and minimal Kitaev chains. Five of the tutorials
+reproduce published results: Stoof and Nazarov's serial double dot (4),
+Thielmann *et al.*'s cotunnelling noise (6), König and Martinek's spin
+precession (10), the poor man's Majorana spectra of Leijnse and Flensberg and of
+Dvir *et al.* (13), and the three-site chain of Bordin *et al.* and ten Haaf
+*et al.* (14). The references are in `docs/references.md`.
 
 | | what it teaches |
 |---|---|
@@ -37,11 +39,13 @@ Martinek's spin precession (10). The references are in `docs/references.md`.
 | `10_quantum_dot_spin_valve` | ferromagnetic leads in the low-level layer, the exchange field, and König and Martinek's two signatures |
 | `11_andreev_reflection` | a superconducting lead, resonant Andreev reflection, charge in units of `2e`, and the proximity effect |
 | `12_josephson_junction` | two superconductors and a phase, Andreev bound states, the supercurrent, and junctions no method solves yet |
+| `13_poor_mans_majoranas` | the two-site Kitaev chain and its sweet spot, the conductance spectra of Leijnse and Flensberg and of Dvir *et al.*, a proximitised dot, and the spinful device with spin–orbit coupling |
+| `14_minimal_kitaev_chain` | a third site and a second superconductor: cubic protection, edge and bulk zero modes set by the phase, and the five-dot device solved without its Fock space |
 
-`11` and `12` use `"NEGF"`, the one method that reads a superconducting lead,
-on a non-interacting dot, and grade it against the large-gap closed forms. `12`
-ends with the junctions nothing here solves yet, a biased one and an
-interacting one, and shows how each is refused.
+`11` to `14` use `"NEGF"` and the exact scattering matrix, the tools that read a
+superconducting lead, on non-interacting devices, and grade them against
+closed forms. `12` ends with the junctions nothing here solves yet, a biased
+one and an interacting one, and shows how each is refused.
 
 ## Which method to use
 

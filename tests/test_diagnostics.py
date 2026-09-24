@@ -16,12 +16,21 @@ import pytest
 import systems
 
 from qmeqng import RTD, solve
+from qmeqng.result import StationaryState
 from qmeqng.diagnostics import (
     Diagnostics,
     DomainError,
     diagnose,
     splitting_over_broadening,
 )
+
+
+def _with_density(result, density):
+    """The same result with its density matrix replaced, to break a screen."""
+    return replace(
+        result, state=StationaryState(result.system, density, result.escape_rates),
+    )
+
 
 
 @pytest.fixture(scope="module")
@@ -56,7 +65,7 @@ def test_the_diagnostics_property_is_the_module_function(clean):
 
 
 def test_a_broken_trace_is_reported(clean):
-    broken = replace(clean, density=clean.density * 1.01)
+    broken = _with_density(clean, clean.density * 1.01)
     problems = broken.diagnostics.problems()
     assert any("trace" in line for line in problems)
     with pytest.raises(DomainError, match="not normalised"):
@@ -66,7 +75,7 @@ def test_a_broken_trace_is_reported(clean):
 def test_a_non_hermitian_density_matrix_is_reported(clean):
     density = clean.density.copy()
     density[0, 1] += 0.01j
-    problems = replace(clean, density=density).diagnostics.problems()
+    problems = _with_density(clean, density).diagnostics.problems()
     assert any("Hermitian" in line for line in problems)
 
 
@@ -74,7 +83,7 @@ def test_a_negative_population_is_reported(clean):
     density = clean.density.copy()
     density[0, 0] = -0.05
     density[1, 1] += 0.05
-    problems = replace(clean, density=density).diagnostics.problems()
+    problems = _with_density(clean, density).diagnostics.problems()
     assert any("physical region" in line for line in problems)
 
 
@@ -82,7 +91,7 @@ def test_the_negativity_is_relative_to_the_largest_population(clean):
     """A negative population a thousand times smaller than the largest is not
     a failure: the truncation is allowed to put a little weight below zero."""
     density = _slightly_negative(clean.density)
-    diagnostics = replace(clean, density=density).diagnostics
+    diagnostics = _with_density(clean, density).diagnostics
     assert diagnostics.negativity == pytest.approx(1.0e-6, rel=1e-3)
     assert diagnostics.problems() == []
 
@@ -252,8 +261,7 @@ def test_a_gkls_generator_eliminates_nothing():
 
 def test_the_limits_are_arguments_not_constants(clean):
     """A caller caching a reference key wants a stricter bound than a sweep."""
-    diagnostics = replace(
-        clean, density=_slightly_negative(clean.density)
+    diagnostics = _with_density(clean, _slightly_negative(clean.density)
     ).diagnostics
     assert diagnostics.problems() == []
     assert diagnostics.problems(max_negativity=1.0e-9) != []
@@ -264,7 +272,7 @@ def test_the_limits_are_arguments_not_constants(clean):
 def test_problems_are_ordered_worst_first(clean):
     density = clean.density.copy()
     density[0, 1] += 1.0e-9j
-    broken = replace(clean, density=density * 1.5)
+    broken = _with_density(clean, density * 1.5)
     problems = broken.diagnostics.problems()
     assert len(problems) >= 2
     assert "trace" in problems[0]

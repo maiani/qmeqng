@@ -261,21 +261,49 @@ def diagnose(result: Result) -> Diagnostics:
     Diagnostics
         The measured screens; nothing is raised until ``check()`` is called.
     """
-    system = result.system
-    density = np.asarray(result.density)
-    populations = np.real(np.diag(density))
-    largest = float(np.max(np.abs(density))) if density.size else 0.0
-    most_negative = float(np.min(populations)) if populations.size else 0.0
-
-    rates = np.asarray(result.escape_rates, dtype=float)
-    coupling = _relative(
-        float(np.max(rates)) if rates.size else 0.0,
-        float(np.min(system.temperature)),
-    )
+    gaussian = result.correlation is not None
+    source = result.problem if result.problem is not None else result.system
+    if gaussian:
+        # The exact solver's state is Gaussian, fixed by its single-particle
+        # correlations, and screened through them: the doubled correlation
+        # must be Hermitian with its natural occupations in [0, 1]. Its trace
+        # is one by construction, and nothing 2^n square is formed.
+        doubled = _doubled(result.correlation, result.anomalous_correlation)
+        largest = max(float(np.max(np.abs(doubled))), np.finfo(float).tiny)
+        occupations = np.linalg.eigvalsh(0.5 * (doubled + doubled.conj().T))
+        trace_deviation = 0.0
+        hermiticity = _relative(
+            float(np.max(np.abs(doubled - doubled.conj().T))), largest
+        )
+        most_negative = float(min(occupations.min(), 1.0 - occupations.max()))
+        negativity = max(0.0, -most_negative)
+        widths = np.linalg.eigvalsh(_width_matrix(source))
+        coupling = _relative(float(widths.max()), float(np.min(source.temperature)))
+        gap_ratio = np.inf
+    else:
+        system = result.system
+        density = np.asarray(result.density)
+        populations = np.real(np.diag(density))
+        largest = float(np.max(np.abs(density))) if density.size else 0.0
+        most_negative = float(np.min(populations)) if populations.size else 0.0
+        trace_deviation = abs(float(np.trace(density).real) - 1.0)
+        hermiticity = _relative(
+            float(np.max(np.abs(density - density.conj().T))), largest
+        )
+        negativity = _relative(
+            max(0.0, -most_negative),
+            float(np.max(populations)) if populations.size else 0.0,
+        )
+        rates = np.asarray(result.escape_rates, dtype=float)
+        coupling = _relative(
+            float(np.max(rates)) if rates.size else 0.0,
+            float(np.min(system.temperature)),
+        )
+        gap_ratio = splitting_over_broadening(system.energies, system.charges, rates)
 
     # Conservation laws exist only when each counter is one channel. An
     # arbitrary linear combination has no reason to sum to anything.
-    per_channel = tuple(result.counters) == tuple(system.channel_names)
+    per_channel = tuple(result.counters) == tuple(source.channel_names)
     imbalance = None
     if per_channel and result.current_array.size:
         currents = np.asarray(result.current_array, dtype=float)
@@ -301,19 +329,12 @@ def diagnose(result: Result) -> Diagnostics:
             )
 
     return Diagnostics(
-        trace_deviation=abs(float(np.trace(density).real) - 1.0),
-        hermiticity=_relative(
-            float(np.max(np.abs(density - density.conj().T))), largest
-        ),
+        trace_deviation=trace_deviation,
+        hermiticity=hermiticity,
         min_population=most_negative,
-        negativity=_relative(
-            max(0.0, -most_negative),
-            float(np.max(populations)) if populations.size else 0.0,
-        ),
+        negativity=negativity,
         coupling_ratio=coupling,
-        min_gap_ratio=splitting_over_broadening(
-            system.energies, system.charges, rates
-        ),
+        min_gap_ratio=gap_ratio,
         eliminated_coherences=int(result.eliminated_coherences),
         dropped_coherences=int(result.dropped_coherences),
         dropped_coherence_weight=float(result.dropped_coherence_weight),
@@ -323,6 +344,21 @@ def diagnose(result: Result) -> Diagnostics:
         covariance_row_sum=row_sum,
         covariance_min_eigenvalue=min_eigenvalue,
     )
+
+
+def _doubled(correlation: np.ndarray, anomalous: np.ndarray | None) -> np.ndarray:
+    """``[[C, F], [F^dag, 1 - C^T]]``, the Nambu correlation."""
+    n = correlation.shape[0]
+    anomalous = np.zeros((n, n)) if anomalous is None else anomalous
+    return np.block([
+        [correlation, anomalous], [anomalous.conj().T, np.eye(n) - correlation.T],
+    ])
+
+
+def _width_matrix(source) -> np.ndarray:
+    """``sum_c Gamma_c = g^T conj(g)`` over the modes, from the channel couplings."""
+    couplings = np.asarray(source.couplings, dtype=complex)
+    return couplings.T @ couplings.conj()
 
 
 def splitting_over_broadening(

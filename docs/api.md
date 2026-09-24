@@ -12,6 +12,15 @@ Hamiltonian written as an operator expression, and one channel per reservoir. It
 is the contract every kernel consumes, and the high-level layer is a way of
 producing one — never in the path of the physics.
 
+Both layers **define** a problem; neither solves it. What either produces is a
+`Problem`: the Hamiltonian as one-body and two-body terms over named modes, and
+the channels. Defining one allocates nothing that grows with the Fock space, so a
+problem of any size can be written down and inspected. Each method builds what
+it needs when it solves it, and a size limit is met there: the kernel methods
+build the many-body eigensystem and refuse, before allocating, when it would
+not fit; the exact solver reads the single-particle terms and never builds a
+Fock space.
+
 Use the high-level layer until it cannot say what you mean; then drop a level
 and lose nothing. Every example in this file runs: `tests/test_docs_sync.py`
 executes the Python blocks of each page in order, so a block that stops working
@@ -49,14 +58,29 @@ three components, per site or shared. `spins=None` makes the model spinless.
 
 Every per-site argument takes a scalar to broadcast or a mapping to vary.
 
+A hopping is a scalar, which conserves spin, or a `2 x 2` matrix over the spin
+labels, `sum_{ss'} T[s, s'] d†_{as} d_{bs'} + h.c.`, which is how spin–orbit
+coupling enters: as a spin rotation of the tunnel amplitude.
+
+```python
+import numpy as np
+
+sigma_y = np.array([[0.0, -1.0j], [1.0j, 0.0]])
+# Spin-conserving amplitude w and spin-flip amplitude w_so, the rotation a
+# Rashba field gives a bond.
+rashba = 0.2 * np.eye(2) + 0.05j * sigma_y
+wire = ng.Hubbard(sites=("L", "R"), hopping={("L", "R"): rashba}, zeeman=0.4)
+```
+
 | constructor or method | what it gives |
 |---|---|
 | `Hubbard.chain(n, hopping=..., ...)` | sites `s1..sn` in a line |
 | `Hubbard.ring(n, hopping=..., ...)` | the same, with the closing bond |
 | `Hubbard(sites=[...], hopping={...})` | any graph at all |
 | `model.gated(gate)` | the same model with every level lowered by `gate` |
-| `model.space()`, `model.hamiltonian(space)` | the pieces, if you want them |
-| `model.wire(leads)` | the `System`: diagonalise, attach the channels |
+| `model.one_body()`, `model.two_body()` | the Hamiltonian as terms |
+| `model.space()`, `model.hamiltonian(space)` | the Fock space and the operator, if you want them |
+| `model.wire(leads)` | the `Problem`: the terms and the leads' channels, nothing diagonalised |
 
 **`Lead(name, mu, temperature, coupling, spins, delta, zeeman)`** — one
 *physical* reservoir. It expands to one `Channel` per spin, because spin-up and
@@ -225,7 +249,33 @@ Josephson effect, whose gap phases wind in time; it is described, and every
 stationary method refuses it. The same holds throughout the package: a
 `System` states the problem, and a method that cannot solve it says so.
 
-**`System`** — what every kernel consumes, and the only thing they consume. Two
+**`Problem(modes, one_body, channels, two_body={}, offset=0.0)`** — a problem as
+terms. `one_body[p, q]` multiplies `d†_p d_q` over `modes`; `two_body` maps
+`(p, q, r, s)` to `V` for `V d†_p d†_q d_r d_s`, so a density–density term
+`V n_p n_q` is `(p, q, q, p): V`, and the sum is checked to be Hermitian;
+`channels` are `Channel` and `SuperconductingChannel` entries. It carries what a
+method reads off it — `channel_names`, `mu`, `temperature`, `couplings`,
+`pairing`, `band_offset` — and `problem.system()`, the many-body eigensystem,
+which is built once, on request, and refused with `BasisTooLargeError` before
+anything is allocated when its dense matrices would not fit
+(`problem.fock_bytes()`). `Hubbard.wire` returns one, and one can be written
+directly at any size:
+
+```python
+# Sixty modes: a Fock space of dimension 2^60, which is never built.
+chain = ng.Problem(
+    modes=tuple(f"s{i}" for i in range(60)),
+    one_body=np.diag(np.full(59, 0.5), 1) + np.diag(np.full(59, 0.5), -1),
+    channels=[
+        ng.Channel("L", mu=+0.1, temperature=0.05, coupling={"s0": 0.3}),
+        ng.Channel("R", mu=-0.1, temperature=0.05, coupling={"s59": 0.3}),
+    ],
+)
+ng.solve(chain, "NEGF", counting=False).current["L"]   # exact
+```
+
+**`System`** — what every kernel consumes, and the only thing they consume: the
+many-body eigensystem. Three ways to get one: `problem.system()`, and two
 constructors, because the core must be testable without any model:
 
 ```python
@@ -250,11 +300,14 @@ kept so an operator given in the Fock basis can be rotated for
 
 ## Solving
 
-`solve(system, method="RTD2", *, counters=None, counting=True)` is a function of
-its arguments. It mutates nothing and returns a frozen `Result`; running a
-second method on the same system is another call, not a state change. `counters`
-defaults to one per channel. `counting=False` skips the second cumulant, which
-avoids the counting integrals and the pseudo-inverse.
+`solve(problem, method="RTD2", *, counters=None, counting=True)` is a function
+of its arguments. It takes a `Problem` or a `System`, mutates nothing and returns
+a frozen `Result`; running a second method on the same problem is another call,
+not a state change. A kernel method builds the problem's eigensystem here, and a
+problem too large for it raises `BasisTooLargeError` here; `"NEGF"` solves the
+single-particle terms. `counters` defaults to one per channel. `counting=False`
+skips the second cumulant, which avoids the counting integrals and the
+pseudo-inverse.
 
 **`Method`** — one class per approach, carrying only its own options, so no
 argument can be silently irrelevant:
@@ -278,7 +331,9 @@ stops being right, is [a page of its own](methods.md).
 
 | member | meaning |
 |---|---|
-| `density` | `(n, n)` complex density matrix in the eigenbasis |
+| `density` | `(n, n)` complex density matrix in the eigenbasis; for `NEGF`, the Gaussian state formed when first read |
+| `correlation`, `anomalous_correlation` | `NEGF` only: `<d_k† d_j>` and `<d_k d_j>` over the problem's modes, which fix its Gaussian state at any size |
+| `state`, `problem` | the stationary state, and the problem solved (`None` for a `System`) |
 | `populations` | its real diagonal |
 | `current` | `dict[counter, float]`, particle current into the device |
 | `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
@@ -317,6 +372,47 @@ result.diagnostics.problems(max_negativity=1e-9) # a stricter positivity bound
 ```
 
 ---
+
+## Exact single-particle quantities
+
+For a non-interacting problem, `"NEGF"` gives what the stationary state gives.
+Behind it are the energy-resolved quantities a spectroscopy reads, in the
+doubled form that makes a superconducting lead nothing special:
+
+- `greens_function(problem, energies)` — the retarded `G^r(E)`, `(K, 2n, 2n)` in
+  the basis `(d_1 .. d_n, d_1† .. d_n†)`; `-Im G[:, j, j] / pi` is the local
+  density of states of mode `j`.
+- `scattering_matrix(problem, energies)` — a `ScatteringMatrix` over the normal
+  channels, particles first, then holes. `block(to, from_, kind)` and
+  `probability(to, from_, kind)` resolve it, with `kind` naming the outgoing
+  component and then the incoming one (`"he"`: an electron that leaves as a
+  hole, Andreev reflection within a lead and crossed Andreev reflection
+  between two); `conductance(to, from_)` is `dI_to/dV_from` at zero
+  temperature, `N delta - T^ee + T^he` in units of `e^2/h`; `absorption(from_)`
+  is what enters a superconductor as quasiparticles, zero inside every gap.
+
+A channel set is a channel name, a list of them, or a `Lead`. Energies are
+measured from the superconductors' chemical potential. Both take a `Problem`
+of any size, or a `System` built from a Hamiltonian.
+
+```python
+# Two spin-polarised dots, coupled by hopping and by a superconductor whose
+# two components reach one dot each, which pairs them with pair^2 / 2.
+pair = np.sqrt(2 * 0.1)
+kitaev = ng.Problem(
+    modes=("1", "2"),
+    one_body=np.array([[0.0, 0.1], [0.1, 0.0]]),
+    channels=[
+        ng.Channel("L", mu=0.0, temperature=0.01, coupling={"1": 0.1}),
+        ng.Channel("R", mu=0.0, temperature=0.01, coupling={"2": 0.1}),
+        ng.SuperconductingChannel(("S.1", "S.2"), mu=0.0, temperature=0.01,
+                                  coupling=({"1": pair}, {"2": pair}), delta=1e3),
+    ],
+)
+s = ng.scattering_matrix(kitaev, [0.0])
+s.conductance("L", "L")   # ~2: the zero-bias peak of a Majorana pair
+s.conductance("L", "R")   # ~0: t = Delta, no charge crosses
+```
 
 ## Sweeping the coupling
 
@@ -384,7 +480,8 @@ ignored.
 ## Interface guarantees
 
 1. **Results are explicit fields.** Every result is a field of the frozen
-   `Result` dataclass; there is no attribute-routing layer.
+   `Result` dataclass, or a property reading one; there is no attribute-routing
+   layer.
 
 2. **Options belong to the method that uses them.** There are no accepted but
    inactive arguments.
@@ -405,7 +502,7 @@ ignored.
    be mistaken for a successful result carrying a flag.
 
 8. **Models and results are immutable.** Changing a parameter constructs a new
-   `System`; it cannot invalidate an earlier `Result`.
+   `Problem`; it cannot invalidate an earlier `Result`.
 
 9. **The flat-band kernels are cutoff-free.** The bandwidth logarithm is
    dropped analytically because it is proportional to the identity in each
@@ -413,6 +510,12 @@ ignored.
    no band-edge case to handle, and the numerical parameters that remain — the
    contour reach of the pole expansion, the coherence threshold — are
    *convergence* parameters, with tests asserting the answer stops moving.
+
+10. **Defining is not solving.** A `Problem` of any size can be defined, and
+    nothing that grows with its Fock space is allocated until a method needs it:
+    the many-body eigensystem when a kernel method solves, a Gaussian state's
+    density matrix when a result is read. A size limit raises there, with the
+    size it would have needed, never at definition.
 
 ---
 

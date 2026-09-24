@@ -32,11 +32,31 @@ leads attached wherever you like::
 lower layer cannot, and they exist because writing four channels and a
 Jordan--Wigner expression by hand for every sweep point is not clarifying.
 
-## The low-level layer: say what the operators are
+``chain.wire(leads)`` is a :class:`~qmeqng.problem.Problem`: the Hamiltonian as
+one-body and two-body terms, and the channels. Defining one diagonalises
+nothing, so a model of any size can be wired; each method builds what it needs
+when it solves it, and a size limit is met there.
 
-For a Hamiltonian the high-level layer cannot express -- a pair term, a
-spin-orbit coupling, anything at all -- build the operator directly and hand
-the core an eigensystem::
+## The low-level layer: say what the terms are, or the operators
+
+A :class:`~qmeqng.problem.Problem` can be written directly, from a one-body
+matrix, two-body terms and channels, at any size::
+
+    import numpy as np
+
+    channels = [
+        ng.Channel("L", mu=+0.2, temperature=0.05, coupling={"a": 0.1}),
+        ng.Channel("R", mu=-0.2, temperature=0.05, coupling={"b": 0.1}),
+    ]
+    problem = ng.Problem(
+        modes=("a", "b"),
+        one_body=np.array([[0.3, 0.2 + 0.1j], [0.2 - 0.1j, 0.0]]),
+        channels=channels,
+    )
+    exact = ng.solve(problem, "NEGF")
+
+For a Hamiltonian that is not a sum of such terms, build the operator
+directly and hand the core an eigensystem::
 
     space = ng.FockSpace(["a", "b"])
     hamiltonian = (
@@ -44,16 +64,13 @@ the core an eigensystem::
         + (0.2 + 0.1j) * space.transfer("a", "b")
         + (0.2 - 0.1j) * space.transfer("b", "a")
     )
-    channels = [
-        ng.Channel("L", mu=+0.2, temperature=0.05, coupling={"a": 0.1}),
-        ng.Channel("R", mu=-0.2, temperature=0.05, coupling={"b": 0.1}),
-    ]
     system = ng.System.from_hamiltonian(space, hamiltonian, channels)
     result = ng.solve(system, ng.RTD(order=2, coherences="auto"))
 
-A BCS lead is one :class:`~qmeqng.system.SuperconductingChannel` in that list:
-two components tied by a gap, which ``Lead(..., delta=...)`` also builds. No
-method solves one yet, and every method says so rather than dropping the gap.
+A BCS lead is one :class:`~qmeqng.system.SuperconductingChannel` in a channel
+list: two components tied by a gap, which ``Lead(..., delta=...)`` also builds.
+``"NEGF"`` solves it for a non-interacting device, and every other method says
+it cannot rather than dropping the gap.
 
 :class:`~qmeqng.system.System` is the contract every kernel consumes, and it
 also takes plain arrays -- ``System(energies=..., charges=..., amplitudes=...,
@@ -72,6 +89,7 @@ from .leads import Lead, channels_of, counters_of, dark_mode_number
 # -- low-level layer: the operator algebra and the kernel contract -----------
 from .fockspace import FockSpace, Operator, spin_orbital_names
 from .kernel import BasisTooLargeError, Kernel, PairBasis
+from .problem import Problem
 from .system import Channel, SuperconductingChannel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
@@ -80,6 +98,7 @@ from .methods import (
 )
 from .observables import StationaryStateError
 from .sweep import solve_coupling_sweep
+from .exact import ScatteringMatrix, greens_function, scattering_matrix
 
 __version__ = "0.0.1.dev0"
 
@@ -98,6 +117,7 @@ __all__ = [
     "Kernel",
     "Operator",
     "PairBasis",
+    "Problem",
     "SuperconductingChannel",
     "System",
     "SystemError",
@@ -113,5 +133,9 @@ __all__ = [
     "ULE",
     "solve",
     "solve_coupling_sweep",
+    # exact single-particle quantities
+    "ScatteringMatrix",
+    "greens_function",
+    "scattering_matrix",
     "__version__",
 ]
