@@ -105,6 +105,12 @@ if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
 
 TWO_PI = 2.0 * math.pi
 
+# Quadrature breakpoints closer than this, relative to their size, are merged.
+# The breakpoints are |first| and |second|, which coincide to roundoff for a
+# particle-hole symmetric pair; quad then gets a subinterval of width ~1e-15,
+# fails on it, and returns the correction several per cent off.
+BREAKPOINT_TOLERANCE = 1.0e-9
+
 # Bohr frequencies closer than this, in units of temperature, are one group for
 # the secular closure. Davies' limit is not uniform in the level spacing, so
 # this is a modelling choice and it is exposed rather than hidden.
@@ -146,10 +152,13 @@ def ule_shift_correction(first: float, second: float) -> float:
                       - math.sqrt(float(expit(value-second)))) ** 2
 
     reach = max(400.0, abs(first)+80.0, abs(second)+80.0)
+    points: list[float] = []
+    for value in sorted(abs(x) for x in (first, second) if abs(x) > 1e-13):
+        if not points or value - points[-1] > BREAKPOINT_TOLERANCE * max(1.0, value):
+            points.append(value)
     result, _ = quad(
         lambda value: (numerator(value)-numerator(-value))/value,
-        1.0e-13, reach,
-        points=sorted({abs(x) for x in (first, second) if abs(x) > 1e-13}),
+        1.0e-13, reach, points=points or None,
         limit=400, epsabs=1.0e-13, epsrel=1.0e-11,
     )
     return float(result)

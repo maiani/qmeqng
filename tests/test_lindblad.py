@@ -171,6 +171,58 @@ def test_the_ule_correction_is_symmetric_in_its_arguments():
         lindblad.ule_shift_correction(second, first), rel=1e-9)
 
 
+def cauchy_ule_correction(first, second):
+    """The same principal value by a different algorithm: QAWC takes the 1/v
+    weight exactly, with no fold onto v > 0 and no breakpoints."""
+    from scipy.integrate import quad
+    from scipy.special import expit
+
+    def numerator(v):
+        return 0.5 * (np.sqrt(expit(v - first)) - np.sqrt(expit(v - second))) ** 2
+
+    reach = max(abs(first), abs(second)) + 60.0
+    return quad(numerator, -reach, reach, weight="cauchy", wvar=0.0,
+                limit=500, epsabs=1e-14)[0]
+
+
+@pytest.mark.parametrize("first,second", [
+    (0.0499999999999981, -0.04999999999999977),  # the pair that exposed it
+    (2.0000000000001, -2.0),
+    (-7.5, 7.5000000001),
+    (26.0, -25.99999999999999),
+])
+def test_the_ule_correction_survives_a_particle_hole_symmetric_pair(first, second):
+    """``|first|`` and ``|second|`` equal to roundoff used to be two breakpoints
+    a roundoff apart; quad failed on the sliver between them and returned the
+    correction several per cent off, with an IntegrationWarning."""
+    import warnings
+
+    from scipy.integrate import IntegrationWarning
+
+    lindblad.ule_shift_correction.cache_clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", IntegrationWarning)
+        value = lindblad.ule_shift_correction(first, second)
+    assert value == pytest.approx(cauchy_ule_correction(first, second), rel=1e-9)
+
+
+def test_the_ule_current_is_particle_hole_symmetric_through_its_lamb_shift():
+    """A spinless double dot is its own particle-hole mirror about
+    ``eps = -U/2``, so the ULE current at ``eps`` and at ``-U - eps`` must agree.
+    At ``eps = -5.2`` the Lamb shift meets the symmetric pair above, and the
+    mirror images used to differ by ``1e-5``."""
+    def current(energy):
+        dot = ng.Hubbard(sites=("l", "r"), energy=energy, hopping={("l", "r"): 0.01},
+                         interaction={("l", "r"): 5.0}, spins=None)
+        leads = ng.biased([
+            ng.Lead("L", mu=0.0, temperature=0.2, coupling={"l": 0.1}, spins=None),
+            ng.Lead("R", mu=0.0, temperature=0.2, coupling={"r": 0.1}, spins=None),
+        ], bias=0.4)
+        return ng.solve(dot.wire(leads), "ULE", counting=False).current["L"]
+
+    assert current(-5.2) == pytest.approx(current(0.2), rel=1e-12)
+
+
 def test_unknown_lamb_shift_weights_are_refused(system):
     with pytest.raises(ValueError, match="unknown Lamb-shift weight"):
         lindblad.lamb_shift(system, "whatever")
