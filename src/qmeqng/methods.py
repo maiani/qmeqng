@@ -29,7 +29,7 @@ from . import diagnostics, lindblad, noninteracting, observables
 from . import reduce as reduction_module
 from .kernel import Kernel, PairBasis
 from .result import Result
-from .rtd.first_order import first_order_kernel
+from .rtd.first_order import dropped_coherence_weight, first_order_kernel
 from .rtd.second_order import second_order_kernel
 from .system import System
 
@@ -592,7 +592,15 @@ def _rtd_result(
         None if cumulant_order is None
         else observables.higher_cumulants(reduced, weights, cumulant_order)
     )
+    # At order 1 a coherence that is not retained is dropped, not eliminated;
+    # at order 2 it is eliminated, which the gap screen covers instead.
+    dropped, dropped_weight = (
+        dropped_coherence_weight(system, rates, layout.retained_coherences)
+        if method.order < 2 else (0, 0.0)
+    )
     return Result(
+        dropped_coherences=dropped,
+        dropped_coherence_weight=dropped_weight,
         cumulant_array=cumulant_array,
         energy_covariance_array=energy_covariance,
         energy_array=energies,

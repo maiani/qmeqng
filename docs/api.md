@@ -230,9 +230,10 @@ derived in. `problems()` returns one sentence per failed screen and `check()`
 raises. Two kinds, kept apart: *identities* (trace, Hermiticity, positivity,
 current conservation, a symmetric positive-semidefinite covariance with
 zero row sums), whose violation is a defect; and *domain conditions*
-(`Gamma_max/T`, and the smallest same-charge splitting over the broadening),
-whose violation means nothing is wrong with the code and the answer is still
-wrong. The coupling screen is skipped for `NEGF`, which is exact at any
+(`Gamma_max/T`; the smallest same-charge splitting over the broadening, where
+coherences were eliminated; and, where a closure dropped coherences, how large
+they would have been had they been kept), whose violation means nothing is
+wrong with the code and the answer is still wrong. The coupling screen is skipped for `NEGF`, which is exact at any
 coupling; its `coupling_ratio` is still reported. The limits are arguments, because caching a reference value deserves a
 stricter bound than plotting a sweep.
 

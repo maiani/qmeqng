@@ -104,6 +104,7 @@ import numpy as np
 
 from .. import specfunc
 from ..kernel import EnergyMoments, Kernel, PairBasis
+from ..observables import StationaryStateError, stationary_state
 from ..system import System
 
 PI = math.pi
@@ -854,4 +855,101 @@ def first_order_kernel(
         n_channels=system.n_channels,
         lead_blocks=lead_blocks,
         energy_moments=energy_moments,
+    )
+
+
+# Pairs split by more than this many largest escape rates are left out of the
+# estimate: a coherence driven at rate ~Gamma and detuned by dE settles at
+# ~Gamma/dE of the populations, below any threshold worth reading.
+_WEIGHT_REACH = 50.0
+
+# Splittings below this, relative to the energy scale, are an exact degeneracy.
+_EXACT_DEGENERACY = 256.0 * float(np.finfo(float).eps)
+
+
+def dropped_coherence_weight(
+    system: System, rates: np.ndarray, kept: np.ndarray,
+) -> tuple[int, float]:
+    """How large the coherences a closure drops would be, had they been kept.
+
+    A closure that drops a same-charge coherence -- first-order RTD drops every
+    one, the secular generator those between split states -- assumes it would
+    stay small. This measures that directly: the first-order kernel is solved
+    with the dropped coherences near degeneracy *kept*, and the largest of them
+    is reported relative to the largest population. That is zero for a
+    coherence nothing drives, such as the spin coherence of a spin-conserving
+    model, which a splitting alone would flag; of order ``Gamma / dE`` for a
+    driven pair far from degeneracy; and of order one for a driven degenerate
+    pair, where dropping it changes the answer outright. If keeping them leaves
+    the stationary state non-unique, the weight is ``inf``: the closure has
+    hidden a conserved quantity by discarding the coherence that shows it.
+
+    Only coherences split by less than ``_WEIGHT_REACH`` times the largest
+    escape rate, and driven by some channel, are built, so a model without near
+    degeneracies pays nothing. If one of them is exactly degenerate, every
+    coherence is kept instead, because a subset can break the symmetry that
+    would reveal the non-unique state.
+
+    Parameters
+    ----------
+    system
+        The eigensystem and its channels.
+    rates
+        ``(n_states,)`` escape rates.
+    kept
+        Positions, in ``PairBasis.from_charges(system.charges)``, of the
+        coherences the closure keeps; every other coherence is dropped.
+
+    Returns
+    -------
+    tuple
+        ``(n_dropped, w)``.
+    """
+    basis = PairBasis.from_charges(system.charges)
+    n_populations = basis.n_populations
+    coherences = np.arange(n_populations, basis.size)
+    dropped = np.setdiff1d(coherences, np.asarray(kept, dtype=int))
+    rates = np.asarray(rates, dtype=float)
+    largest = float(rates.max(initial=0.0))
+    if dropped.size == 0 or largest == 0.0:
+        return int(dropped.size), 0.0
+    first, second = basis.pairs[dropped, 0], basis.pairs[dropped, 1]
+    energies = system.energies
+    near = np.abs(energies[first] - energies[second]) < _WEIGHT_REACH * largest
+    # A coherence (a, b) is driven only if some channel connects a and b to a
+    # common state k. The routes through a lower and through a higher charge
+    # carry different Fermi weights in the kernel, so each is kept apart, and
+    # the modulus is taken per channel: two routes, or two leads, can cancel in
+    # a plain sum exactly when the coherence matters.
+    amplitudes = system.amplitudes
+    charges = system.charges
+    overlap = np.zeros((system.n_states, system.n_states))
+    for step in (-1, +1):
+        route = amplitudes * (charges[None, :] == charges[:, None] + step)[None]
+        overlap += np.abs(np.einsum("cak,ckb->cab", route, amplitudes)).sum(axis=0)
+    scale = max(float(overlap.max(initial=0.0)), np.finfo(float).tiny)
+    driven = overlap[first, second] > 1e-12 * scale
+    candidates = dropped[near & driven]
+    if candidates.size == 0:
+        return int(dropped.size), 0.0
+    # At an exact degeneracy the closure's answer rests on an arbitrary basis,
+    # and a conserved quantity hidden there shows only when every coherence is
+    # kept -- a subset breaks the symmetry that would make the state non-unique.
+    exact = np.abs(energies[basis.pairs[candidates, 0]] - energies[basis.pairs[candidates, 1]])
+    if np.any(exact <= _EXACT_DEGENERACY * max(float(np.abs(energies).max()), 1.0)):
+        candidates = coherences
+    subset = np.concatenate([np.arange(n_populations), candidates])
+    generator = (
+        first_order_kernel(system, basis, candidates).total
+        + basis.free_liouvillian(energies)
+    )[np.ix_(subset, subset)]
+    trace = np.zeros(subset.size)
+    trace[:n_populations] = 1.0
+    try:
+        state = stationary_state(generator, trace)
+    except StationaryStateError:
+        return int(dropped.size), float("inf")
+    populations = np.abs(state[:n_populations])
+    return int(dropped.size), float(
+        np.abs(state[n_populations:]).max() / populations.max()
     )

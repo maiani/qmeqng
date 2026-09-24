@@ -98,6 +98,7 @@ from scipy.special import expit
 from . import observables, reduce, specfunc
 from .kernel import Kernel, PairBasis
 from .result import Result
+from .rtd.first_order import dropped_coherence_weight
 from .system import System
 
 if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
@@ -468,6 +469,18 @@ def solve_gkls(
 
     density = basis.unpack(state, system.n_states)
     density = 0.5 * (density + density.conj().T)
+    rates = reduce.escape_rates(generator[basis.populations, basis.populations])
+    # The secular generator gives a coherence a source only inside a Bohr group,
+    # so between split states it drops them; the ULE keeps every one.
+    dropped, dropped_weight = 0, 0.0
+    if secular:
+        coherences = np.arange(basis.n_populations, basis.size)
+        split = np.abs(
+            system.energies[basis.pairs[coherences, 0]]
+            - system.energies[basis.pairs[coherences, 1]]
+        )
+        kept = coherences[split <= BOHR_TOLERANCE * float(np.min(system.temperature))]
+        dropped, dropped_weight = dropped_coherence_weight(system, rates, kept)
     energy_covariance = None
     if energy and counting:
         pinned = replace(kernel, energy_moments=observables.pinned_energy_moments(
@@ -492,10 +505,10 @@ def solve_gkls(
         current_array=currents,
         noise_array=covariance,
         retained_coherences=basis.n_coherences,
-        escape_rates=reduce.escape_rates(
-            generator[basis.populations, basis.populations]
-        ),
-        # A GKLS generator retains every coherence, so nothing is eliminated and
-        # the bare-splitting condition does not apply.
+        escape_rates=rates,
+        # A GKLS generator retains every coherence as a variable, so nothing is
+        # eliminated and the bare-splitting condition does not apply.
         eliminated_coherences=0,
+        dropped_coherences=dropped,
+        dropped_coherence_weight=dropped_weight,
     )

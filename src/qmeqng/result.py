@@ -30,7 +30,12 @@ class Result:
     ``eliminated_coherences`` counts the coherences that were Schur-complemented
     away by dividing by a bare splitting. It is zero for a first-order kernel,
     which drops coherences rather than eliminating them, and for a GKLS
-    generator, which retains all of them.
+    generator, which retains all of them. ``dropped_coherences`` counts the ones
+    a closure discards instead -- every coherence at first order, those between
+    non-degenerate states for the secular generator -- and
+    ``dropped_coherence_weight`` is how large they would have been, relative
+    to the largest population, from
+    :func:`qmeqng.rtd.first_order.dropped_coherence_weight`.
 
     ``weak_coupling`` is whether the method is an expansion in ``Gamma``. It is
     ``False`` for ``"NEGF"``, which is exact at any coupling, and it is what
@@ -46,6 +51,8 @@ class Result:
     retained_coherences: int
     escape_rates: np.ndarray
     eliminated_coherences: int = 0
+    dropped_coherences: int = 0
+    dropped_coherence_weight: float = 0.0
     energy_array: np.ndarray | None = None
     heat_array: np.ndarray | None = None
     weak_coupling: bool = True

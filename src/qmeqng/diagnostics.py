@@ -17,9 +17,10 @@ either in this package or in the truncation, and the magnitude says which.
 Roundoff is ``1e-15``; a truncation artefact is much larger and scales with the
 coupling.
 
-**Domain conditions.** ``Gamma_max / T`` and the ratio of the smallest
-same-charge splitting to the broadening. These are not violated identities; they
-are the inequalities the derivation assumed. Nothing is wrong with the code when
+**Domain conditions.** ``Gamma_max / T``, the ratio of the smallest same-charge
+splitting to the broadening where coherences were eliminated, and the weight of
+the coherences a closure dropped. These are not violated identities; they are
+the inequalities the derivation assumed. Nothing is wrong with the code when
 they fail, and the answer is still wrong.
 
 :meth:`Diagnostics.problems` reports; :meth:`Diagnostics.check` raises. The
@@ -47,6 +48,9 @@ IDENTITY_TOLERANCE = 1.0e-10
 # (``reduce.DEFAULT_THRESHOLD``) and the same inequality appears here for the
 # same reason: the bare resolvent 1/(E_a - E_b) is what elimination divides by.
 MIN_GAP_RATIO = 5.0
+# The same inequality for a dropped coherence: a driven coherence settles at
+# about Gamma / splitting of the populations, so this is MIN_GAP_RATIO inverted.
+MAX_DROPPED_WEIGHT = 1.0 / MIN_GAP_RATIO
 # Gamma/T = 0.2 keeps the neglected order of a second-order kernel near 4% and
 # is the strongest coupling the convergence gate in ``tests/test_negf_orders.py``
 # grades at.
@@ -71,9 +75,7 @@ class Diagnostics:
     """Measured screens for one :class:`~qmeqng.result.Result`.
 
     Every field is a non-negative number that should be small, except
-    ``min_gap_ratio`` and ``coupling_ratio``, which are the two domain
-    inequalities and are read in opposite directions: the gap ratio should be
-    *large*, the coupling ratio *small*.
+    ``min_gap_ratio``, which should be *large*, and the two coherence counts.
 
     Fields that need information a solve did not produce are ``None`` rather
     than zero -- ``covariance_*`` without counting, and the two conservation
@@ -92,6 +94,8 @@ class Diagnostics:
     coupling_ratio: float
     min_gap_ratio: float
     eliminated_coherences: int
+    dropped_coherences: int
+    dropped_coherence_weight: float
     weak_coupling: bool
     current_imbalance: float | None
     covariance_asymmetry: float | None
@@ -105,13 +109,19 @@ class Diagnostics:
         max_negativity: float = MAX_NEGATIVITY,
         max_coupling_ratio: float = MAX_COUPLING_RATIO,
         min_gap_ratio: float = MIN_GAP_RATIO,
+        max_dropped_weight: float = MAX_DROPPED_WEIGHT,
     ) -> list[str]:
         """One sentence per failed screen, worst first; empty if all passed.
 
-        The gap ratio is checked only when coherences were actually eliminated
-        with a bare resolvent. A first-order kernel retains no coherences and
-        divides by nothing, so a tiny splitting does not threaten it; a Lindblad
-        generator keeps them all.
+        Two screens concern coherences, and they are different failures. An
+        elimination divides by the bare splitting, so it is screened by the
+        splitting-over-broadening ratio, and only when coherences were actually
+        eliminated. A closure that drops coherences -- first-order RTD, and the
+        secular generator between non-degenerate states -- divides by nothing,
+        but neglects the term an elimination would have kept, which near a
+        degeneracy is as large as the rates. That is screened by the dropped
+        weight, which is zero for a coherence nothing drives, so a spin doublet
+        of a spin-conserving model is not flagged.
 
         Parameters
         ----------
@@ -123,6 +133,9 @@ class Diagnostics:
             Largest ``Gamma / T`` the method is screened for.
         min_gap_ratio
             Smallest splitting-over-broadening an elimination may rest on.
+        max_dropped_weight
+            Largest size, relative to the largest population, that a
+            dropped coherence would have had.
 
         Returns
         -------
@@ -168,6 +181,24 @@ class Diagnostics:
                 f">= {min_gap_ratio}), and {self.eliminated_coherences} "
                 "coherences were eliminated by dividing by exactly that "
                 "splitting; retain them with coherences='auto'",
+            )
+        if self.dropped_coherences and not np.isfinite(self.dropped_coherence_weight):
+            note(
+                np.inf,
+                f"{self.dropped_coherences} coherences were dropped, and keeping "
+                "them leaves the stationary state non-unique: the closure has "
+                "hidden a decoupled sector or a conserved quantity by discarding "
+                "the coherence that shows it",
+            )
+        elif self.dropped_coherences and self.dropped_coherence_weight > max_dropped_weight:
+            note(
+                self.dropped_coherence_weight / max_dropped_weight,
+                f"{self.dropped_coherences} coherences were dropped, and kept "
+                f"the largest would be {self.dropped_coherence_weight:.2f} of the "
+                f"largest population (wanted <= {max_dropped_weight}): its states "
+                "are too close for a population-only or secular closure; keep "
+                "the coherences with Redfield, ULE or RTD(order=2, "
+                "coherences='auto')",
             )
         for value, what in (
             (self.current_imbalance, "the currents do not sum to zero"),
@@ -284,6 +315,8 @@ def diagnose(result: Result) -> Diagnostics:
             system.energies, system.charges, rates
         ),
         eliminated_coherences=int(result.eliminated_coherences),
+        dropped_coherences=int(result.dropped_coherences),
+        dropped_coherence_weight=float(result.dropped_coherence_weight),
         weak_coupling=bool(result.weak_coupling),
         current_imbalance=imbalance,
         covariance_asymmetry=asymmetry,
