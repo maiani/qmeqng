@@ -32,7 +32,7 @@ whole design: these kernels diagonalise the device exactly.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from functools import cached_property
 
 import numpy as np
@@ -465,19 +465,46 @@ class FockSpace:
         return Operator(self, total)
 
 
+SPIN_LABELS: tuple[str, str] = ("up", "dn")
+
+Site = Hashable
+
+
+def mode_name(site: Site, spin: str | None = None) -> str:
+    """``"<site>.<spin>"``, or ``"<site>"`` for a spinless site.
+
+    ``str`` spells the site, so a site may be any hashable label -- a name, an
+    integer, a lattice coordinate -- and a model and the leads that couple to it
+    cannot disagree about how its modes are spelled.
+
+    Parameters
+    ----------
+    site
+        The site label.
+    spin
+        The spin label, or ``None`` for a spinless site.
+
+    Returns
+    -------
+    str
+        The mode name.
+    """
+    return str(site) if spin is None else f"{site}.{spin}"
+
+
 def spin_orbital_names(
-    orbitals: Sequence[str], spins: Sequence[str] = ("up", "dn")
+    orbitals: Sequence[Site], spins: Sequence[str] = SPIN_LABELS
 ) -> tuple[str, ...]:
     """``("1.up", "1.dn", "2.up", ...)``: spin-orbital names, orbital-major.
 
     A naming helper, not a physics choice -- but a shared one, so that a model
     and the channels that couple to it cannot disagree about how a spin-orbital
-    is spelled.
+    is spelled. Each name is :func:`mode_name`'s.
 
     Parameters
     ----------
     orbitals
-        The orbital names, in the order they should appear.
+        The orbital labels, in the order they should appear.
     spins
         The spin labels, varying fastest.
 
@@ -486,6 +513,4 @@ def spin_orbital_names(
     tuple of str
         ``"<orbital>.<spin>"``, orbital-major.
     """
-    return tuple(
-        f"{orbital}.{spin}" for orbital in orbitals for spin in spins
-    )
+    return tuple(mode_name(orbital, spin) for orbital in orbitals for spin in spins)

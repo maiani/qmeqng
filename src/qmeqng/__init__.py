@@ -19,9 +19,9 @@ leads attached wherever you like::
     chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5,
                              charging=2.0)
     leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1},
+        ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.1},
                 spinful=True),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1},
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.1},
                 spinful=True),
     ], bias=0.4)
 
@@ -30,8 +30,8 @@ leads attached wherever you like::
     result.current["I_L"]
 
 :class:`~qmeqng.hubbard.Hubbard`, :class:`~qmeqng.leads.Lead`,
-:func:`~qmeqng.hubbard.biased`, :func:`~qmeqng.leads.counters_of` and
-:func:`~qmeqng.leads.dark_mode_number` are all of it. They build nothing the
+:func:`~qmeqng.leads.biased`, :func:`~qmeqng.leads.counters_of` and
+:func:`~qmeqng.hubbard.dark_mode_number` are all of it. They build nothing the
 lower layer cannot, and they exist because writing four channels and a
 Jordan--Wigner expression by hand for every sweep point is not clarifying.
 
@@ -86,8 +86,8 @@ record are the ``qmeq-explainer`` note, which the source cites by LaTeX label so
 the references cannot rot.
 """
 # -- high-level layer: models, leads, and the observables they suggest -------
-from .hubbard import Hubbard, biased
-from .leads import Lead, channels_of, counters_of, dark_mode_number
+from .hubbard import Hubbard, dark_mode_number
+from .leads import Lead, biased, channels_of, counters_of
 
 # -- low-level layer: the operator algebra and the kernel contract -----------
 from .fockspace import FockSpace, Operator, spin_orbital_names

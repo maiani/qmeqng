@@ -60,8 +60,8 @@ def _quiet():
 def test_wiring_diagonalises_nothing_and_a_large_problem_is_defined_at_once():
     chain = ng.Hubbard.chain(40, spinful=True, hopping=1.0, energy=0.1, charging=4.0)
     leads = [
-        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}, spinful=True),
-        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}, spinful=True),
+        ng.Lead("L", mu=0.2, temperature=0.1, coupling={1: 0.3}, spinful=True),
+        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={40: 0.3}, spinful=True),
     ]
     started = time.perf_counter()
     problem = chain.wire(leads)
@@ -86,8 +86,8 @@ def test_a_large_non_interacting_problem_is_solved_without_a_fock_space():
     """
     chain = ng.Hubbard.chain(40, spinful=True, hopping=1.0, energy=0.1)
     leads = [
-        ng.Lead("L", mu=0.2, temperature=0.1, coupling={"s1": 0.3}, spinful=True),
-        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={"s40": 0.3}, spinful=True),
+        ng.Lead("L", mu=0.2, temperature=0.1, coupling={1: 0.3}, spinful=True),
+        ng.Lead("R", mu=-0.2, temperature=0.1, coupling={40: 0.3}, spinful=True),
     ]
     problem = chain.wire(leads)
     result = ng.solve(problem, "NEGF", counters=ng.counters_of(leads, spin=False))

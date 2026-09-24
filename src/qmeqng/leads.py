@@ -8,10 +8,10 @@ electrons in the same lead share neither a Fermi function nor a counting
 statistic. That is the right physics and slightly tedious bookkeeping, so it
 lives here rather than in every caller.
 
-Nothing in this module is specific to any geometry. It knows two things: the
-``"<site>.<spin>"`` mode-naming convention that :mod:`qmeqng.hubbard` uses, and
-that charge and spin currents are the sum and the difference of a lead's two
-spin channels.
+Nothing in this module is specific to any geometry. It knows that charge and
+spin currents are the sum and the difference of a lead's two spin channels, and
+it spells the modes a lead couples to with :func:`~qmeqng.fockspace.mode_name`,
+as the model spells them.
 
 A lead with a gap is the exception to "two independent channels": the gap
 correlates its spin-up electrons with its spin-down holes, so its two spin
@@ -21,90 +21,14 @@ labels become the components of one
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .fockspace import FockSpace, Operator
+from .fockspace import SPIN_LABELS, Site, mode_name
 from .system import Channel, SuperconductingChannel
-
-SPINFUL: tuple[str, str] = ("up", "dn")
-
-FieldValue = float | Sequence[float]
-
-
-def field_vector(value: FieldValue) -> np.ndarray:
-    """A scalar means a field along z; a triple is the full vector.
-
-    Parameters
-    ----------
-    value
-        ``B_z``, or ``(B_x, B_y, B_z)``.
-
-    Returns
-    -------
-    numpy.ndarray
-        Real, ``(3,)``.
-
-    Raises
-    ------
-    ValueError
-        If ``value`` is neither a scalar nor three components.
-    """
-    if np.isscalar(value):
-        return np.array([0.0, 0.0, float(value)])
-    vector = np.asarray(value, dtype=float)
-    if vector.shape != (3,):
-        raise ValueError(
-            "a Zeeman field is a scalar (meaning Bz) or three components, "
-            f"got shape {vector.shape}"
-        )
-    return vector
-
-
-def spin_frame(field: np.ndarray) -> tuple[np.ndarray, float]:
-    """The SU(2) rotation to a field's own axis, and the signed splitting there.
-
-    ``field . sigma = U diag(s, -s) U^dagger``, with the columns of ``U`` the
-    spinors of the two components in the ``(up, dn)`` basis. A field along z
-    keeps the identity and a signed ``s = B_z``, so a collinear lead is not
-    rotated at all; any other field takes ``s = |B|`` and
-
-        U = [[cos(t/2), -e^{-i p} sin(t/2)], [e^{i p} sin(t/2), cos(t/2)]],
-
-    for the polar and azimuthal angles ``t`` and ``p`` of the field.
-
-    ``det U = 1`` is not a detail. A lead's singlet gap is
-    ``Delta c^dag_up c^dag_dn``, which in the rotated components becomes
-    ``det(U)^* Delta c^dag_+ c^dag_-``, so any other phase convention for the
-    spinors would move the superconducting phase with the field direction.
-
-    Parameters
-    ----------
-    field
-        ``(3,)`` real field.
-
-    Returns
-    -------
-    tuple
-        ``(U, s)``: complex ``(2, 2)`` with ``det U = 1``, and the splitting
-        between the first and the second component.
-    """
-    bx, by, bz = (float(component) for component in field)
-    if bx == 0.0 and by == 0.0:
-        return np.eye(2, dtype=complex), bz
-    magnitude = math.sqrt(bx * bx + by * by + bz * bz)
-    polar = math.acos(max(-1.0, min(1.0, bz / magnitude)))
-    phase = complex(math.cos(math.atan2(by, bx)), math.sin(math.atan2(by, bx)))
-    cosine, sine = math.cos(0.5 * polar), math.sin(0.5 * polar)
-    rotation = np.array(
-        [[cosine, -phase.conjugate() * sine], [phase * sine, cosine]],
-        dtype=complex,
-    )
-    return rotation, magnitude
-
+from .zeeman import FieldValue, field_vector, spin_frame
 
 @dataclass(frozen=True)
 class Lead:
@@ -118,7 +42,8 @@ class Lead:
     mu, temperature
         Shared by every channel of this lead, because they are one reservoir.
     coupling
-        ``{site: g}`` -- the amplitude to each *site*, spin diagonal. Which
+        ``{site: g}`` -- the amplitude to each *site*, keyed by the model's
+        site labels and spin diagonal. Which
         sites appear here is what fixes the geometry: both ends of a chain make
         a two-terminal wire, while coupling both leads to one site makes a dot.
         The relative phases between
@@ -149,7 +74,7 @@ class Lead:
     name: str
     mu: float
     temperature: float
-    coupling: Mapping[str, complex]
+    coupling: Mapping[Site, complex]
     spinful: bool = field(kw_only=True)
     delta: complex = 0.0
     zeeman: FieldValue = 0.0
@@ -205,7 +130,10 @@ class Lead:
                     name=self.name,
                     mu=self.mu,
                     temperature=self.temperature,
-                    coupling=dict(self.coupling),
+                    coupling={
+                        mode_name(site): amplitude
+                        for site, amplitude in self.coupling.items()
+                    },
                 )
             ]
         return [
@@ -214,11 +142,11 @@ class Lead:
                 mu=self.mu,
                 temperature=self.temperature,
                 coupling={
-                    f"{site}.{spin}": amplitude
+                    mode_name(site, spin): amplitude
                     for site, amplitude in self.coupling.items()
                 },
             )
-            for spin in SPINFUL
+            for spin in SPIN_LABELS
         ]
 
     def _superconducting_channel(self) -> SuperconductingChannel:
@@ -232,15 +160,15 @@ class Lead:
         rotation, splitting = spin_frame(field_vector(self.zeeman))
         couplings = tuple(
             {
-                f"{site}.{spin}": amplitude * rotation[row, column]
+                mode_name(site, spin): amplitude * rotation[row, column]
                 for site, amplitude in self.coupling.items()
-                for row, spin in enumerate(SPINFUL)
+                for row, spin in enumerate(SPIN_LABELS)
                 if rotation[row, column] != 0.0
             }
             for column in range(2)
         )
         return SuperconductingChannel(
-            names=tuple(f"{self.name}.{spin}" for spin in SPINFUL),
+            names=tuple(f"{self.name}.{spin}" for spin in SPIN_LABELS),
             mu=self.mu,
             temperature=self.temperature,
             coupling=couplings,
@@ -344,64 +272,39 @@ def counters_of(
     return counters
 
 
-def dark_mode_number(
-    space: FockSpace,
-    coupling: Mapping[str, complex],
-    *,
-    spinful: bool,
-) -> Operator:
-    """Occupation of the site combination a lead does **not** couple to.
+def biased(
+    leads: Sequence[Lead], bias: float, *, thermal_bias: float = 0.0
+) -> list[Lead]:
+    """Two leads at ``mu = +-bias/2`` and ``T = T +- thermal_bias/2``.
 
-    With coupling ``{a: g1, b: g2}`` the dark combination is
-    ``(-g2 d_a + g1 d_b) / |g|``, summed over spin. The lead couples to the system
-    through ``sum_i g_i d^dag_i`` [qmeqng.system], so the bright annihilation
-    operator is ``sum_i conj(g_i) d_i`` and this is its orthogonal complement.
-    Conjugating the coefficients here instead would build the complement of the
-    *time-reversed* coupling vector, which coincides with the right one exactly
-    when the coupling is real. It is not
-    diagonal in the energy eigenbasis, so it reads the same-charge coherences --
-    which is exactly why it discriminates between the methods
-    [explainer:eq:darkorbital]. A population-only kernel cannot produce it, and
-    that makes it the useful observable for comparing them.
-
-    Defined for a two-site coupling vector, where the orthogonal complement is
-    unique.
+    A convenience for the two-terminal sweep that every transport calculation
+    runs, and no more: the first lead takes the plus sign. For three or more
+    reservoirs set each ``mu`` explicitly -- there is no convention to guess.
 
     Parameters
     ----------
-    space
-        The Fock space the modes live on.
-    coupling
-        Mode name to that lead's amplitude.
-    spinful
-        Whether the space's modes are ``"<site>.up"`` and ``"<site>.dn"``,
-        summed over, or the bare site names.
+    leads
+        Exactly two leads, the first taken as the source.
+    bias
+        The source sits at ``+bias/2`` and the drain at ``-bias/2``.
+    thermal_bias
+        Added to the source's temperature and subtracted from the drain's.
 
     Returns
     -------
-    Operator
-        The number operator of the dark combination.
+    list of Lead
+        Copies; the originals are unchanged.
     """
-    sites = list(coupling)
-    if len(sites) != 2:
+    if len(leads) != 2:
         raise ValueError(
-            "a dark mode is the complement of a coupling vector in a "
-            f"two-dimensional space; got {sites}"
+            f"a bias splits two leads; got {len(leads)}. Set mu on each lead "
+            "explicitly for a multi-terminal geometry."
         )
-    first, second = (complex(coupling[site]) for site in sites)
-    norm = np.sqrt(abs(first) ** 2 + abs(second) ** 2)
-    if norm == 0.0:
-        raise ValueError("a dark mode needs a nonzero coupling vector")
-
-    labels = SPINFUL if spinful else (None,)
-    total = space.zero
-    for spin in labels:
-        def mode(site: str, spin: str | None = spin) -> str:
-            return f"{site}.{spin}" if spin else site
-
-        dark = (
-            -second * space.c(mode(sites[0]))
-            + first * space.c(mode(sites[1]))
-        ) * (1.0 / norm)
-        total = total + dark.dag() * dark
-    return total
+    return [
+        replace(
+            lead,
+            mu=sign * 0.5 * bias,
+            temperature=lead.temperature + sign * 0.5 * thermal_bias,
+        )
+        for lead, sign in zip(leads, (+1.0, -1.0))
+    ]

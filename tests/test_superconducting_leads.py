@@ -14,7 +14,7 @@ import pytest
 import qmeqng as ng
 from qmeqng import noninteracting
 from qmeqng.fockspace import FockSpace
-from qmeqng.leads import field_vector, spin_frame
+from qmeqng.zeeman import field_vector, spin_frame
 from qmeqng.system import Channel, SuperconductingChannel, System, SystemError
 
 PAULI = np.array([

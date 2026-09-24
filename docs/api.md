@@ -40,8 +40,8 @@ chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5, charging=2.0
 
 # Leads on the two ends. One Lead becomes one channel per spin.
 leads = ng.biased([
-    ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.1}, spinful=True),
-    ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.1}, spinful=True),
+    ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.1}, spinful=True),
+    ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.1}, spinful=True),
 ], bias=0.4)
 
 result = ng.solve(chain.wire(leads), "RTD1", counters=ng.counters_of(leads))
@@ -51,7 +51,9 @@ result.current["I_L_spin"]  # spin current at the left lead
 
 **`Hubbard(sites, *, spinful, energy, hopping, zeeman, charging, interaction)`** —
 one class for every model this package is for, because they are the same model
-on different graphs. `sites` are names; `hopping` is `{(a, b): t}`; `charging`
+on different graphs. `sites` are labels -- names, integers, lattice
+coordinates, anything hashable, spelled with `str` in the mode names; `hopping`
+is `{(a, b): t}`; `charging`
 is the on-site `U n_up n_dn`; `interaction` is the inter-site `V n_a n_b`,
 either one scalar for every bond or a mapping; `zeeman` is a scalar (meaning
 `B_z`) or three components, per site or shared.
@@ -88,13 +90,33 @@ wire = ng.Hubbard(sites=("L", "R"), spinful=True, hopping={("L", "R"): rashba}, 
 
 | constructor or method | what it gives |
 |---|---|
-| `Hubbard.chain(n, spinful=..., hopping=..., ...)` | sites `s1..sn` in a line |
-| `Hubbard.ring(n, spinful=..., hopping=..., ...)` | the same, with the closing bond |
+| `Hubbard.chain(n, spinful=..., hopping=..., ...)` | sites `1..n` in a line |
+| `Hubbard.chain(n, ..., closed=True, flux=phi)` | the same closed into a ring, threaded by `phi` |
 | `Hubbard(sites=[...], spinful=..., hopping={...})` | any graph at all |
 | `model.gated(gate)` | the same model with every level lowered by `gate` |
 | `model.one_body()`, `model.two_body()` | the Hamiltonian as terms |
 | `model.space()`, `model.hamiltonian(space)` | the Fock space and the operator, if you want them |
 | `model.wire(leads)` | the `Problem`: the terms and the leads' channels, nothing diagonalised |
+
+A wire's sites are the integers `1..n`, with bonds `(k, k + 1)`, and
+`closed=True` adds `(n, 1)`. A lead attaches by index, and any number of them
+may. `flux` threads a closed wire, in radians, `2π` per flux quantum `h/|e|`:
+every bond carries `t e^{i flux/n}`, so the product of the hoppings round
+`1 → 2 → … → n → 1` is `t^n e^{i flux}`. For an electron that is
+`2π Φ_B/(h/|e|)`, with `Φ_B` counted along the normal for which that order
+runs counterclockwise. A flux through an open wire encloses nothing, and is
+refused.
+
+```python
+ring = ng.Hubbard.chain(6, spinful=False, hopping=0.3, energy=-0.2,
+                        closed=True, flux=np.pi / 3)
+probes = [
+    ng.Lead(name, mu=mu, temperature=0.05, coupling={site: 0.1}, spinful=False)
+    for name, mu, site in (("A", 0.2, 1), ("B", 0.0, 3), ("C", -0.2, 5))
+]
+exact = ng.solve(ring.wire(probes), "NEGF", counters=ng.counters_of(probes))
+sum(exact.current[f"I_{name}"] for name in "ABC")   # 0: charge is conserved
+```
 
 **`Lead(name, mu, temperature, coupling, *, spinful, delta, zeeman)`** — one
 *physical* reservoir. `spinful` must match the model's. A spinful lead expands

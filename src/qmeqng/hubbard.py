@@ -11,14 +11,16 @@ loses nothing.
 One class covers the models this package is for, because they are all the same
 Hamiltonian on different graphs:
 
-    Hubbard(sites=("1",), spinful=True, charging=U)                  Anderson dot
-    Hubbard(sites=("1", "2"), spinful=True, hopping={("1","2"): t})  double dot
-    Hubbard.chain(4, spinful=True, hopping=t)                        four-site chain
-    Hubbard.ring(6, spinful=True, hopping=t)                         six-site ring
-    Hubbard.chain(3, spinful=False, hopping=t)                       spinless chain
+    Hubbard(sites=("1",), spinful=True, charging=U)           Anderson dot
+    Hubbard(sites=(1, 2), spinful=True, hopping={(1, 2): t})  double dot
+    Hubbard.chain(4, spinful=True, hopping=t)                 four-site wire
+    Hubbard.chain(6, spinful=True, hopping=t, closed=True,    six-site ring
+                  flux=phi)                                   threaded by phi
+    Hubbard.chain(3, spinful=False, hopping=t)                spinless wire
 
-with leads attached wherever you like -- both ends of a chain, one site of a
-ring, every site at once. What makes something a "dot" rather than a "chain" is
+with leads attached wherever you like -- both ends of a wire, one site of a
+ring, every site at once. A site is any hashable label, a name, an integer or
+a lattice coordinate; ``str`` spells it in the mode names. What makes something a "dot" rather than a "chain" is
 which sites the leads touch, and that is a property of the leads.
 
 Every site is one orbital, and ``spinful`` fixes its local Fock space:
@@ -60,24 +62,25 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .fockspace import FockSpace, Operator, spin_orbital_names
-from .leads import SPINFUL, FieldValue, Lead, channels_of
-from .leads import field_vector as _field
+from .fockspace import SPIN_LABELS, FockSpace, Operator, Site, mode_name
+from .leads import Lead, channels_of
 from .problem import Problem, terms_operator
+from .zeeman import FieldValue
+from .zeeman import field_vector as _field
 
 Scalar = float | complex
 Hopping = Scalar | np.ndarray
-PerSite = Scalar | Mapping[str, Scalar]
-PerSiteField = FieldValue | Mapping[str, FieldValue]
-Pair = tuple[str, str]
+PerSite = Scalar | Mapping[Site, Scalar]
+PerSiteField = FieldValue | Mapping[Site, FieldValue]
+Pair = tuple[Site, Site]
 
 
-def _per_site(value: PerSite, sites: Sequence[str]) -> dict[str, complex]:
+def _per_site(value: PerSite, sites: Sequence[Site]) -> dict[Site, complex]:
     """Broadcast a scalar over sites, or read a mapping, defaulting to zero."""
     if isinstance(value, Mapping):
         unknown = set(value) - set(sites)
         if unknown:
-            raise ValueError(f"unknown sites {sorted(unknown)}")
+            raise ValueError(f"unknown sites {sorted(unknown, key=str)}")
         return {site: complex(value.get(site, 0.0)) for site in sites}
     return {site: complex(value) for site in sites}
 
@@ -104,7 +107,9 @@ class Hubbard:
     Parameters
     ----------
     sites
-        Site names, in the order that fixes the Jordan--Wigner string.
+        Site labels, in the order that fixes the Jordan--Wigner string: names,
+        integers, lattice coordinates -- anything hashable, since ``str``
+        spells a site in its mode names, and those must be unique.
     spinful
         What one site holds. ``True``: one spin-degenerate orbital, the modes
         ``"<site>.up"`` and ``"<site>.dn"``, a local Fock space of dimension 4.
@@ -131,7 +136,7 @@ class Hubbard:
         ``hopping``.
     """
 
-    sites: Sequence[str]
+    sites: Sequence[Site]
     spinful: bool = field(kw_only=True)
     energy: PerSite = 0.0
     hopping: Mapping[Pair, Hopping] = field(default_factory=dict)
@@ -143,12 +148,18 @@ class Hubbard:
         names = tuple(self.sites)
         if not names:
             raise ValueError("a model needs at least one site")
-        if len(set(names)) != len(names):
-            raise ValueError(f"site names must be unique, got {list(names)}")
+        spelled = [mode_name(site) for site in names]
+        if len(set(spelled)) != len(spelled):
+            raise ValueError(
+                f"site labels must be unique as their mode names spell them, "
+                f"got {spelled}"
+            )
         _check_pairs(self.hopping, "hopping")
         unknown = {site for pair in self.hopping for site in pair} - set(names)
         if unknown:
-            raise ValueError(f"hopping names unknown sites {sorted(unknown)}")
+            raise ValueError(
+                f"hopping names unknown sites {sorted(unknown, key=str)}"
+            )
         for (first, second), amplitude in self.hopping.items():
             self._hopping_block(first, second, amplitude)
         if isinstance(self.interaction, Mapping):
@@ -167,7 +178,7 @@ class Hubbard:
     # -- shape -------------------------------------------------------------
     @property
     def modes(self) -> tuple[str, ...]:
-        """Mode names: ``"<site>.up"``, ``"<site>.dn"`` when spinful, else sites.
+        """Mode names: ``"<site>.up"``, ``"<site>.dn"`` when spinful, else ``"<site>"``.
 
         Returns
         -------
@@ -175,8 +186,10 @@ class Hubbard:
             Site-major, in the order :meth:`space` lays them out.
         """
         if not self.spinful:
-            return tuple(self.sites)
-        return spin_orbital_names(self.sites, SPINFUL)
+            return tuple(mode_name(site) for site in self.sites)
+        return tuple(
+            mode_name(site, spin) for site in self.sites for spin in SPIN_LABELS
+        )
 
     def space(self) -> FockSpace:
         """The Fock space this model lives on.
@@ -188,10 +201,10 @@ class Hubbard:
         """
         return FockSpace(self.modes)
 
-    def _modes_of(self, site: str) -> tuple[str, ...]:
+    def _modes_of(self, site: Site) -> tuple[str, ...]:
         if not self.spinful:
-            return (site,)
-        return spin_orbital_names((site,), SPINFUL)
+            return (mode_name(site),)
+        return tuple(mode_name(site, spin) for spin in SPIN_LABELS)
 
     # -- named constructions ----------------------------------------------
     @classmethod
@@ -200,105 +213,98 @@ class Hubbard:
         n_sites: int,
         *,
         spinful: bool,
-        hopping: Scalar,
+        hopping: Hopping,
+        closed: bool = False,
+        flux: float = 0.0,
         interaction: Scalar = 0.0,
-        prefix: str = "s",
         **parameters,
     ) -> Hubbard:
-        """A linear chain with uniform nearest-neighbour hopping.
+        """A one-dimensional wire of the sites ``1, ..., n_sites``, open or closed.
 
-        Sites are named ``f"{prefix}{index}"`` from 1, so leads attach to
-        ``"s1"`` and ``f"s{n_sites}"`` for the usual two-terminal geometry.
+        The sites are the integers from one, so a lead attaches by index --
+        ``Lead(..., coupling={1: g})`` at one end and ``{n_sites: g}`` at the
+        other, or any number of leads at any sites. The bonds join ``k`` to
+        ``k + 1``, and ``closed`` adds ``(n_sites, 1)``, which makes a ring.
         ``interaction`` here is *nearest neighbour*, unlike the scalar accepted
-        by the constructor, because on a chain that is what a single number
+        by the constructor, because on a wire that is what a single number
         almost always means.
 
-        Parameters
-        ----------
-        n_sites
-            How many sites, at least one.
-        spinful
-            As for the constructor: one spin-degenerate orbital per site, or
-            one spinless level.
-        hopping
-            The uniform nearest-neighbour amplitude.
-        interaction
-            The uniform nearest-neighbour density-density term.
-        prefix
-            Site names are ``f"{prefix}{index}"``, indexed from one.
+        A closed wire can be threaded by a flux. Every bond then carries
+        ``t e^{i flux / n_sites}``, so the product of ``t_ij`` round the bonds
+        ``(1, 2), ..., (n_sites, 1)`` is ``t^n e^{i flux}``. The Peierls phase of
+        a charge ``q`` on ``t_ij d^dag_i d_j`` is ``q / hbar`` times the line
+        integral of ``A`` from site ``j`` to site ``i``. Summed round those bonds
+        for an electron, ``q = -|e|``, it is
 
-        Returns
-        -------
-        Hubbard
-            With the chain's sites and bonds filled in.
-        """
-        sites = tuple(f"{prefix}{index}" for index in range(1, n_sites + 1))
-        bonds = tuple(zip(sites, sites[1:]))
-        return cls(
-            sites=sites,
-            spinful=spinful,
-            hopping={bond: hopping for bond in bonds},
-            interaction={bond: interaction for bond in bonds} if interaction else 0.0,
-            **parameters,
-        )
+            flux = 2 pi Phi_B / (h / |e|),
 
-    @classmethod
-    def ring(
-        cls,
-        n_sites: int,
-        *,
-        spinful: bool,
-        hopping: Scalar,
-        interaction: Scalar = 0.0,
-        prefix: str = "s",
-        **parameters,
-    ) -> Hubbard:
-        """A closed ring: a chain with the last site bonded back to the first.
+        with the magnetic flux ``Phi_B`` counted along the normal for which
+        ``1 -> 2 -> ... -> n_sites`` runs counterclockwise. A uniform ring with a
+        real ``t`` has the one-electron levels
+        ``eps + 2 t cos((2 pi m + flux) / n_sites)``, ``m = 0, ..., n_sites - 1``.
 
-        Needs at least three sites -- on two, the closing bond would be the
-        same bond as the opening one and would double the hopping silently.
+        Spreading the phase evenly over the bonds is a gauge choice, invisible
+        to a lead that touches one site. A lead touching several sites closes a
+        smaller loop with an arc of the ring, and the even spread threads that
+        loop with ``flux`` times the arc's share of the bonds; write the hopping
+        directly when the geometry puts the flux elsewhere.
 
         Parameters
         ----------
         n_sites
-            How many sites, at least three.
+            How many sites: at least one, and at least three when closed.
         spinful
             As for the constructor: one spin-degenerate orbital per site, or
             one spinless level.
         hopping
-            The uniform amplitude on every bond, including the closing one.
+            The amplitude ``t`` on every bond: a scalar, or when spinful a
+            ``2 x 2`` matrix, as for the constructor.
+        closed
+            Whether the bond ``(n_sites, 1)`` closes the wire into a ring.
+        flux
+            The phase threading a closed wire, in radians: ``2 pi`` is one flux
+            quantum ``h / |e|``.
         interaction
-            The uniform density-density term on every bond.
-        prefix
-            Site names are ``f"{prefix}{index}"``, indexed from one.
+            The uniform nearest-neighbour density-density term, on every bond.
 
         Returns
         -------
         Hubbard
-            With the ring's sites and bonds filled in.
+            With the wire's sites and bonds filled in.
 
         Raises
         ------
         ValueError
-            On fewer than three sites, where the closing bond would double the
-            opening one.
+            On a closed wire of fewer than three sites, whose closing bond would
+            repeat an opening one or join a site to itself; and on a flux
+            through an open wire, which encloses nothing, so the phase would be
+            a gauge choice with no effect.
         """
-        if n_sites < 3:
+        if closed and n_sites < 3:
             raise ValueError(
-                f"a ring needs at least three sites, got {n_sites}; on two "
-                "the closing bond is the opening bond"
+                f"a closed wire needs at least three sites, got {n_sites}; on "
+                "fewer the closing bond repeats an opening one or joins a site "
+                "to itself"
             )
-        chain = cls.chain(
-            n_sites, spinful=spinful, hopping=hopping, interaction=interaction,
-            prefix=prefix, **parameters,
+        if flux != 0.0 and not closed:
+            raise ValueError(
+                "a flux needs a closed wire; an open one encloses nothing, so "
+                "the phase would be a gauge choice with no effect"
+            )
+        sites = tuple(range(1, n_sites + 1))
+        bonds = list(zip(sites, sites[1:]))
+        if closed:
+            bonds.append((sites[-1], sites[0]))
+        amplitude = (
+            hopping if flux == 0.0 else hopping * np.exp(1j * flux / n_sites)
         )
-        closing = (chain.sites[-1], chain.sites[0])
-        hoppings = dict(chain.hopping)
-        hoppings[closing] = hopping
-        interactions = chain.interaction
-        if isinstance(interactions, Mapping):
-            interactions = dict(interactions) | {closing: interaction}
-        return replace(chain, hopping=hoppings, interaction=interactions)
+        return cls(
+            sites=sites,
+            spinful=spinful,
+            hopping={bond: amplitude for bond in bonds},
+            interaction={bond: interaction for bond in bonds} if interaction else 0.0,
+            **parameters,
+        )
 
     # -- the Hamiltonian ---------------------------------------------------
     def one_body(self) -> np.ndarray:
@@ -493,45 +499,67 @@ class Hubbard:
         )
 
 
-def _any_nonzero(value: PerSite | PerSiteField, sites: Sequence[str]) -> bool:
+def _any_nonzero(value: PerSite | PerSiteField, sites: Sequence[Site]) -> bool:
     if isinstance(value, Mapping):
         return any(np.any(np.asarray(entry) != 0.0) for entry in value.values())
     return bool(np.any(np.asarray(value) != 0.0))
 
 
-def biased(
-    leads: Sequence[Lead], bias: float, *, thermal_bias: float = 0.0
-) -> list[Lead]:
-    """Two leads at ``mu = +-bias/2`` and ``T = T +- thermal_bias/2``.
+def dark_mode_number(
+    space: FockSpace,
+    coupling: Mapping[Site, complex],
+    *,
+    spinful: bool,
+) -> Operator:
+    """Occupation of the site combination a lead does **not** couple to.
 
-    A convenience for the two-terminal sweep that every transport calculation
-    runs, and no more: the first lead takes the plus sign. For three or more
-    reservoirs set each ``mu`` explicitly -- there is no convention to guess.
+    With coupling ``{a: g1, b: g2}`` the dark combination is
+    ``(-g2 d_a + g1 d_b) / |g|``, summed over spin. The lead couples to the system
+    through ``sum_i g_i d^dag_i`` [qmeqng.system], so the bright annihilation
+    operator is ``sum_i conj(g_i) d_i`` and this is its orthogonal complement.
+    Conjugating the coefficients here instead would build the complement of the
+    *time-reversed* coupling vector, which coincides with the right one exactly
+    when the coupling is real. It is not
+    diagonal in the energy eigenbasis, so it reads the same-charge coherences --
+    which is exactly why it discriminates between the methods
+    [explainer:eq:darkorbital]. A population-only kernel cannot produce it, and
+    that makes it the useful observable for comparing them.
+
+    Defined for a two-site coupling vector, where the orthogonal complement is
+    unique.
 
     Parameters
     ----------
-    leads
-        Exactly two leads, the first taken as the source.
-    bias
-        The source sits at ``+bias/2`` and the drain at ``-bias/2``.
-    thermal_bias
-        Added to the source's temperature and subtracted from the drain's.
+    space
+        The Fock space the modes live on.
+    coupling
+        Site to that lead's amplitude.
+    spinful
+        Whether the space's modes are ``"<site>.up"`` and ``"<site>.dn"``,
+        summed over, or the bare site names.
 
     Returns
     -------
-    list of Lead
-        Copies; the originals are unchanged.
+    Operator
+        The number operator of the dark combination.
     """
-    if len(leads) != 2:
+    sites = list(coupling)
+    if len(sites) != 2:
         raise ValueError(
-            f"a bias splits two leads; got {len(leads)}. Set mu on each lead "
-            "explicitly for a multi-terminal geometry."
+            "a dark mode is the complement of a coupling vector in a "
+            f"two-dimensional space; got {sites}"
         )
-    return [
-        replace(
-            lead,
-            mu=sign * 0.5 * bias,
-            temperature=lead.temperature + sign * 0.5 * thermal_bias,
-        )
-        for lead, sign in zip(leads, (+1.0, -1.0))
-    ]
+    first, second = (complex(coupling[site]) for site in sites)
+    norm = np.sqrt(abs(first) ** 2 + abs(second) ** 2)
+    if norm == 0.0:
+        raise ValueError("a dark mode needs a nonzero coupling vector")
+
+    labels = SPIN_LABELS if spinful else (None,)
+    total = space.zero
+    for spin in labels:
+        dark = (
+            -second * space.c(mode_name(sites[0], spin))
+            + first * space.c(mode_name(sites[1], spin))
+        ) * (1.0 / norm)
+        total = total + dark.dag() * dark
+    return total

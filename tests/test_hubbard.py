@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 import qmeqng as ng
-from qmeqng.hubbard import Hubbard, biased
-from qmeqng.leads import Lead, counters_of, dark_mode_number
+from qmeqng.hubbard import Hubbard, dark_mode_number
+from qmeqng.leads import Lead, biased, counters_of
 
 
 def test_a_spinful_dot_builds_the_hamiltonian_the_long_form_builds():
@@ -56,13 +56,12 @@ def test_a_spinful_dot_builds_the_hamiltonian_the_long_form_builds():
     [
         lambda: Hubbard(sites=("a",)),
         lambda: Hubbard.chain(3, hopping=1.0),
-        lambda: Hubbard.ring(3, hopping=1.0),
         lambda: Lead("L", mu=0.0, temperature=0.05, coupling={"a": 0.1}),
         lambda: dark_mode_number(
             Hubbard(sites=("a", "b"), spinful=True).space(), {"a": 1.0, "b": 1.0}
         ),
     ],
-    ids=["Hubbard", "chain", "ring", "Lead", "dark_mode_number"],
+    ids=["Hubbard", "chain", "Lead", "dark_mode_number"],
 )
 def test_the_local_space_is_always_stated(build):
     """Neither a spin-degenerate orbital nor a spinless level is the obvious
@@ -95,6 +94,100 @@ def test_a_lead_that_does_not_match_the_model_is_refused(spinful):
     assert dot.wire([matching]).channel_names == matching.channel_names
     with pytest.raises(ValueError, match=r"leads \['R'\] do not match"):
         dot.wire([matching, other])
+
+
+@pytest.mark.parametrize("spinful", [True, False])
+def test_a_site_may_be_any_hashable_label(spinful):
+    """A lattice coordinate is a site: ``str`` spells it in the mode names, and
+    a lead keyed by the same label reaches exactly those modes."""
+    a, b = (0, 0), (0, 1)
+    model = Hubbard(sites=(a, b), spinful=spinful, energy={a: 0.1}, hopping={(a, b): 0.2})
+    lead = Lead("L", mu=0.1, temperature=0.05, coupling={a: 0.1}, spinful=spinful)
+    spelled = ("(0, 0).up", "(0, 0).dn", "(0, 1).up", "(0, 1).dn") if spinful else ("(0, 0)", "(0, 1)")
+    assert model.modes == spelled
+    reached = {mode for channel in lead.channels() for mode in channel.coupling}
+    assert reached == set(spelled[: 2 if spinful else 1])
+    model.wire([lead])
+    with pytest.raises(ValueError, match="unique"):
+        Hubbard(sites=(1, "1"), spinful=spinful)
+
+
+def test_a_wire_numbers_its_sites_and_closes_into_a_ring():
+    wire = Hubbard.chain(4, spinful=False, hopping=0.3, interaction=0.5)
+    assert wire.sites == (1, 2, 3, 4)
+    assert set(wire.hopping) == set(wire.interaction) == {(1, 2), (2, 3), (3, 4)}
+    ring = Hubbard.chain(4, spinful=False, hopping=0.3, interaction=0.5, closed=True)
+    assert set(ring.hopping) == set(ring.interaction) == {(1, 2), (2, 3), (3, 4), (4, 1)}
+    with pytest.raises(ValueError, match="at least three sites"):
+        Hubbard.chain(2, spinful=False, hopping=0.3, closed=True)
+    with pytest.raises(ValueError, match="needs a closed wire"):
+        Hubbard.chain(4, spinful=False, hopping=0.3, flux=0.1)
+
+
+@pytest.mark.parametrize("n_sites", [3, 5])
+@pytest.mark.parametrize("flux", [0.7, np.pi, -2.1])
+def test_a_threaded_ring_has_the_levels_its_flux_predicts(n_sites, flux):
+    """The hopping product round ``1 -> ... -> n -> 1`` is ``t^n e^{i flux}``,
+    and the one-electron levels are ``eps + 2 t cos((2 pi m + flux) / n)``."""
+    t, eps = 0.3, -0.2
+    ring = Hubbard.chain(n_sites, spinful=False, hopping=t, energy=eps, closed=True, flux=flux)
+    loop = [*zip(range(1, n_sites), range(2, n_sites + 1)), (n_sites, 1)]
+    assert np.prod([ring.hopping[bond] for bond in loop]) == pytest.approx(
+        t**n_sites * np.exp(1j * flux), abs=1e-14
+    )
+    m = np.arange(n_sites)
+    predicted = np.sort(eps + 2 * t * np.cos((2 * np.pi * m + flux) / n_sites))
+    assert np.allclose(np.linalg.eigvalsh(ring.one_body()), predicted, atol=1e-14)
+
+
+def _conductances(model, contacts, energy=0.05):
+    """``G[to][from]`` between single-channel spinless probes, at zero temperature."""
+    leads = [
+        Lead(name, mu=0.0, temperature=0.05, coupling=coupling, spinful=False)
+        for name, coupling in contacts.items()
+    ]
+    matrix = ng.scattering_matrix(model.wire(leads), [energy])
+    return {a: {b: matrix.conductance(a, b)[0] for b in contacts} for a in contacts}
+
+
+def test_a_three_terminal_ring_is_nonreciprocal_as_a_field_requires():
+    """Onsager--Buttiker: ``G_ab(flux) = G_ba(-flux)``, since conjugating the
+    Hamiltonian reverses the flux; and ``G_ab != G_ba`` at a generic flux, since
+    a field breaks time reversal and three probes can see it."""
+    contacts = {"A": {1: 0.4}, "B": {3: 0.4}, "C": {5: 0.4}}
+    flux, t, eps = 0.9, 0.3, 0.02
+    # On the m = 1 level, where the probes transmit and the chirality is large.
+    level = eps + 2 * t * np.cos((2 * np.pi + flux) / 6)
+
+    def conductances(flux):
+        ring = Hubbard.chain(6, spinful=False, hopping=t, energy=eps, closed=True, flux=flux)
+        return _conductances(ring, contacts, energy=level)
+
+    forward, backward = conductances(flux), conductances(-flux)
+    for a in contacts:
+        for b in contacts:
+            assert forward[a][b] == pytest.approx(backward[b][a], abs=1e-12)
+    assert abs(forward["A"]["B"] - forward["B"]["A"]) > 0.1 * abs(forward["A"]["B"])
+
+
+def test_spreading_the_flux_is_a_gauge_choice_only_for_single_site_contacts():
+    """The even spread and the whole phase on the closing bond agree for leads
+    that each touch one site, and disagree once a lead touches two: it closes a
+    smaller loop, which the two placements thread differently."""
+    flux, t = 1.1, 0.3
+    spread = Hubbard.chain(4, spinful=False, hopping=t, energy=0.02, closed=True, flux=flux)
+    closing = Hubbard(
+        sites=(1, 2, 3, 4), spinful=False, energy=0.02,
+        hopping={(1, 2): t, (2, 3): t, (3, 4): t, (4, 1): t * np.exp(1j * flux)},
+    )
+    single = {"A": {1: 0.4}, "B": {3: 0.4}}
+    assert _conductances(spread, single)["A"]["B"] == pytest.approx(
+        _conductances(closing, single)["A"]["B"], abs=1e-12
+    )
+    bridged = {"A": {1: 0.4, 2: 0.4}, "B": {3: 0.4}}
+    assert abs(
+        _conductances(spread, bridged)["A"]["B"] - _conductances(closing, bridged)["A"]["B"]
+    ) > 1e-3
 
 
 def test_scalars_broadcast_over_orbitals():
