@@ -186,8 +186,35 @@ is decided on the `System` -- its Hamiltonian and its tunnelling amplitudes are
 compared against their quadratic parts as operators -- so it catches an
 interaction written directly as an operator expression, and a one-body shift
 written as `U (n - 1)^2`. With the charging energy above, `NEGF` raises and
-`RTD2` answers. A mode coupled to no lead raises `ValueError`: the leads do not
-fix its occupation, so there is no unique stationary state.
+`RTD2` answers. A mode coupled to no lead raises `StationaryStateError`: the
+leads do not fix its occupation, so there is no unique stationary state.
+
+**With superconducting leads** it solves the doubled, Nambu problem instead
+(`qmeqng.nambu`), exact at any gap, Zeeman splitting and phase, with the BCS
+functions of the leads in closed form [explainer:sec:negfnambu]. The part of the
+lesser function that an equilibrium at the superconductors' temperature would
+give is analytic in the upper half plane and is summed over Matsubara
+frequencies; what the reservoirs' departure from it adds lives within a few
+temperatures of the chemical potentials and is integrated on the real axis. So a
+Josephson junction in equilibrium needs no normal lead, and one out of
+equilibrium does, because only a normal lead damps the Andreev bound states. At
+zero gap it is the normal solver again, and at large gap the static pairing
+model [explainer:eq:largegapderived], both to the precision of the quadrature:
+
+```python
+import numpy as np
+
+leads = [ng.Lead("N", mu=0.3, temperature=0.05, coupling={"1": 0.4}),
+         ng.Lead("S", mu=0.0, temperature=0.05, coupling={"1": 1.0}, delta=20.0)]
+andreev = ng.solve(model.wire(leads), "NEGF", counters=ng.counters_of(leads, spin=False))
+andreev.noise[("I_N", "I_N")] / andreev.current["I_N"]   # Fano factor, charge 2 per event
+```
+
+The subgap counting statistics are those of the normal channels, halved for the
+doubling [explainer:eq:nambufcs], and the superconductor's are read from them by
+charge conservation. Counting above the gap, or telling the superconducting
+channels apart, would need the quasiparticles as channels of their own, and
+raises `MethodError`, as do energy currents.
 
 ## The Lamb shift
 

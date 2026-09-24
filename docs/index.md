@@ -44,6 +44,6 @@ are valid at. Every word of it read plausibly.
 
 `examples/` holds twelve tutorial notebooks, from a single orbital to a
 Josephson junction, with [their own README](../examples/README.md); three of
-them reproduce a published result, and the last two are written against the
-superconducting API ahead of the method that will solve them. `pip install -e ".[notebooks]"` installs what they need,
+them reproduce a published result, and the last two solve superconducting
+junctions exactly. `pip install -e ".[notebooks]"` installs what they need,
 and `tests/test_examples.py` executes every one of them.

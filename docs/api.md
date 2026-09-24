@@ -79,18 +79,38 @@ the spin counter counts along it too.
 ```python
 import numpy as np
 
-proximitised = ng.Hubbard(sites=["d"], energy=0.1, zeeman=0.02).wire([
+leads = [
     ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 0.1},
             delta=0.5 * np.exp(0.3j), zeeman=(0.04, 0.0, 0.0)),
     ng.Lead("N", mu=0.2, temperature=0.05, coupling={"d": 0.1}),
-])
+]
+proximitised = ng.Hubbard(sites=["d"], energy=0.1, zeeman=0.02).wire(leads)
 proximitised.channel_names   # ('S.up', 'S.dn', 'N.up', 'N.dn')
 proximitised.pairing[0, 1]   # the gap, between the components of S
 ```
 
-No method solves a paired system yet. Every one of them raises rather than
-treating the components as normal channels, which would give a wrong answer
-with nothing to flag it.
+`"NEGF"` is the one method that reads the pairing, for a non-interacting
+device. It solves the Nambu problem at any gap, field and phase: Andreev and
+quasiparticle currents, the Josephson current between superconductors at one
+chemical potential, and the stationary state, whose pair amplitudes are
+elements between charges that differ by two.
+
+```python
+result = ng.solve(proximitised, "NEGF",
+                  counters=ng.counters_of(leads, spin=False), counting=False)
+result.current["I_N"] + result.current["I_S"]   # 0: charge is conserved
+```
+
+What it refuses, it refuses by name. The superconductors' charge is counted
+through conservation, so a noise counter may weight the paired channels only
+all alike, as `counters_of(leads, spin=False)` does; and counting needs every
+energy where the reservoirs' occupations differ to lie inside the gap, since
+the quasiparticles above it would need channels of their own. Here the gap is
+ten temperatures, so `counting=False`. Energy currents are not implemented.
+Without a normal lead only equilibrium fixes the Andreev bound states, so a
+Josephson junction is solved in equilibrium and refused out of it. Every other
+method raises on a paired system rather than treating its components as normal
+channels, which would give a wrong answer with nothing to flag it.
 
 | function | what it does |
 |---|---|
@@ -250,8 +270,9 @@ ng.NEGF()
 Strings are sugar where they are unambiguous: `"RTD1"`, `"RTD2"`, `"Davies"`,
 `"ULE"`, `"Redfield"`, `"NEGF"`. An unknown name raises; it does not fall back
 to something else. `NEGF` is not an expansion: it is the exact solution of a
-non-interacting system, and it raises `MethodError` on an interacting one. What each one is derived for, and where it stops being right, is
-[a page of its own](methods.md).
+non-interacting system, superconducting leads included, and it raises
+`MethodError` on an interacting one. What each one is derived for, and where it
+stops being right, is [a page of its own](methods.md).
 
 **`Result`** — frozen, named, and complete:
 

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from . import diagnostics, lindblad, noninteracting, observables
+from . import diagnostics, lindblad, nambu, noninteracting, observables
 from . import reduce as reduction_module
 from .kernel import Kernel, PairBasis
 from .result import Result
@@ -191,6 +191,12 @@ class NEGF:
     cleverer. "Interacting" is decided on the ``System``, by comparing its
     Hamiltonian and its tunnelling amplitudes against their quadratic parts;
     :mod:`qmeqng.noninteracting` says how.
+
+    It is the one method that reads superconducting leads: with a paired
+    channel it solves the Nambu problem of :mod:`qmeqng.nambu` instead --
+    Andreev and quasiparticle currents at any gap, the Josephson current in
+    equilibrium, the subgap counting statistics of the normal leads, and the
+    stationary state with its pair amplitudes.
     """
 
     name: str = field(default="NEGF", init=False)
@@ -240,8 +246,8 @@ def resolve_method(method: Method | str) -> Method:
 def refuse_pairing(system: System, method: Method) -> None:
     """Raise unless ``method`` reads the superconducting pairing of ``system``.
 
-    No method reads :attr:`~qmeqng.system.System.pairing` yet, and each would
-    otherwise treat the paired components as two normal channels -- a wrong
+    Only ``NEGF`` reads :attr:`~qmeqng.system.System.pairing`. Every other
+    method would treat the paired components as two normal channels -- a wrong
     answer with nothing to show for it. A normal system pays one attribute
     test.
 
@@ -255,9 +261,9 @@ def refuse_pairing(system: System, method: Method) -> None:
     Raises
     ------
     MethodError
-        If any channel of ``system`` is paired; first, and with its own reason,
-        if paired reservoirs sit at different chemical potentials, which no
-        stationary method can solve.
+        If paired reservoirs sit at different chemical potentials, which no
+        stationary method can solve; otherwise, if any channel is paired and
+        ``method`` is not ``NEGF``.
     """
     if system.pairing is None:
         return
@@ -270,13 +276,15 @@ def refuse_pairing(system: System, method: Method) -> None:
             "(the AC Josephson effect), so there is no stationary state, and "
             f"{method.name} solves for one"
         )
+    if isinstance(method, NEGF):
+        return
     paired = [
         name for name, flag in zip(system.channel_names, rows, strict=True) if flag
     ]
     raise MethodError(
         f"channels {paired} are paired by a superconducting gap, and "
         f"{method.name} would drop the pairing and solve them as normal "
-        "channels; no method here reads it yet"
+        "channels; only NEGF reads it, for a non-interacting device"
     )
 
 
@@ -728,7 +736,11 @@ def solve(
         If the method name is unknown, if ``"NEGF"`` is asked of an
         interacting system, if ``RTD2`` is asked for ``energy`` on a system
         without single-particle couplings, or if the system has
-        superconducting pairing, which no method reads yet.
+        superconducting pairing, which only ``"NEGF"`` reads. With pairing,
+        ``"NEGF"`` itself refuses superconductors at different chemical
+        potentials, energy currents, and counting that would need the
+        quasiparticles above the gap or tells the superconducting channels
+        apart.
     StationaryStateError
         If the stationary state is not unique -- a decoupled sector or a
         conserved quantity -- whichever method is asked.
@@ -780,6 +792,8 @@ def solve(
                 system, resolved, counter_arrays, counting, energy,
                 cumulant_order=cumulant_order,
             )
-        except noninteracting.InteractingSystemError as error:
+        except (
+            noninteracting.InteractingSystemError, nambu.UnsupportedModelError,
+        ) as error:
             raise MethodError(str(error)) from error
     raise MethodError(f"unhandled method {resolved!r}")

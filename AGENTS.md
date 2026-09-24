@@ -54,14 +54,17 @@ In scope:
   that actually discriminate between methods;
 - the exact solution of a non-interacting system, `"NEGF"`, as a method beside
   the expansions, so that a device can be solved perturbatively with its
-  interaction and exactly without it.
+  interaction and exactly without it;
+- superconducting (BCS) leads, as data in both layers, and solved exactly by
+  `"NEGF"` in Nambu form for a non-interacting device.
 
 Next, not yet built but designed for now:
 
-- superconducting (BCS) leads. They replace charge sectors by parity sectors
-  and add anomalous lead lines, so they touch the block structure the design
-  rests on. That is why new code should not close the door on them; see the
-  rule "Design for leads with internal structure".
+- superconducting leads in the kernel methods, for an interacting device. They
+  replace charge sectors by parity sectors and add anomalous lead lines, so
+  they touch the block structure the design rests on. That is why new code
+  should not close the door on them; see the rule "Design for leads with
+  internal structure".
 
 Out of scope, and not by accident:
 
@@ -542,14 +545,23 @@ gap, antisymmetric, and `System.band_offset` holds the splitting. Both are
 in nothing else. A field off the z axis is taken into the couplings by an SU(2)
 frame, which keeps the singlet's phase. `System` refuses only what is ill posed;
 several partners per channel and superconductors at different `mu` (the AC
-Josephson effect) are described. Every method refuses a paired system
-(`methods.refuse_pairing`, also in the coupling sweep and in
-`noninteracting.single_particle_model`) until it reads the pairing, and says
-separately when the reservoirs' `mu` differ, which no stationary method can
-solve. Tutorials 11 and 12 are written against the finished API and are
-expected failures in `tests/test_examples.py` until the Nambu solver lands. The Nambu
-`"NEGF"` at finite gap comes next: it is the exact reference the steps above
-need, and it lifts the refusal for one method first.
+Josephson effect) are described. Every kernel method refuses a paired system
+(`methods.refuse_pairing`, also in the coupling sweep) until it reads the
+pairing, and every method says separately when the reservoirs' `mu` differ,
+which no stationary method can solve.
+
+**The exact Nambu reference landed.** `"NEGF"` on a paired system runs
+`qmeqng.nambu`: the BCS functions in closed form, a Matsubara sum for the
+equilibrium part and a real-axis integral for the departure from it, subgap
+counting on the normal channels [explainer:eq:nambufcs], and the Gaussian state
+with its pair amplitudes. `tests/test_nambu.py` grades it against the normal
+solver at zero gap and, as `1/|Delta|`, against the static pairing model, the
+Andreev current, its binomial counting statistics and the large-gap Josephson
+current. It refuses energy currents, counting above the gap or per
+superconducting component, a channel with several partners, and a Josephson
+junction out of equilibrium, which only a normal lead would make unique.
+Tutorials 11 and 12 run on it. The large-gap limit in the kernels is the next
+step, and this is the reference it is graded against.
 
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.

@@ -1,10 +1,10 @@
 """The superconducting lead as data: what is stored, what is refused, and why.
 
-No method reads the pairing yet, so these are structural statements. The ones
-that carry physics are the frame checks: a Zeeman field off the z axis is taken
-into the couplings, and that is legitimate only because the rotation leaves the
-normal part of the lead and the singlet gap unchanged, which is asserted here
-rather than assumed.
+These are structural statements; ``tests/test_nambu.py`` is where the pairing
+is solved. The ones that carry physics are the frame checks: a Zeeman field off
+the z axis is taken into the couplings, and that is legitimate only because the
+rotation leaves the normal part of the lead and the singlet gap unchanged, which
+is asserted here rather than assumed.
 """
 from __future__ import annotations
 
@@ -296,7 +296,7 @@ def test_a_normal_model_carries_no_pairing():
     assert system.pairing is None and system.band_offset is None
 
 
-# -- nothing solves it yet, and nothing pretends to --------------------------
+# -- only NEGF solves it, and nothing else pretends to ----------------------
 @pytest.fixture
 def paired_system():
     dot = ng.Hubbard(sites=["a"], energy=0.1, zeeman=0.02)
@@ -306,8 +306,8 @@ def paired_system():
     ])
 
 
-@pytest.mark.parametrize("method", ["RTD1", "RTD2", "Davies", "ULE", "Redfield", "NEGF"])
-def test_every_method_refuses_a_paired_system(paired_system, method):
+@pytest.mark.parametrize("method", ["RTD1", "RTD2", "Davies", "ULE", "Redfield"])
+def test_every_kernel_method_refuses_a_paired_system(paired_system, method):
     with pytest.raises(ng.MethodError, match="paired by a superconducting gap"):
         ng.solve(paired_system, method)
 

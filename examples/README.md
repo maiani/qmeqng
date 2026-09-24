@@ -38,11 +38,10 @@ Martinek's spin precession (10). The references are in `docs/references.md`.
 | `11_andreev_reflection` | a superconducting lead, resonant Andreev reflection, charge in units of `2e`, and the proximity effect |
 | `12_josephson_junction` | two superconductors and a phase, Andreev bound states, the supercurrent, and junctions no method solves yet |
 
-`11` and `12` are written against the superconducting API before any method
-can solve a superconducting lead. Building every junction in them runs, and so
-do their reference curves; the cells that call `solve` stop at the refusal until
-the Nambu extension of `"NEGF"` exists, and `tests/test_examples.py` holds them
-to exactly that.
+`11` and `12` use `"NEGF"`, the one method that reads a superconducting lead,
+on a non-interacting dot, and grade it against the large-gap closed forms. `12`
+ends with the junctions nothing here solves yet, a biased one and an
+interacting one, and shows how each is refused.
 
 ## Which method to use
 

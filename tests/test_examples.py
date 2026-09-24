@@ -29,13 +29,10 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 # Sweeps a two-dimensional stability diagram with one solve per point.
 SLOW = {"03_bias_and_gate_sweeps.ipynb"}
 
-# Written against the finished superconducting API, before any method solves a
-# superconducting lead. They must stop at a MethodError, the refusal, and nothing
-# else; the day they run to the end, the test fails until the name comes out.
-NOT_YET_IMPLEMENTED = {
-    "11_andreev_reflection.ipynb",
-    "12_josephson_junction.ipynb",
-}
+# Written against an API before the method that solves it exists. Each must stop
+# at a MethodError, the refusal, and nothing else; the day it runs to the end,
+# the test fails until the name comes out.
+NOT_YET_IMPLEMENTED: set[str] = set()
 
 # A backstop against a hang, not a performance budget.
 TIMEOUT = 1800

@@ -760,3 +760,44 @@ belonged to an unrelated paper on diffraction gratings; the verification step
 confirmed that the DOI's metadata was internally consistent, which it was. What
 catches this is comparing the *title* the DOI returns against the title being
 cited, which is now done for every entry added here.
+
+---
+
+## 6. What the Nambu solver settled
+
+### 6.1 The sign of the supercurrent
+
+The particle current into the device from a superconducting lead `alpha` is
+`I_alpha = -2 dF/dphi_alpha`. At large gap the lead leaves
+`-(Gamma_alpha/2) e^{i phi_alpha} d_up^dag d_dn^dag + h.c.` on the device
+[explainer:eq:largegap]. Its contribution to `dN_D/dt`, `i[H_alpha, N_D]`, is
+`-2 dH/dphi_alpha` as an operator, and Hellmann--Feynman turns its expectation
+into the derivative of the free energy. For two leads at `+-phi/2` this is
+`I_L = -(Gamma^2 sin phi / 2 E_A) tanh(E_A / 2T)`: particles leave the dot into
+the lead whose phase is ahead. Tutorial 12 was drafted before the solver
+existed, quoted `+2 dF/dphi`, and compared magnitudes only, so the sign went
+unchecked until the solver gave the opposite one. Settled by
+`tests/test_nambu.py::test_large_gap_josephson_current`, which compares signed
+values.
+
+### 6.2 Only the splitting of a paired band enters
+
+With band offsets `eps_a` and `eps_b`, the block `(psi_a, psi_b^dag)` of the
+lead's doubled Hamiltonian is `(xi + (eps_a + eps_b)/2) tau_z + (eps_a - eps_b)/2`.
+The first part is absorbed into the momentum integral of a flat band, so the
+BCS function [explainer:eq:bcslocal] takes `z - (eps_a - eps_b)/2`, and a
+common shift of both components changes nothing. `band_offset` therefore need
+not be antisymmetric for the solver. Settled by
+`test_the_bcs_function_is_the_band_integral_it_replaces`, at offsets
+`(0.25, -0.05)` against the momentum integral itself.
+
+### 6.3 How large a large gap is
+
+At `|Delta| = 50 Gamma` the supercurrent through a resonant level is 2--6 %
+below its large-gap value, for two reasons. The bound-state energies are
+rescaled by `1 / (1 + sum_alpha Gamma_alpha / 2|Delta|)`, from the `-Gamma omega / 2|Delta|`
+that each lead's self-energy has below the gap: `0.98046` computed against
+`0.98039` predicted at `Gamma = 1` per lead. And the continuum above the gap
+carries a current of the opposite sign, `+0.009` at `phi = 0.6 pi`, the same at
+`eps = 0` and `eps = 2`. Both are `O(Gamma / |Delta|)`, and tutorial 12 asserts
+that the distance to the large-gap curve shrinks tenfold at `|Delta| = 500 Gamma`.
