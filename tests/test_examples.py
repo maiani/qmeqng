@@ -6,13 +6,20 @@ bottom in a fresh kernel, and each carries ``assert`` statements on the claims
 its text makes, so a notebook whose numbers drift away from its prose fails
 here rather than misleading a reader.
 
+They are committed with their outputs, so that they read as documents on a
+code host, and ``scripts/execute_notebooks.py`` produces those outputs. It
+records a hash of the code cells, which the structural checks below compare:
+a code cell edited without re-running the notebook fails here.
+
 Executing needs the ``notebooks`` extra (``pip install -e ".[notebooks]"``) and
 a ``python3`` Jupyter kernel; without them those tests skip. The structural
-checks below read the notebooks as JSON and run everywhere.
+checks read the notebooks as JSON and run everywhere.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -30,8 +37,12 @@ def _notebooks() -> list[str]:
     return sorted(path.name for path in EXAMPLES.glob("*.ipynb"))
 
 
+def _notebook(name: str) -> dict:
+    return json.loads((EXAMPLES / name).read_text())
+
+
 def _cells(name: str) -> list[dict]:
-    return json.loads((EXAMPLES / name).read_text())["cells"]
+    return _notebook(name)["cells"]
 
 
 def test_the_tutorials_are_numbered_without_gaps():
@@ -41,11 +52,24 @@ def test_the_tutorials_are_numbered_without_gaps():
 
 
 @pytest.mark.parametrize("name", _notebooks())
-def test_the_tutorial_is_committed_without_outputs(name):
-    """Outputs are generated, not reviewed: they bloat every diff and go stale."""
-    for cell in _cells(name):
-        if cell["cell_type"] == "code":
-            assert cell["outputs"] == [] and cell["execution_count"] is None, name
+def test_the_committed_outputs_come_from_the_committed_code(name):
+    """Executed top to bottom in one kernel, from exactly the code it shows.
+
+    The execution counts must run 1, 2, 3, ... over the code cells, and the
+    recorded hash of the code cells must match them; re-run
+    ``scripts/execute_notebooks.py`` after editing one.
+    """
+    code = [cell for cell in _cells(name) if cell["cell_type"] == "code"]
+    assert [cell["execution_count"] for cell in code] == list(range(1, len(code) + 1)), (
+        f"{name} was not executed top to bottom; run scripts/execute_notebooks.py"
+    )
+    sources = ["".join(cell["source"]) for cell in code]
+    digest = hashlib.sha256("\n\0\n".join(sources).encode()).hexdigest()
+    recorded = _notebook(name)["metadata"].get("qmeqng", {}).get("code_sha256")
+    assert recorded == digest, (
+        f"{name} has code its outputs were not produced from; "
+        "run scripts/execute_notebooks.py"
+    )
 
 
 def _parameters() -> list:
@@ -56,7 +80,7 @@ def _parameters() -> list:
 
 
 @pytest.mark.parametrize("name", _parameters())
-def test_the_tutorial_runs(name, tmp_path):
+def test_the_tutorial_runs(name, tmp_path, monkeypatch):
     pytest.importorskip("matplotlib")
     nbformat = pytest.importorskip("nbformat")
     nbclient = pytest.importorskip("nbclient")
@@ -65,6 +89,12 @@ def test_the_tutorial_runs(name, tmp_path):
     if "python3" not in KernelSpecManager().find_kernel_specs():
         pytest.skip("no 'python3' Jupyter kernel available")
 
+    # The kernel starts in a temporary directory, where a relative PYTHONPATH
+    # would point nowhere.
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        str(Path(entry).resolve())
+        for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if entry
+    ))
     notebook = nbformat.read(EXAMPLES / name, as_version=4)
     # A temporary working directory, so that anything a tutorial writes lands
     # there rather than in the repository.

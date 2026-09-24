@@ -1,14 +1,20 @@
 # Tutorials
 
-Jupyter notebooks, committed without outputs. To run them, install the
-`notebooks` extra and open them from the repository root:
+Jupyter notebooks, committed with their outputs so that they read as
+documents here. To run them, install the `notebooks` extra and open them from
+the repository root:
 
     pip install -e ".[notebooks]"
     jupyter lab examples/
 
-`tests/test_examples.py` executes every notebook top to bottom, and each one
-asserts the claims its text makes, so a change that breaks a tutorial fails the
-suite.
+After editing one, refresh its outputs with
+
+    python scripts/execute_notebooks.py 04
+
+which runs it top to bottom and records a hash of its code cells.
+`tests/test_examples.py` executes every notebook, checks that its outputs come
+from the code it shows, and relies on the `assert`s each one makes about its
+own claims, so a change that breaks a tutorial fails the suite.
 
 The sequence moves from a single orbital through interacting transport,
 second order and counting statistics to chains, rings and a spin valve. Three
