@@ -674,9 +674,12 @@ def solve(
     Raises
     ------
     MethodError
-        If the method name is unknown, if the stationary state is not unique,
-        if ``"NEGF"`` is asked of an interacting system, or if ``RTD2`` is
-        asked for ``energy`` on a system without single-particle couplings.
+        If the method name is unknown, if ``"NEGF"`` is asked of an
+        interacting system, or if ``RTD2`` is asked for ``energy`` on a system
+        without single-particle couplings.
+    StationaryStateError
+        If the stationary state is not unique -- a decoupled sector or a
+        conserved quantity -- whichever method is asked.
     """
     resolved = resolve_method(method)
     if (

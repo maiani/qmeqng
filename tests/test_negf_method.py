@@ -187,3 +187,23 @@ def test_strong_coupling_is_not_flagged_for_an_exact_method():
     assert exact.diagnostics.coupling_ratio > 1.0
     assert exact.diagnostics.problems() == []
     assert any("weak-coupling" in line for line in approximate.diagnostics.problems())
+
+
+@pytest.mark.parametrize("method", ["NEGF", "RTD1", "RTD2", "Redfield", "Davies", "ULE"])
+def test_a_decoupled_mode_is_refused_the_same_way_by_every_method(method):
+    """A mode no channel reaches has an occupation nothing fixes.
+
+    That is a property of the problem, not of the method, so every method --
+    the exact one included -- reports it as the same error, which a caller can
+    catch once rather than per method.
+    """
+    space = ng.FockSpace(["a", "b"])
+    channels = [
+        ng.Channel(name, mu=mu, temperature=TEMPERATURE, coupling={"a": 0.3})
+        for name, mu in (("L", 0.2), ("R", -0.2))
+    ]
+    system = ng.System.from_hamiltonian(
+        space, EPSILON * space.n("a") - 0.2 * space.n("b"), channels
+    )
+    with pytest.raises(ng.StationaryStateError):
+        ng.solve(system, method)

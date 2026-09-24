@@ -74,6 +74,7 @@ from .system import Channel, System, SystemError
 from .methods import (
     NEGF, Davies, MethodError, RTD, Redfield, Result, ULE, solve,
 )
+from .observables import StationaryStateError
 from .sweep import solve_coupling_sweep
 
 __version__ = "0.0.1.dev0"
@@ -103,6 +104,7 @@ __all__ = [
     "NEGF",
     "Redfield",
     "Result",
+    "StationaryStateError",
     "ULE",
     "solve",
     "solve_coupling_sweep",

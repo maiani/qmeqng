@@ -54,6 +54,7 @@ from . import negf, observables
 from .compat import system_from_qmeq
 from .fockspace import FockSpace
 from .kernel import PairBasis
+from .observables import StationaryStateError
 from .reduce import escape_rates
 from .result import Result
 from .rtd.first_order import first_order_kernel
@@ -257,12 +258,22 @@ def solve_negf(
     Result
         With ``weak_coupling=False``: the result is exact in ``Gamma``, so
         the weak-coupling screen of :mod:`qmeqng.diagnostics` does not apply.
+
+    Raises
+    ------
+    StationaryStateError
+        If a mode couples to no channel, so that its occupation, and with it
+        the stationary state, is not fixed by the leads.
     """
     model = single_particle_model(system)
     names, weights = counters
     n = system.n_channels
 
-    channel_currents, channel_energies = negf.channel_currents(model)
+    try:
+        channel_currents, channel_energies = negf.channel_currents(model)
+    except negf.NonUniqueStateError as error:
+        # The same condition every other method reports this way.
+        raise StationaryStateError(str(error)) from error
     currents = weights @ channel_currents
 
     # One quadrature on the channel basis, (N_c) or (N_c, E_c); every counter

@@ -79,6 +79,10 @@ THERMAL_MARGIN = 40.0
 Window = tuple[float, float]
 
 
+class NonUniqueStateError(ValueError):
+    """Raised when a mode couples to no channel, so the leads do not fix it."""
+
+
 @dataclass(frozen=True)
 class NoninteractingModel:
     """A non-interacting device wired to independent reservoir channels.
@@ -263,7 +267,7 @@ class NoninteractingModel:
 
         Raises
         ------
-        ValueError
+        NonUniqueStateError
             If an eigenvalue of ``H`` is real to within ``1e-12`` of the
             model's scale: a mode that couples to no channel has an occupation
             the leads do not fix, so there is no unique stationary state.
@@ -272,7 +276,7 @@ class NoninteractingModel:
         scale = max(float(np.linalg.norm(h, ord=2)), np.finfo(float).tiny)
         decay = -np.linalg.eigvals(h).imag
         if decay.min() <= 1e-12 * scale:
-            raise ValueError(
+            raise NonUniqueStateError(
                 "a mode couples to no channel (h - i Gamma/2 has the eigenvalue "
                 f"decay {decay.min():.2e}), so the leads do not fix its "
                 "occupation and the stationary state is not unique."

@@ -42,6 +42,7 @@ UNDOCUMENTED_BY_DESIGN = {
     # Raised, not called. Their messages are the documentation.
     "BasisTooLargeError",
     "MethodError",
+    "StationaryStateError",
     "SystemError",
     # Internals a user may need when writing a kernel, documented by docstring
     # in the module that defines them rather than on the API page.
