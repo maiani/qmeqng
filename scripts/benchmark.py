@@ -19,7 +19,13 @@ target in ``AGENTS.md`` and is the like-for-like comparison, since this package
 has no compiled backend; its Cython path is what a QmeQ user actually runs, and
 is the honest bar. Quoting only the first would be flattering.
 
-Run: python3 scripts/benchmark.py [--repeats N]
+``--first-order`` times this package alone: the first-order methods, with and
+without counting, and the coupling sweep, on the reference point and on a
+six-mode ring. There is no second implementation in the process to divide by,
+so a change is judged by running it at both commits on the same machine and
+comparing the two tables.
+
+Run: python3 scripts/benchmark.py [--repeats N] [--stages | --first-order]
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import qmeqng as ng                                    # noqa: E402
 from qmeqng.compat import system_from_qmeq             # noqa: E402
+from qmeqng.kernel import PairBasis                    # noqa: E402
 from qmeqng.rtd import diagrams, second_order          # noqa: E402
 
 # The reference second-order point: two spinful orbitals, so 4 modes, 16
@@ -164,6 +171,62 @@ def stage_shares() -> int:
     return 0
 
 
+def first_order_models():
+    """The normal systems the first-order timings are taken on.
+
+    The reference point, with its flux, is 4 modes and 70 same-charge pairs. A
+    spinful three-site ring threaded by a flux is 6 modes and 924 pairs, big
+    enough that the kernel assembly and the dense solve both register.
+    """
+    yield "reference point, flux", system_from_qmeq(**reference_point(True))
+    ring = ng.Hubbard.chain(
+        3, spinful=True, closed=True, flux=0.7, hopping=0.3, energy=-0.4,
+        zeeman=0.05, charging=1.5,
+    )
+    leads = ng.biased([
+        ng.Lead("L", mu=0.0, temperature=0.2, coupling={1: 0.1}, spinful=True),
+        ng.Lead("R", mu=0.0, temperature=0.3, coupling={2: 0.08}, spinful=True),
+    ], bias=0.5)
+    yield "three-site ring, flux", ring.wire(leads).system()
+
+
+FIRST_ORDER = (
+    ("RTD1", "RTD1"),
+    ("RTD1 keep", ng.RTD(order=1, coherences="keep")),
+    ("Redfield", "Redfield"),
+    ("Davies", "Davies"),
+    ("ULE", "ULE"),
+)
+SWEEP_SCALES = (0.25, 0.5, 1.0, 2.0, 4.0)
+
+
+def first_order_timings(repeats: int) -> int:
+    """Best-of-``repeats`` wall times of the first-order methods."""
+    print(f"{'method':>12} {'current only':>13} {'with counting':>14}")
+    for label, system in first_order_models():
+        pairs = len(PairBasis.from_charges(system.charges).pairs)
+        print(
+            f"{label}: {system.n_states} states, {pairs} same-charge pairs, "
+            f"{system.n_channels} channels"
+        )
+        for name, method in FIRST_ORDER:
+            times = [
+                best_of(
+                    lambda: ng.solve(system, method, counting=counting),
+                    repeats,
+                )
+                for counting in (False, True)
+            ]
+            print(f"{name:>12} {times[0]:12.4f}s {times[1]:13.4f}s")
+        sweep = best_of(
+            lambda: ng.solve_coupling_sweep(system, SWEEP_SCALES, "RTD1"),
+            repeats,
+        )
+        print(f"{'RTD1 sweep':>12} {'':>13} {sweep:13.4f}s  "
+              f"({len(SWEEP_SCALES)} scales)")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=3)
@@ -171,10 +234,16 @@ def main() -> int:
         "--stages", action="store_true",
         help="print stage shares of a solve instead of the comparison",
     )
+    parser.add_argument(
+        "--first-order", action="store_true",
+        help="time the first-order methods on this package alone",
+    )
     arguments = parser.parse_args()
 
     if arguments.stages:
         return stage_shares()
+    if arguments.first_order:
+        return first_order_timings(arguments.repeats)
 
     try:
         import qmeq

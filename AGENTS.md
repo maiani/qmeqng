@@ -188,6 +188,27 @@ Decided against for now: it is a dependency and an optional second
 implementation, for a factor smaller than the two algorithmic ones already
 taken.
 
+**The first-order methods, on number-conserving systems.**
+`scripts/benchmark.py --first-order` times them on this package alone. There
+is nothing to divide by in the process, so a change is judged by running the
+script at both commits on one machine, alternately, and comparing tables.
+Superconducting leads (step 2 under "What is open") must leave every row where
+it is. Best of one run each, on a quiet machine:
+
+| | reference point, 70 pairs | with counting | three-site ring, 924 pairs | with counting |
+|---|---|---|---|---|
+| `RTD1` | 0.02 s | 0.02 s | 0.45 s | 0.46 s |
+| `RTD1`, coherences kept | 0.03 s | 0.05 s | 1.0 s | 2.7 s |
+| `Redfield` | 0.02 s | 0.03 s | 1.3 s | 3.0 s |
+| `Davies` | 0.09 s | 0.09 s | 100 s | 110 s |
+| `ULE` | 0.23 s | 0.02 s | 20 s | 21 s |
+| `RTD1` sweep, 5 scales | | 0.16 s | | 2.3 s |
+
+The first `ULE` call carries a one-time setup, which is why its current-only
+entry on the reference point exceeds its counting one. At six modes the two
+GKLS generators are the cost: `Davies` is about forty times the kernel with
+every coherence kept, and `ULE` about eight. That has not been profiled.
+
 **Keep the diagram set as data and evaluate over columns.** This is the
 standing instruction the numbers above came from, and it stays whatever they
 say next: a table with one row per diagram, integrals evaluated over whole
