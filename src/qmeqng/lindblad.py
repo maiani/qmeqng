@@ -32,8 +32,10 @@ mean of the two Fermi factors with the **geometric** mean
 and its adjoint from the right. That gives **one jump operator per channel and
 direction** rather than one per transition [explainer:eq:Jin]:
 
-    J_in^c  = sum_{ba} sqrt(f_c(E_b - E_a))     M^c_{ba}  |b><a|
-    J_out^c = sum_{ba} sqrt(1 - f_c(E_b - E_a)) conj(M^c_{ba}) |a><b|
+    J_in^c  = sum_{ba} sqrt(f_c(E_b - E_a))     C^c_{ba}  |b><a|
+    J_out^c = sum_{ba} sqrt(1 - f_c(E_b - E_a)) conj(C^c_{ba}) |a><b|
+
+with ``C^c`` the creation amplitudes of :class:`~qmeqng.system.System`.
 
 Using one jump per channel rather than one per transition is what keeps the
 nonsecular terms at all. The two means agree exactly whenever the two transition
@@ -217,8 +219,7 @@ def jump_operators(
         ``(operator, channel, transfer)`` per jump, the operator complex and
         ``(n_states, n_states)``.
     """
-    raising = system.charges[:, None] == system.charges[None, :] + 1
-    rows, columns = np.nonzero(raising)
+    rows, columns = np.nonzero(system.creation_support)
     transitions = system.energies[rows] - system.energies[columns]
     result: list[tuple[np.ndarray, int, int]] = []
 
@@ -227,8 +228,8 @@ def jump_operators(
         scaled = (transitions - system.mu[channel]) / system.temperature[channel]
         occupation = specfunc.fermi(scaled)
         families = (
-            # (weight, transfer, conjugate) -- the electron line raises the system
-            # charge and the hole line lowers it.
+            # (weight, transfer, conjugate) -- the electron line carries the
+            # creation amplitude and the hole line its adjoint.
             (np.sqrt(occupation), +1, False),
             (np.sqrt(1.0 - occupation), -1, True),
         )

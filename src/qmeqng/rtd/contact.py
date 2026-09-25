@@ -229,12 +229,6 @@ def _phase_weighted(
     return 0.5j * total
 
 
-def _raising(system: System, channel: int) -> np.ndarray:
-    amplitude = np.asarray(system.amplitudes[channel])
-    upper = system.charges[:, None] == system.charges[None, :] + 1
-    return np.where(upper, amplitude, 0.0)
-
-
 def _coefficients(system: System, counted: int) -> list[tuple[int, int, complex]]:
     """``(x, y, kappa)`` for ``C_counted = sum kappa B_x^dag B_y``."""
     couplings = np.asarray(system.couplings, dtype=complex)
@@ -319,8 +313,8 @@ def contact_moments(
     products: dict = {}
     for counted in range(n_channels):
         for x, y, kappa in _coefficients(system, counted):
-            raising = _raising(system, x)
-            lowering = _raising(system, y).conj().T
+            raising = np.asarray(system.amplitudes[x])
+            lowering = np.asarray(system.amplitudes[y]).conj().T
             # Later vertex raising from x, earlier lowering into y; then the
             # reverse, with the component's branches swapped.
             for later, earlier, later_lead, earlier_lead, after in (

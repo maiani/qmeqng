@@ -445,8 +445,8 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                                       + i pi l_ab / 2 },
 
     with ``l_ab`` the part of ``r_ab`` whose ``rho`` sits on the upper state,
-    from ``G^<``. For populations only, ``r = (P_l + P_u) conj(M^a_ul) M^b_ul``
-    and ``l = P_u conj(M^a_ul) M^b_ul``. A real tunnel product makes the
+    from ``G^<``. For populations only, ``r = (P_l + P_u) conj(C^a_ul) C^b_ul``
+    and ``l = P_u conj(C^a_ul) C^b_ul``, with ``C`` the creation amplitudes. A real tunnel product makes the
     ``f`` and ``l`` terms purely real in ``<X>`` and they drop out of
     ``Im <X>``; with a flux they do not, and the occupation ratio
     ``2 P_u / (P_l + P_u)`` they carry is what a boundary-value term written
@@ -456,7 +456,7 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
     transition energy measured from the mean of the two coherent states: at a
     degeneracy they are ``O(1)`` and belong at this order.
     """
-    amplitudes = system.amplitudes
+    creation = system.amplitudes
     couplings = np.asarray(system.couplings, dtype=complex)
     energies = system.energies
     sectors = system.charge_sectors
@@ -468,7 +468,7 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
             overlap = np.sum(np.conj(couplings[beta]) * couplings[alpha])
             if overlap == 0.0:
                 continue
-            m_a, m_b = amplitudes[alpha], amplitudes[beta]
+            c_a, c_b = creation[alpha], creation[beta]
             total = 0.0j
             for charge, lower in sectors.items():
                 upper = sectors.get(charge + 1)
@@ -486,11 +486,13 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                             if weight == 0.0:
                                 continue
                             for b in others:
+                                # A lowering matrix element is the conjugate
+                                # of the creation one it reverses.
                                 if from_upper:
-                                    r = weight * m_b[a, b] * m_a[b, a_prime]
+                                    r = weight * c_b[a, b] * np.conj(c_a[a_prime, b])
                                     delta = 0.5 * (energies[a] + energies[a_prime]) - energies[b]
                                 else:
-                                    r = weight * m_a[a, b] * m_b[b, a_prime]
+                                    r = weight * np.conj(c_a[b, a]) * c_b[b, a_prime]
                                     delta = energies[b] - 0.5 * (energies[a] + energies[a_prime])
                                 if r == 0.0:
                                     continue

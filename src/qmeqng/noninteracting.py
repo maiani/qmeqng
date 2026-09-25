@@ -19,21 +19,21 @@ matrix from them only when it is read (:class:`~qmeqng.result.StationaryState`).
 The decision is made on the ``System``, not on how it was built, so a
 Hamiltonian written directly as an operator expression is covered too. A
 ``System`` keeps its many-body eigenvectors in the Fock basis and its channel
-amplitudes ``M^c`` in the eigenbasis; the Fock basis depends only on the mode
-count, so an unnamed :class:`~qmeqng.fockspace.FockSpace` of that size
+creation amplitudes ``C^c`` in the eigenbasis; the Fock basis depends only on
+the mode count, so an unnamed :class:`~qmeqng.fockspace.FockSpace` of that size
 reproduces it, and in it
 
-    h_jk = <1_j| H |1_k> - <0| H |0> delta_jk,      g_cj = <1_j| M^c |0>,
+    h_jk = <1_j| H |1_k> - <0| H |0> delta_jk,      g_cj = <1_j| C^c |0>,
 
 with ``|1_j> = d_j^dagger |0>``. ``g_cj`` is the coefficient of ``d_j^dagger``
-in the channel's raising part, the same amplitude a
+in the channel's creation operator, the same amplitude a
 :class:`~qmeqng.system.Channel` was given, and the level-width matrix of the
 core is ``Gamma_c = g_c g_c^dagger`` in both conventions -- which is what
 ``tests/test_negf_orders.py`` pins when every approximate kernel converges to
 this one on a fluxed model.
 
 A system is non-interacting exactly when ``H`` equals ``<0|H|0> + sum h_jk
-d_j^dagger d_k`` and every ``M^c`` equals ``sum_j g_cj d_j^dagger + h.c.``, as
+d_j^dagger d_k`` and every ``C^c`` equals ``sum_j g_cj d_j^dagger``, as
 operators. Comparing the operators rather than the spectra is the stricter test:
 an interacting Hamiltonian can share the spectrum of a quadratic one. The
 quadratic part is the *normal-ordered* one, so ``U (n - 1)^2`` counts as
@@ -132,8 +132,7 @@ def _quadratic_parts(system: System) -> tuple[np.ndarray, np.ndarray]:
     for channel in range(system.n_channels):
         amplitude = vectors @ system.amplitudes[channel] @ vectors.conj().T
         g = amplitude[single, vacuum]
-        raising = sum(g[j] * creation[j] for j in range(space.n_modes))
-        one_body = raising + raising.conj().T
+        one_body = sum(g[j] * creation[j] for j in range(space.n_modes))
         residual = _relative(amplitude - one_body, amplitude)
         if residual > QUADRATIC_TOLERANCE:
             raise InteractingSystemError(

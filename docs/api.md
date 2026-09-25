@@ -253,9 +253,11 @@ allocating 2.6 GB.
 
 **`Channel(name, mu, temperature, coupling)`** — one independent reservoir
 species. `coupling` maps mode name to complex amplitude `g_p`; the many-body
-tunnelling amplitude is then
+creation amplitude is then
 
-    M^c_{ba} = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
+    C^c_{ba} = <b| D†_c |a> = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
+
+and the annihilation amplitude is its adjoint.
 
 Temperatures are per channel and may differ freely: a thermal bias costs
 nothing at first order and a second integral path at second order, with no
@@ -320,14 +322,16 @@ import numpy as np
 bare = ng.System(
     energies=np.array([0.0, 0.4]),
     charges=np.array([0, 1]),
-    amplitudes=np.array([[[0.0, 0.2], [0.2, 0.0]]]),
+    amplitudes=np.array([[[0.0, 0.0], [0.2, 0.0]]]),
     mu=np.array([0.1]),
     temperature=np.array([0.05]),
     channel_names=("c",),
 )
 ```
 
-with `amplitudes[c, b, a] = M^c_{ba}`. `System.from_hamiltonian(space, H,
+with `amplitudes[c, b, a] = C^c_{ba}`, the creation part only: an entry that
+lowers the charge is refused, because the kernels form the adjoint
+themselves. `System.from_hamiltonian(space, H,
 channels)` is the other: it diagonalises `H` inside each charge sector, fixes the
 eigenvector phase, and rotates the amplitudes. Frozen; `system.eigenvectors` is
 kept so an operator given in the Fock basis can be rotated for

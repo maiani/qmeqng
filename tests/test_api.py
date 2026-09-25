@@ -116,7 +116,7 @@ def test_expectation_accepts_a_fock_basis_operator(system):
 def test_an_array_built_system_refuses_a_fock_basis_operator():
     """It has no Fock basis to rotate from, and saying so beats guessing."""
     amplitude = np.zeros((1, 2, 2), dtype=complex)
-    amplitude[0, 1, 0] = amplitude[0, 0, 1] = 0.2
+    amplitude[0, 1, 0] = 0.2
     system = ng.System(
         energies=np.array([0.0, 0.3]),
         charges=np.array([0, 1]),

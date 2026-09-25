@@ -431,7 +431,7 @@ def renormalised_double_dot(system, gamma_left):
     """Detuning and hopping of the one-electron block once the ULE shift is in.
 
     The site basis is read off the leads rather than assumed: summing
-    ``M^L_{bk} M^L_{kb'}`` over the empty dot gives ``Gamma_L`` times the
+    ``C^L_{bk} conj(C^L_{b'k})`` over the empty dot gives ``Gamma_L`` times the
     projector onto the dot that the source couples to, so ``2 P - 1`` is the
     ``sigma_z`` of the two-site basis the analytic formula is written in.
     """
@@ -439,7 +439,7 @@ def renormalised_double_dot(system, gamma_left):
     empty, single = sectors[0], sectors[1]
     amplitude = system.amplitudes[system.channel("L")]
     projector = np.array(
-        [[sum(amplitude[b, k] * amplitude[k, bp] for k in empty)
+        [[sum(amplitude[b, k] * np.conj(amplitude[bp, k]) for k in empty)
           for bp in single] for b in single]
     ).real / gamma_left
     sigma_z = 2 * projector - np.eye(2)

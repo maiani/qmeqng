@@ -17,20 +17,24 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   carry an arbitrary phase per state, which cancels from every observable but
   makes two runs of the same calculation differ in the kernel blocks -- and
   therefore makes a regression test on a block impossible.
-* **Amplitude normalisation.** ``System.amplitudes`` holds the *physical*
-  amplitude ``M``, defined by
+* **Amplitude normalisation.** ``System.amplitudes`` holds, per channel, the
+  matrix of the dressed creation operator ``D_c^dag`` [explainer:eq:Dc] in the
+  eigenbasis,
 
-      M^c_{ba} = sum_p g_{c,p} <b| d^dag_p |a>,    N_b = N_a + 1
+      C^c_{ba} = <b| D_c^dag |a> = sum_p g_{c,p} <b| d^dag_p |a>,
 
-  and its Hermitian partner ``M^c_{ab} = conj(M^c_{ba})`` for the reverse
-  transition, so ``amplitudes[c]`` is a Hermitian matrix. **No conjugation**: a
+  and only that: the annihilation matrix is its adjoint ``C^dag``, which the
+  kernels form. Whether a vertex creates or annihilates is fixed by which of
+  the two it carries, never read off a charge difference. In this charge-ordered
+  basis ``C^c_{ba}`` vanishes unless ``N_b = N_a + 1``, which
+  :attr:`System.creation_support` records. **No conjugation**: a
   channel's ``coupling`` entry ``g`` is the amplitude for an electron to enter
   the device, so it is the coefficient of ``d^dag`` and the tunnelling Hamiltonian
   it belongs to is ``sum_p conj(g_p) c^dag_c d_p + h.c.``. Writing ``g`` on the
   lead operator instead conjugates every amplitude, which maps the model to its
-  **time reverse** -- same spectrum, same ``|M|^2``, same golden-rule rates,
+  **time reverse** -- same spectrum, same ``|C|^2``, same golden-rule rates,
   opposite flux -- so the choice is invisible until an observable feels a loop
-  phase. The kernels work internally with ``t = M / sqrt(2 pi)``, which is the
+  phase. The kernels work internally with ``t = C / sqrt(2 pi)``, which is the
   normalisation the
   published diagram rules are written in [explainer:eq:trescale]; the
   conversion happens once, where the diagrams are evaluated, and never here.
@@ -249,8 +253,9 @@ class System:
     charges
         ``(n_states,)`` integer particle number of each state.
     amplitudes
-        ``(n_channels, n_states, n_states)`` Hermitian tunnelling amplitudes
-        ``M^c`` in the eigenbasis; see the module docstring.
+        ``(n_channels, n_states, n_states)`` creation amplitudes
+        ``C^c_{ba} = <b| D_c^dag |a>`` in the eigenbasis, zero outside
+        :attr:`creation_support`; see the module docstring.
     mu, temperature
         ``(n_channels,)`` each.
     channel_names
@@ -335,27 +340,25 @@ class System:
             raise SystemError("energies must be finite")
         _check_state_order(self.energies, self.charges)
 
-        # The charge-raising structure is what every diagram rule is written
-        # against: a nonzero amplitude between states of equal charge, or of
-        # charge differing by more than one, is not a tunnelling amplitude and
-        # would be silently misread as one.
+        # Every diagram rule reads an amplitude as a creation. An entry outside
+        # the creation support is not one and would be silently misread: a
+        # lowering entry is the adjoint the kernels form themselves, and any
+        # other entry changes the charge by other than one.
         difference = self.charges[:, None] - self.charges[None, :]
-        forbidden = np.abs(difference) != 1
-        offenders = np.abs(self.amplitudes[:, forbidden])
-        if offenders.size and offenders.max() > 0.0:
+        outside = np.abs(self.amplitudes[:, ~self.creation_support])
+        if outside.size and outside.max() > 0.0:
+            lowering = np.abs(self.amplitudes[:, difference == -1])
+            if lowering.size and lowering.max() > 0.0:
+                raise SystemError(
+                    "amplitudes hold a lowering entry: store only the creation "
+                    "part C^c_{ba} = <b| D_c^dag |a>, nonzero for N_b = N_a + 1; "
+                    "its adjoint is formed where a diagram needs it"
+                )
+            forbidden = ~self.creation_support & (difference != -1)
             raise SystemError(
                 "amplitudes connect states whose charges differ by "
                 f"{sorted(set(np.abs(difference[forbidden]).ravel().tolist()))}, "
                 "but a tunnelling amplitude changes the charge by exactly one"
-            )
-        scale = max(float(np.abs(self.amplitudes).max(initial=0.0)), 1.0)
-        asymmetry = np.abs(
-            self.amplitudes - np.conj(np.transpose(self.amplitudes, (0, 2, 1)))
-        ).max(initial=0.0)
-        if asymmetry > STRUCTURE_TOLERANCE * scale:
-            raise SystemError(
-                f"amplitudes are not Hermitian per channel (error {asymmetry:.3e}); "
-                "store M^c_{ba} together with its conjugate partner M^c_{ab}"
             )
         _check_pairing(self)
 
@@ -392,6 +395,23 @@ class System:
             ``True`` exactly when :attr:`pairing` is not ``None``.
         """
         return self.pairing is not None
+
+    @property
+    def creation_support(self) -> np.ndarray:
+        """Where a creation amplitude may be nonzero: ``N_b = N_a + 1``.
+
+        The one statement of which state pairs a single creation connects.
+        The constructor checks :attr:`amplitudes` against it, and the jump
+        operators of :mod:`qmeqng.lindblad` are laid out on it; the RTD
+        kernels need it nowhere, because the amplitudes vanish off it.
+
+        Returns
+        -------
+        numpy.ndarray
+            Boolean ``(n_states, n_states)``, indexed ``[b, a]`` like
+            :attr:`amplitudes`.
+        """
+        return self.charges[:, None] == self.charges[None, :] + 1
 
     @property
     def charge_sectors(self) -> dict[int, np.ndarray]:
@@ -449,9 +469,9 @@ class System:
 
     @property
     def scaled_amplitudes(self) -> np.ndarray:
-        """``t = M / sqrt(2 pi)``, the diagram-rule normalisation.
+        """``t = C / sqrt(2 pi)``, the diagram-rule normalisation.
 
-        Every kernel reads this rather than rescaling ``M`` itself, so the
+        Every kernel reads this rather than rescaling ``C`` itself, so the
         factor appears exactly once in the package [explainer:eq:trescale].
 
         Returns
@@ -464,7 +484,7 @@ class System:
     def with_coupling_scale(self, scale: float) -> System:
         """The same device with every level width multiplied by ``scale``.
 
-        A level width is quadratic in a tunnelling amplitude, ``Gamma ~ |M|^2``,
+        A level width is quadratic in a tunnelling amplitude, ``Gamma ~ |C|^2``,
         so the amplitudes pick up ``sqrt(scale)`` and the rates pick up
         ``scale``. Nothing else moves: the Hamiltonian, and with it the
         eigenbasis, the energies and the charges, is untouched, and so are the
@@ -604,20 +624,18 @@ class System:
             vectors.conj().T @ space.cdag(mode).matrix @ vectors
             for mode in space.modes
         ]
-        raising = charges[:, None] == charges[None, :] + 1
 
-        amplitudes = np.empty(
+        # The eigenvectors are block diagonal in the charge, so each rotated
+        # creator is exactly zero off its N -> N + 1 blocks: no mask is needed
+        # to make the result satisfy the creation-support check.
+        amplitudes = np.zeros(
             (len(channels), energies.size, energies.size), dtype=complex
         )
         for index, channel in enumerate(channels):
             weights = channel.amplitude_vector(space)
-            block = sum(
-                weight * creation[mode]
-                for mode, weight in enumerate(weights)
-                if weight != 0.0
-            )
-            block = np.asarray(block, dtype=complex) * raising
-            amplitudes[index] = block + block.conj().T
+            for mode, weight in enumerate(weights):
+                if weight != 0.0:
+                    amplitudes[index] += weight * creation[mode]
 
         return cls(
             energies=energies,

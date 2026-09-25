@@ -19,9 +19,10 @@ hole line ``eta = -1``, a vertex contributes
 
     Phi(s, eta; u, zeta) = pi f(x) + s i phi(x),     x = eta u + s zeta / T
 
-with ``u = (E_upper - E_lower - mu) / T`` the *charge-raising* transition energy
-over the channel's own temperature, measured in the same direction whether the
-line is an electron or a hole, and ``zeta = 1j z`` the energy-like continuation
+with ``u = (E_b - E_a - mu) / T`` for the amplitude ``A[b, a]``: the energy the
+creation ``a -> b`` takes from the lead, over the channel's own temperature,
+measured in the same direction whether the line is an electron or a hole, and
+``zeta = 1j z`` the energy-like continuation
 of the Laplace variable (see :func:`vertex_weight_dz`). Its derivative is
 
     dPhi/dzeta = [ s pi f'(x) + i phi'(x) ] / T   at  zeta = 0, x = eta u
@@ -68,9 +69,10 @@ Two checks fix the convention and are worth doing before trusting any of it
 
 ## The generator
 
-With ``A`` the charge-raising amplitude matrix in the diagram normalisation,
-``A[b, a] = t_{ba} = M_{ba} / sqrt(2 pi)`` for ``N_b = N_a + 1``, and ``Xi`` the
-same matrix dressed elementwise with a vertex weight, each family contributes
+With ``A`` the creation matrix in the diagram normalisation,
+``A[b, a] = t_{ba} = C_{ba} / sqrt(2 pi)`` [explainer:eq:trescale], and ``Xi``
+the same matrix dressed elementwise with a vertex weight, each family
+contributes
 
     D(V, Xi) rho = V rho Xi' + Xi rho V' - (Xi' V) rho - rho (V' Xi)
 
@@ -126,8 +128,8 @@ def vertex_weight(branch: int, electron_hole: int, scaled: np.ndarray) -> np.nda
         ``eta = +1`` on an electron line, ``-1`` on a hole line. It flips the
         sign of the argument, which is what turns ``f`` into ``1 - f``.
     scaled
-        ``(E_upper - E_lower - mu) / T`` for every charge-raising pair, the
-        transition energy in units of that channel's temperature.
+        ``(E_b - E_a - mu) / T`` for every entry ``A[b, a]`` of the creation
+        matrix, the transition energy in units of that channel's temperature.
 
     Returns
     -------
@@ -191,6 +193,15 @@ def _dressed_dagger(amplitude: np.ndarray, weight: np.ndarray) -> np.ndarray:
     return (np.conj(amplitude) * weight).T
 
 
+def _creation_energies(system: System) -> np.ndarray:
+    """``E_b - E_a`` for every entry ``A[b, a]``: the energy each creation takes.
+
+    Defined on the whole matrix. Where no creation connects two states the
+    amplitude is zero, so the weight built from this entry multiplies nothing.
+    """
+    return system.energies[:, None] - system.energies[None, :]
+
+
 def _weight_function(derivative: bool, temperature: float):
     """:func:`vertex_weight`, or its Laplace derivative, bound to a channel."""
     if not derivative:
@@ -252,21 +263,10 @@ def coherence_source(
     dict
         One matrix per transfer vector, each ``(n_states, n_coherences)``.
     """
-    energies, charges = system.energies, system.charges
     pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
     n_states = system.n_states
     ket_of, bra_of = pairs[:, 0], pairs[:, 1]
-    sector = charges[ket_of]
-
-    # Which (row, column) pairs each family reaches, as masks rather than as
-    # branches inside a loop. A sandwich term lands one charge sector away; a
-    # same-side term stays in the sector and survives only on the row that
-    # shares an index with the coherence.
-    rises = charges[:, None] == sector[None, :] + 1
-    falls = charges[:, None] == sector[None, :] - 1
-
-    raising = charges[:, None] == charges[None, :] + 1
-    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+    transition = _creation_energies(system)
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
 
@@ -279,14 +279,17 @@ def coherence_source(
         return blocks[key]
 
     for channel in range(system.n_channels):
-        # Masked to the charge-raising pattern, so every sum over a virtual
-        # state below can run over *all* states: the wrong sectors carry a zero
-        # amplitude and drop out. That is what replaces the charge tests.
-        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        # The creation matrix vanishes between states no creation connects, so
+        # every sum over a virtual state below runs over *all* states and the
+        # unreachable ones drop out. A sandwich term therefore lands only on
+        # rows one creation (electron) or one annihilation (hole) away from
+        # the coherence, and a same-side term only on the row that shares an
+        # index with it, with no test on the charges.
+        amplitude = system.scaled_amplitudes[channel]
         scaled = (transition - system.mu[channel]) / float(
             system.temperature[channel]
         )
-        # The four vertex weights, at every charge-raising transition at once.
+        # The four vertex weights, at every creation transition at once.
         weight = _weight_function(derivative, system.temperature[channel])
         ket_electron = weight(+1, +1, scaled)
         bra_electron = weight(-1, +1, scaled)
@@ -300,21 +303,21 @@ def coherence_source(
             amplitude[:, ket_of] * np.conj(amplitude[:, bra_of])
             * (ket_electron[:, ket_of] + bra_electron[:, bra_of])
         )
-        target(channel, +1)[...] += np.where(rises, electron, 0.0)
+        target(channel, +1)[...] += electron
 
         hole = (
             amplitude[bra_of, :].T * np.conj(amplitude[ket_of, :].T)
             * (bra_hole[bra_of, :].T + ket_hole[ket_of, :].T)
         )
-        target(channel, -1)[...] += np.where(falls, hole, 0.0)
+        target(channel, -1)[...] += hole
 
         # Same-side terms [explainer:eq:Wdn_sameside]: both vertices on one
         # side of rho through a virtual state ``v``, so the charge returns and
         # nothing is transferred. They survive only on the row that shares an
         # index with the coherence, and the sum over ``v`` is a matrix product
-        # once the charge test is the amplitude mask above. Written with the
-        # index sum each product performs, because that is the only way to
-        # check one by reading:
+        # because the creation matrix is zero where ``v`` is unreachable.
+        # Written with the index sum each product performs, because that is the
+        # only way to check one by reading:
         #
         #   on_bra[c, r] = sum_v  A[v, c] conj(A[v, r]) Phi^-(E_v - E_r)
         #                + sum_v  A[r, v] conj(A[c, v]) Phi^-(E_r - E_v)
@@ -406,12 +409,11 @@ def coherence_block(
     dict
         One matrix per transfer vector, each ``(n_coherences, n_coherences)``.
     """
-    energies, charges = system.energies, system.charges
+    charges = system.charges
     pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
     ket_of, bra_of = pairs[:, 0], pairs[:, 1]
     n_coherences = len(pairs)
-    raising = charges[:, None] == charges[None, :] + 1
-    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+    transition = _creation_energies(system)
 
     # The nonzero structure, enumerated once. Charge selection makes this block
     # very sparse -- below one percent of its entries at seven modes -- so the
@@ -468,7 +470,7 @@ def coherence_block(
         return blocks[key]
 
     for channel in range(system.n_channels):
-        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        amplitude = system.scaled_amplitudes[channel]
         conjugate = np.conj(amplitude)
         scaled = (transition - system.mu[channel]) / float(
             system.temperature[channel]
@@ -702,9 +704,7 @@ def first_order_kernel(
     if basis is None:
         basis = PairBasis.from_charges(system.charges)
 
-    energies = system.energies
-    raising = system.charges[:, None] == system.charges[None, :] + 1
-    transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
+    transition = _creation_energies(system)
 
     # Which columns this expression is asked for. At the cut placement it is
     # only the population ones, because those are the columns where dressing an
@@ -726,7 +726,7 @@ def first_order_kernel(
         target[vector] = target.get(vector, 0.0) + value
 
     for channel in range(system.n_channels):
-        amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
+        amplitude = system.scaled_amplitudes[channel]
         temperature = float(system.temperature[channel])
         scaled = (transition - system.mu[channel]) / temperature
         conjugate = np.conj(amplitude).T
@@ -917,16 +917,16 @@ def dropped_coherence_weight(
     energies = system.energies
     near = np.abs(energies[first] - energies[second]) < _WEIGHT_REACH * largest
     # A coherence (a, b) is driven only if some channel connects a and b to a
-    # common state k. The routes through a lower and through a higher charge
-    # carry different Fermi weights in the kernel, so each is kept apart, and
-    # the modulus is taken per channel: two routes, or two leads, can cancel in
-    # a plain sum exactly when the coherence matters.
-    amplitudes = system.amplitudes
-    charges = system.charges
-    overlap = np.zeros((system.n_states, system.n_states))
-    for step in (-1, +1):
-        route = amplitudes * (charges[None, :] == charges[:, None] + step)[None]
-        overlap += np.abs(np.einsum("cak,ckb->cab", route, amplitudes)).sum(axis=0)
+    # common state k: one creation away, (C^dag C)_{ab}, or one annihilation
+    # away, (C C^dag)_{ab}. The two routes carry different Fermi weights in the
+    # kernel, so each is kept apart, and the modulus is taken per channel: two
+    # routes, or two leads, can cancel in a plain sum exactly when the
+    # coherence matters.
+    creation = system.amplitudes
+    overlap = (
+        np.abs(np.einsum("cka,ckb->cab", np.conj(creation), creation)).sum(axis=0)
+        + np.abs(np.einsum("cak,cbk->cab", creation, np.conj(creation))).sum(axis=0)
+    )
     scale = max(float(overlap.max(initial=0.0)), np.finfo(float).tiny)
     driven = overlap[first, second] > 1e-12 * scale
     candidates = dropped[near & driven]

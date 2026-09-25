@@ -117,7 +117,7 @@ def test_a_superconducting_channel_refuses_what_it_cannot_mean(change, message):
 # -- the array contract -------------------------------------------------------
 def _bare(n_channels, pairing, band_offset, mu=None, temperature=None):
     amplitudes = np.zeros((n_channels, 2, 2), dtype=complex)
-    amplitudes[:, 1, 0] = amplitudes[:, 0, 1] = 0.1
+    amplitudes[:, 1, 0] = 0.1
     return System(
         energies=np.array([0.0, 0.4]),
         charges=np.array([0, 1]),

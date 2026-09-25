@@ -69,13 +69,24 @@ def test_two_diagonalisations_of_the_same_hamiltonian_agree_exactly(
     assert np.array_equal(first.amplitudes, second.amplitudes)
 
 
-def test_amplitudes_are_hermitian_and_charge_adjacent(space, hamiltonian, channels):
+def test_amplitudes_are_the_creation_matrix(space, hamiltonian, channels):
+    """``C^c_{ba} = <b| D_c^dag |a>``, and exactly zero off its support."""
     system = System.from_hamiltonian(space, hamiltonian, channels)
-    for block in system.amplitudes:
-        assert np.allclose(block, block.conj().T, atol=1e-15)
-    difference = system.charges[:, None] - system.charges[None, :]
-    forbidden = np.abs(difference) != 1
-    assert np.abs(system.amplitudes[:, forbidden]).max() == 0.0
+    vectors = system.eigenvectors
+    for index, channel in enumerate(channels):
+        creator = sum(
+            weight * space.cdag(mode).matrix
+            for mode, weight in zip(space.modes, channel.amplitude_vector(space))
+        )
+        assert np.allclose(
+            system.amplitudes[index], vectors.conj().T @ creator @ vectors,
+            atol=1e-15,
+        )
+    assert np.array_equal(
+        system.creation_support,
+        system.charges[:, None] == system.charges[None, :] + 1,
+    )
+    assert np.abs(system.amplitudes[:, ~system.creation_support]).max() == 0.0
 
 
 def test_scaled_amplitudes_carry_the_diagram_normalisation(
@@ -91,7 +102,6 @@ def test_arrays_alone_make_a_valid_system():
     """The core must be testable with no model at all."""
     amplitude = np.zeros((1, 2, 2), dtype=complex)
     amplitude[0, 1, 0] = 0.3
-    amplitude[0, 0, 1] = 0.3
     system = System(
         energies=np.array([0.0, 0.5]),
         charges=np.array([0, 1]),
@@ -131,6 +141,21 @@ def test_bad_channels_are_refused(space):
         Channel("L", mu=0.0, temperature=0.1, coupling={})
     with pytest.raises(SystemError, match="needs a name"):
         Channel("", mu=0.0, temperature=0.1, coupling={"a": 1.0})
+
+
+def test_a_hermitian_amplitude_is_refused_by_its_lowering_entry():
+    """``M = C + C^dag`` would be read as creations in both directions."""
+    amplitude = np.zeros((1, 2, 2), dtype=complex)
+    amplitude[0, 1, 0] = amplitude[0, 0, 1] = 0.3
+    with pytest.raises(SystemError, match="lowering entry"):
+        System(
+            energies=np.array([0.0, 0.5]),
+            charges=np.array([0, 1]),
+            amplitudes=amplitude,
+            mu=np.array([0.1]),
+            temperature=np.array([0.05]),
+            channel_names=("only",),
+        )
 
 
 def test_amplitudes_connecting_the_same_sector_are_refused():

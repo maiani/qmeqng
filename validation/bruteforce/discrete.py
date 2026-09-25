@@ -41,7 +41,7 @@ sector, which is a good description of how it was found.
 
 ## The normalisation, which is a change of units and not a convention
 
-This package writes the amplitude as ``t = M / sqrt(2 pi)`` and integrates
+This package writes the amplitude as ``t = C / sqrt(2 pi)`` and integrates
 against a unit density in ``nu = (omega - mu) / T``. A mode of weight ``w_k``
 therefore carries an energy-space weight ``T w_k``, and the wide-band density is
 ``Gamma / 2 pi``, so the matching single-particle coupling is
