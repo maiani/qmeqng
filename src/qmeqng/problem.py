@@ -3,11 +3,24 @@
 A :class:`Problem` states a transport problem without choosing how to solve it.
 Defining one allocates nothing that grows with the Fock space, so a problem of
 any size can be written down, inspected and handed to a method. The Hamiltonian
-is kept as terms over named modes,
+is kept as terms over the named modes of a
+:class:`~qmeqng.fockspace.SingleParticleBasis`,
 
-    H = offset + sum_pq h_pq d^dag_p d_q + sum_(pqrs) V_pqrs d^dag_p d^dag_q d_r d_s,
+    H = offset + sum_pq h_pq d^dag_p d_q
+               + (1/2) sum_pq (Delta_pq d^dag_p d^dag_q + h.c.)
+               + sum_(pqrs) V_pqrs d^dag_p d^dag_q d_r d_s,
 
-and the channels as the :class:`~qmeqng.system.Channel` and
+a quadratic part and an interaction. The quadratic part is a matrix on the
+single-particle basis, :meth:`Problem.single_particle_hamiltonian`. The
+interaction and the total are operators on the Fock space,
+:meth:`Problem.interaction_hamiltonian` and :meth:`Problem.hamiltonian`. The
+pairing ``Delta`` is induced, the static term a superconductor leaves on the
+device; it is not a mean-field decoupling of ``V``, which would count the
+interaction twice. It is static in the frame ``H`` is written in, which is the
+frame of a superconductor at ``mu = 0``, so every chemical potential is measured
+from there.
+
+The channels are kept as the :class:`~qmeqng.system.Channel` and
 :class:`~qmeqng.system.SuperconductingChannel` objects that name the modes they
 couple to, in the amplitude convention of :mod:`qmeqng.system`.
 
@@ -35,7 +48,13 @@ from functools import cached_property
 
 import numpy as np
 
-from .fockspace import FockSpace, FockSpaceError, Operator
+from .fockspace import (
+    FockSpace,
+    FockSpaceError,
+    Operator,
+    SingleParticleBasis,
+    bdg_hamiltonian,
+)
 from .kernel import BasisTooLargeError
 from .system import (
     STRUCTURE_TOLERANCE,
@@ -94,15 +113,21 @@ class Problem:
         be Hermitian, and it is checked. Empty for a non-interacting problem.
     offset
         A constant energy.
+    device_pairing
+        ``(n, n)`` antisymmetric ``Delta`` with
+        ``H_Delta = (1/2) sum_pq (Delta[p, q] d^dag_p d^dag_q + h.c.)``, or
+        ``None``. An all-zero matrix is ``None``. It breaks the particle number
+        and keeps the parity, so the kernel methods solve the problem in parity
+        sectors; see :class:`~qmeqng.system.Sectors`.
 
     Raises
     ------
     SystemError
-        If a mode is repeated, ``h`` is not Hermitian or not finite, a
-        two-body term names an unknown mode or vanishes identically, the
-        two-body sum is not Hermitian, a channel couples to an unknown mode,
-        or the channels break the conditions of
-        :attr:`~qmeqng.system.System.pairing`.
+        If a mode is repeated, ``h`` is not Hermitian or not finite, the
+        pairing is not antisymmetric or not finite, a two-body term names an
+        unknown mode or vanishes identically, the two-body sum is not
+        Hermitian, a channel couples to an unknown mode, or the channels break
+        the conditions of :attr:`~qmeqng.system.System.pairing`.
     """
 
     modes: tuple[str, ...]
@@ -110,14 +135,15 @@ class Problem:
     channels: tuple[Channel | SuperconductingChannel, ...]
     two_body: Mapping[Quartet, complex] = field(default_factory=dict)
     offset: float = 0.0
+    device_pairing: np.ndarray | None = None
 
     def __post_init__(self) -> None:
-        modes = tuple(str(mode) for mode in self.modes)
-        if not modes:
-            raise SystemError("a problem needs at least one mode")
-        if len(set(modes)) != len(modes):
-            repeated = sorted({mode for mode in modes if modes.count(mode) > 1})
-            raise SystemError(f"mode names must be unique; repeated: {repeated}")
+        try:
+            basis = SingleParticleBasis(self.modes)
+        except FockSpaceError as error:
+            raise SystemError(str(error)) from None
+        modes = basis.modes
+        object.__setattr__(self, "basis", basis)
         object.__setattr__(self, "modes", modes)
 
         h = np.asarray(self.one_body, dtype=complex)
@@ -131,6 +157,9 @@ class Problem:
         if np.abs(h - h.conj().T).max(initial=0.0) > STRUCTURE_TOLERANCE * scale:
             raise SystemError("one_body must be Hermitian")
         object.__setattr__(self, "one_body", 0.5 * (h + h.conj().T))
+        object.__setattr__(
+            self, "device_pairing", _checked_pairing(self.device_pairing, len(modes)),
+        )
 
         if not np.isfinite(self.offset):
             raise SystemError(f"offset must be finite, got {self.offset!r}")
@@ -187,10 +216,10 @@ class Problem:
     def conserves_charge(self) -> bool:
         """Whether the Hamiltonian conserves the particle number.
 
-        Always ``True``: the terms a problem holds, ``h_pq d^dag_p d_q`` and
-        ``V d^dag d^dag d d``, each conserve it.
+        ``True`` exactly when :attr:`device_pairing` is ``None``: ``h`` and
+        ``V`` each conserve it, and the pairing does not.
         """
-        return True
+        return self.device_pairing is None
 
     @property
     def quadratic(self) -> bool:
@@ -226,13 +255,45 @@ class Problem:
         """What :meth:`system` would allocate, in bytes; see :func:`fock_bytes`."""
         return fock_bytes(self.n_modes, self.n_channels)
 
-    # -- the many-body representation -------------------------------------
-    def space(self) -> FockSpace:
-        """The Fock space on :attr:`modes`. Its operators are built when used."""
-        return FockSpace(self.modes)
+    # -- the Hamiltonian, in the single-particle and the Fock basis -------
+    def single_particle_hamiltonian(self) -> np.ndarray:
+        """The quadratic part, as a matrix on the single-particle basis.
+
+        ``[[h, Delta], [Delta^dag, -h^T]]`` on the Nambu doubling of
+        :attr:`basis`, particles then holes, with
+        ``offset + H_1 + H_Delta = offset + (1/2) Psi^dag H Psi + (1/2) tr h``
+        (:func:`~qmeqng.fockspace.bdg_hamiltonian`). Without pairing its
+        particle block is :attr:`one_body`. Nothing grows with the Fock space.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex Hermitian, ``(2n, 2n)``.
+        """
+        return bdg_hamiltonian(self.one_body, self.device_pairing)
+
+    def interaction_hamiltonian(self, space: FockSpace | None = None) -> Operator:
+        """The interaction ``sum V_pqrs d^dag_p d^dag_q d_r d_s`` on the Fock space.
+
+        Parameters
+        ----------
+        space
+            A space on exactly :attr:`modes`; :meth:`space` by default.
+
+        Returns
+        -------
+        Operator
+            Zero for a non-interacting problem.
+
+        Raises
+        ------
+        SystemError
+            If ``space`` has other modes.
+        """
+        return interaction_operator(self._checked_space(space), self.two_body)
 
     def hamiltonian(self, space: FockSpace | None = None) -> Operator:
-        """``H`` as a dense operator on the Fock space.
+        """The whole ``H`` on the Fock space: offset, quadratic part, interaction.
 
         Parameters
         ----------
@@ -249,13 +310,23 @@ class Problem:
         SystemError
             If ``space`` has other modes.
         """
+        return terms_operator(
+            self._checked_space(space), self.one_body, self.two_body,
+            self.offset, self.device_pairing,
+        )
+
+    def space(self) -> FockSpace:
+        """The Fock space on :attr:`basis`. Its operators are built when used."""
+        return FockSpace(self.basis)
+
+    def _checked_space(self, space: FockSpace | None) -> FockSpace:
         space = space or self.space()
         if tuple(space.modes) != self.modes:
             raise SystemError(
                 f"the space has modes {list(space.modes)}, and this problem "
                 f"{list(self.modes)}"
             )
-        return terms_operator(space, self.one_body, self.two_body, self.offset)
+        return space
 
     def system(self) -> System:
         """The many-body eigensystem the kernel methods consume.
@@ -337,26 +408,30 @@ class Problem:
         return (
             f"Problem({self.n_modes} modes, {self.n_channels} channels"
             f"{', superconducting' if self.superconducting else ''}"
+            f"{', paired' if not self.conserves_charge else ''}"
             f"{', interacting' if not self.quadratic else ''})"
         )
 
 
-def terms_operator(
-    space: FockSpace, one_body: np.ndarray,
-    two_body: Mapping[Quartet, complex], offset: float = 0.0,
+def quadratic_operator(
+    space: FockSpace, one_body: np.ndarray, offset: float = 0.0,
+    pairing: np.ndarray | None = None,
 ) -> Operator:
-    """``offset + sum h_pq d^dag_p d_q + sum V_pqrs d^dag_p d^dag_q d_r d_s``.
+    """``offset + sum h_pq d^dag_p d_q + (1/2) sum (Delta_pq d^dag_p d^dag_q + h.c.)``.
+
+    The Fock-space form of :func:`~qmeqng.fockspace.bdg_hamiltonian`.
 
     Parameters
     ----------
     space
-        The Fock space; ``one_body`` is indexed in its mode order.
+        The Fock space; ``one_body`` and ``pairing`` are indexed in its mode
+        order.
     one_body
         ``(n, n)`` matrix ``h``.
-    two_body
-        ``{(p, q, r, s): V}`` by mode name.
     offset
         A constant.
+    pairing
+        ``(n, n)`` antisymmetric ``Delta``, or ``None``.
 
     Returns
     -------
@@ -368,12 +443,102 @@ def terms_operator(
     matrix = offset * np.eye(space.dim, dtype=complex)
     for p, q in zip(*np.nonzero(one_body), strict=True):
         matrix = matrix + one_body[p, q] * (creation[p] @ annihilation[q])
+    if pairing is not None:
+        # (1/2) sum_pq Delta_pq d^dag_p d^dag_q = sum_{p<q} Delta_pq d^dag_p d^dag_q
+        # for an antisymmetric Delta, and the conjugate term is its adjoint.
+        pairs = np.zeros((space.dim, space.dim), dtype=complex)
+        for p, q in zip(*np.nonzero(np.triu(pairing, k=1)), strict=True):
+            pairs = pairs + pairing[p, q] * (creation[p] @ creation[q])
+        matrix = matrix + pairs + pairs.conj().T
+    return Operator(space, matrix)
+
+
+def interaction_operator(
+    space: FockSpace, two_body: Mapping[Quartet, complex],
+) -> Operator:
+    """``sum V_pqrs d^dag_p d^dag_q d_r d_s``, by mode name.
+
+    Parameters
+    ----------
+    space
+        The Fock space the modes are named on.
+    two_body
+        ``{(p, q, r, s): V}``.
+
+    Returns
+    -------
+    Operator
+        The dense operator; zero when there are no terms.
+    """
+    zero = np.zeros((space.dim, space.dim), dtype=complex)
+    return Operator(space, _add_interaction(zero, space, two_body))
+
+
+def _add_interaction(
+    matrix: np.ndarray, space: FockSpace, two_body: Mapping[Quartet, complex],
+) -> np.ndarray:
+    """``matrix`` plus each two-body term in turn, in the order they are held."""
+    creation = [space.cdag(mode).matrix for mode in space.modes]
+    annihilation = [creator.conj().T for creator in creation]
     for (p, q, r, s), value in two_body.items():
         matrix = matrix + value * (
             creation[space.position(p)] @ creation[space.position(q)]
             @ annihilation[space.position(r)] @ annihilation[space.position(s)]
         )
-    return Operator(space, matrix)
+    return matrix
+
+
+def terms_operator(
+    space: FockSpace, one_body: np.ndarray,
+    two_body: Mapping[Quartet, complex], offset: float = 0.0,
+    pairing: np.ndarray | None = None,
+) -> Operator:
+    """The whole Hamiltonian: :func:`quadratic_operator` plus :func:`interaction_operator`.
+
+    Parameters
+    ----------
+    space
+        The Fock space; the matrices are indexed in its mode order.
+    one_body
+        ``(n, n)`` matrix ``h``.
+    two_body
+        ``{(p, q, r, s): V}`` by mode name.
+    offset
+        A constant.
+    pairing
+        ``(n, n)`` antisymmetric ``Delta``, or ``None``.
+
+    Returns
+    -------
+    Operator
+        The dense operator.
+    """
+    # The interaction is added onto the quadratic matrix term by term, not as
+    # a second matrix, so the sum is formed in one order whatever builds it.
+    quadratic = quadratic_operator(space, one_body, offset, pairing).matrix
+    return Operator(space, _add_interaction(quadratic, space, two_body))
+
+
+def _checked_pairing(pairing: np.ndarray | None, n_modes: int) -> np.ndarray | None:
+    """The antisymmetric pairing, or ``None`` for none or an all-zero one."""
+    if pairing is None:
+        return None
+    delta = np.asarray(pairing, dtype=complex)
+    if delta.shape != (n_modes, n_modes):
+        raise SystemError(
+            f"device_pairing must be {(n_modes, n_modes)}, got {delta.shape}"
+        )
+    if not np.all(np.isfinite(delta)):
+        raise SystemError("device_pairing must be finite")
+    scale = max(float(np.abs(delta).max(initial=0.0)), 1.0)
+    if np.abs(delta + delta.T).max(initial=0.0) > STRUCTURE_TOLERANCE * scale:
+        raise SystemError(
+            "device_pairing must be antisymmetric: d^dag_p d^dag_q = "
+            "-d^dag_q d^dag_p, so a symmetric part multiplies zero"
+        )
+    if not np.any(delta):
+        return None
+    return 0.5 * (delta - delta.T)
 
 
 def _canonical_two_body(

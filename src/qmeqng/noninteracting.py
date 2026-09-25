@@ -64,7 +64,7 @@ from .fockspace import FockSpace
 from .kernel import PairBasis
 from .observables import StationaryStateError
 from .reduce import escape_rates
-from .problem import Problem
+from .problem import Problem, quadratic_operator
 from .result import Result, StationaryState
 from .rtd.first_order import first_order_kernel
 from .system import System
@@ -104,8 +104,14 @@ def _relative(residual: np.ndarray, reference: np.ndarray) -> float:
     return float(np.linalg.norm(residual, ord=2)) / scale
 
 
-def _quadratic_parts(system: System) -> tuple[np.ndarray, np.ndarray]:
-    """``h`` and the coupling columns ``g_c``, or an error saying why not."""
+def _quadratic_parts(
+    system: System,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """``h``, the coupling columns ``g_c`` and the pairing ``Delta``, or an error.
+
+    ``Delta[j, k] = <0| d_k d_j H |0>`` for ``j < k``, the coefficient of
+    ``d^dag_j d^dag_k``; ``None`` when the Hamiltonian conserves the charge.
+    """
     space = _space_of(system)
     vectors = system.eigenvectors
     hamiltonian = (vectors * system.energies) @ vectors.conj().T
@@ -115,11 +121,16 @@ def _quadratic_parts(system: System) -> tuple[np.ndarray, np.ndarray]:
 
     offset = float(np.real(hamiltonian[vacuum, vacuum]))
     h = hamiltonian[np.ix_(single, single)] - offset * np.eye(space.n_modes)
-    quadratic = offset * np.eye(space.dim) + sum(
-        h[j, k] * creation[j] @ creation[k].conj().T
-        for j in range(space.n_modes)
-        for k in range(space.n_modes)
-    )
+    pairing = None
+    if not system.conserves_charge:
+        pairing = np.zeros((space.n_modes, space.n_modes), dtype=complex)
+        for j in range(space.n_modes):
+            for k in range(j + 1, space.n_modes):
+                pair = (creation[j] @ creation[k])[:, vacuum]
+                pairing[j, k] = np.vdot(pair, hamiltonian[:, vacuum])
+                pairing[k, j] = -pairing[j, k]
+    h = 0.5 * (h + h.conj().T)
+    quadratic = quadratic_operator(space, h, offset, pairing).matrix
     interaction = _relative(hamiltonian - quadratic, hamiltonian)
     if interaction > QUADRATIC_TOLERANCE:
         raise InteractingSystemError(
@@ -141,18 +152,21 @@ def _quadratic_parts(system: System) -> tuple[np.ndarray, np.ndarray]:
                 f"{residual:.2e}), so the leads are not quadratic"
             )
         couplings[:, channel] = g
-    return 0.5 * (h + h.conj().T), couplings
+    return h, couplings, pairing
 
 
-def _single_particle(source: System | Problem) -> tuple[np.ndarray, np.ndarray]:
-    """``h`` and the coupling columns ``g_c``: held by a problem, read off a system."""
+def _single_particle(
+    source: System | Problem,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """``h``, the coupling columns and the device pairing: held by a problem,
+    read off a system."""
     if isinstance(source, Problem):
         if not source.quadratic:
             raise InteractingSystemError(
                 "NEGF is exact only for a non-interacting problem, and this one "
                 f"has {len(source.two_body)} two-body terms"
             )
-        return source.one_body, source.couplings.T
+        return source.one_body, source.couplings.T, source.device_pairing
     return _quadratic_parts(source)
 
 
@@ -177,8 +191,8 @@ def single_particle_model(source: System | Problem) -> negf.NoninteractingModel:
     InteractingSystemError
         If the Hamiltonian is not the vacuum energy plus a quadratic form, if
         a channel's amplitude is not a single-particle operator, if a system
-        has no Fock basis, or if a channel is paired: this model has no
-        anomalous self-energy, and :func:`nambu_model` is the one that does.
+        has no Fock basis, or if a channel or the device is paired: this model
+        has no anomalous terms, and :func:`nambu_model` is the one that does.
     """
     if source.pairing is not None:
         raise InteractingSystemError(
@@ -186,7 +200,12 @@ def single_particle_model(source: System | Problem) -> negf.NoninteractingModel:
             "single-particle model has no anomalous self-energy; it would "
             "solve them as normal channels"
         )
-    h, couplings = _single_particle(source)
+    if not source.conserves_charge:
+        raise InteractingSystemError(
+            "the device Hamiltonian pairs electrons, and this single-particle "
+            "model has no pairing term; nambu_model reads it"
+        )
+    h, couplings, _ = _single_particle(source)
     return negf.NoninteractingModel(
         hamiltonian=h,
         couplings=couplings,
@@ -197,14 +216,16 @@ def single_particle_model(source: System | Problem) -> negf.NoninteractingModel:
 
 
 def nambu_model(source: System | Problem) -> nambu.NambuModel:
-    """The Nambu model of a problem or system with paired channels.
+    """The Nambu model of a problem or system with pairing.
 
     Energies are measured from the paired channels' common chemical
     potential ``mu_S``: ``h - mu_S``, and ``mu - mu_S`` on every channel.
     That is the frame in which each gap's phase is defined, and in which the
     stationary state is stationary; a number-conserving observable does not
-    see the shift. Without pairing it is the normal model in Nambu form, with
-    ``mu_S = 0``.
+    see the shift. A pairing term on the device is static in the frame its
+    Hamiltonian is written in, so it fixes ``mu_S = 0``, and a paired channel
+    at another potential is refused. Without pairing it is the normal model
+    in Nambu form, with ``mu_S = 0``.
 
     Parameters
     ----------
@@ -221,10 +242,11 @@ def nambu_model(source: System | Problem) -> nambu.NambuModel:
     InteractingSystemError
         As :func:`single_particle_model`, for the device and the amplitudes.
     nambu.UnsupportedModelError
-        If the paired channels sit at more than one chemical potential, or a
-        channel is paired with more than one partner.
+        If the paired channels sit at more than one chemical potential, or at
+        one other than zero beside a paired device, or a channel is paired with
+        more than one partner.
     """
-    h, couplings = _single_particle(source)
+    h, couplings, device_pairing = _single_particle(source)
     mu = np.asarray(source.mu, dtype=float)
     m = source.n_channels
     if source.pairing is None:
@@ -232,6 +254,7 @@ def nambu_model(source: System | Problem) -> nambu.NambuModel:
             hamiltonian=h, couplings=couplings, mu=mu,
             temperature=np.asarray(source.temperature, dtype=float),
             pairing=np.zeros((m, m), dtype=complex), band_offset=np.zeros(m),
+            device_pairing=device_pairing,
         )
     pairing = np.asarray(source.pairing, dtype=complex)
     potentials = np.unique(mu[np.any(pairing != 0.0, axis=1)])
@@ -241,6 +264,13 @@ def nambu_model(source: System | Problem) -> nambu.NambuModel:
             f"{potentials.tolist()}, and a stationary state needs one"
         )
     reference = float(potentials[0])
+    if device_pairing is not None and reference != 0.0:
+        raise nambu.UnsupportedModelError(
+            "the device pairing is static in the frame its Hamiltonian is "
+            "written in, a superconductor at mu = 0, and a superconducting "
+            f"channel at mu = {reference} winds against it: there is no "
+            "stationary state"
+        )
     return nambu.NambuModel(
         hamiltonian=h - reference * np.eye(h.shape[0]),
         couplings=couplings,
@@ -248,6 +278,7 @@ def nambu_model(source: System | Problem) -> nambu.NambuModel:
         temperature=np.asarray(source.temperature, dtype=float),
         pairing=pairing,
         band_offset=np.asarray(source.band_offset, dtype=float),
+        device_pairing=device_pairing,
     )
 
 
@@ -378,6 +409,8 @@ def _paired_counters(
     superconductor -- needs the quasiparticle and pair channels counted
     separately, which :mod:`qmeqng.nambu` does not do.
     """
+    if system.pairing is None:
+        return weights
     paired = np.any(np.asarray(system.pairing) != 0.0, axis=1)
     names = [name for name, flag in zip(system.channel_names, paired, strict=True) if flag]
     on_paired = weights[:, paired]
@@ -445,11 +478,11 @@ def _solve_paired(
     energy: bool,
     cumulant_order: int | None,
 ) -> Result:
-    """:func:`solve_negf` with superconducting channels."""
+    """:func:`solve_negf` with superconducting channels, or a paired device."""
     if energy:
         raise nambu.UnsupportedModelError(
-            "energy and heat currents with superconducting leads are not "
-            "implemented"
+            "energy and heat currents with pairing, in a lead or on the "
+            "device, are not implemented"
         )
     model = nambu_model(source)
     names, weights = counters
@@ -530,7 +563,7 @@ def solve_negf(
         If a mode couples to no channel, so that its occupation, and with it
         the stationary state, is not fixed by the leads.
     """
-    if source.pairing is not None:
+    if source.pairing is not None or not source.conserves_charge:
         return _solve_paired(
             source, method, counters, counting, energy, cumulant_order,
         )

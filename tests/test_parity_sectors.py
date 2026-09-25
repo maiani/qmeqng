@@ -197,12 +197,21 @@ def test_the_diagnostics_screen_no_conservation_law_on_a_paired_device():
     assert diagnostics.problems() == []
 
 
-@pytest.mark.parametrize("method", ["RTD2", "NEGF"])
-def test_second_order_and_negf_refuse_a_pairing_hamiltonian(method):
+def test_second_order_refuses_a_pairing_hamiltonian():
     with pytest.raises(ng.MethodError, match="pairs electrons"):
-        ng.solve(paired(0.01), method)
+        ng.solve(paired(0.01), "RTD2")
     with pytest.raises(ng.MethodError, match="pairs electrons"):
-        ng.solve_coupling_sweep(paired(0.01), [0.5, 1.0], method)
+        ng.solve_coupling_sweep(paired(0.01), [0.5, 1.0], "RTD2")
+
+
+def test_negf_reads_the_pairing_off_the_system(reference):
+    """The pairing is read off the Fock-basis Hamiltonian,
+    ``Delta[j, k] = <0| d_k d_j H |0>``, and the result is the Nambu solver's
+    on the arrays written directly."""
+    result = ng.solve(paired(SCALES[0]), "NEGF")
+    currents, covariance = reference[0]
+    np.testing.assert_allclose(result.current_array, currents, rtol=1e-10, atol=1e-16)
+    np.testing.assert_allclose(result.noise_array, covariance, rtol=1e-8, atol=1e-16)
 
 
 def test_the_coupling_sweep_reads_parity_sectors():

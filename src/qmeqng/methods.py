@@ -250,11 +250,10 @@ def refuse_pairing(system: System, method: Method) -> None:
     Two things pair electrons. A paired channel, which only ``NEGF`` reads:
     every other method would treat its components as two normal channels -- a
     wrong answer with nothing to show for it. And a pairing term in the
-    Hamiltonian, which leaves the states without a charge: the first-order
-    methods read it through parity sectors, while second-order ``RTD``, whose
-    diagram tables are laid out by charge, and ``NEGF``, which reads a
-    quadratic model off a number-conserving system, refuse it. A normal system
-    pays two attribute tests.
+    Hamiltonian, which leaves the states without a charge: ``NEGF`` reads it
+    in Nambu form and the first-order methods through parity sectors, while
+    second-order ``RTD``, whose diagram tables are laid out by charge, refuses
+    it. A normal system pays two attribute tests.
 
     Parameters
     ----------
@@ -269,16 +268,14 @@ def refuse_pairing(system: System, method: Method) -> None:
         If paired reservoirs sit at different chemical potentials, which no
         stationary method can solve; if any channel is paired and ``method``
         is not ``NEGF``; or if the Hamiltonian pairs electrons and ``method``
-        is second-order ``RTD`` or ``NEGF``.
+        is second-order ``RTD``.
     """
-    if not system.conserves_charge:
-        second_order = isinstance(method, RTD) and method.order >= 2
-        if second_order or isinstance(method, NEGF):
-            raise MethodError(
-                "the Hamiltonian pairs electrons, so its states carry a parity "
-                f"and no charge, and {method.name} is built on charge sectors; "
-                "the first-order methods read it"
-            )
+    if not system.conserves_charge and isinstance(method, RTD) and method.order >= 2:
+        raise MethodError(
+            "the Hamiltonian pairs electrons, so its states carry a parity "
+            f"and no charge, and {method.name} is built on charge sectors; "
+            "the first-order methods and NEGF read it"
+        )
     if system.pairing is None:
         return
     rows = np.any(system.pairing != 0.0, axis=1)

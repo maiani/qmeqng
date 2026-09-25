@@ -625,6 +625,24 @@ A number-conserving system runs the code it ran before. Its results are
 bitwise identical. It makes about a hundred more trivial calls (`Sectors.above`
 in place of `s + 1`), and its timings are unchanged within noise.
 
+**A pairing term in the problem landed.** `Problem(..., device_pairing=Delta)`
+holds an induced pairing, static in the frame of a superconductor at `mu = 0`.
+The Hamiltonian comes back in three pieces:
+- `single_particle_hamiltonian()`, the Bogoliubov--de Gennes matrix on the
+  doubled `SingleParticleBasis`;
+- `interaction_hamiltonian()` and `hamiltonian()`, on the `FockSpace` built on
+  that basis.
+
+`"NEGF"` reads the pairing from a problem, or off the Fock basis of a system,
+and solves it exactly without an interaction. It refuses a superconducting
+channel at `mu != 0` beside it, which winds against it.
+`tests/test_device_pairing.py` checks:
+- the Bogoliubov--de Gennes identity on the Fock space;
+- `NEGF` from terms, from a system and from arrays: one answer;
+- `Redfield` converging to it as `Gamma^2`;
+- a large-gap superconducting lead converging to the pairing term it leaves,
+  as `1/|Delta|`, through `solve` [explainer:eq:largegapderived].
+
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 

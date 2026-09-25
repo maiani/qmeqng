@@ -161,6 +161,19 @@ and `|updn>` at `eps = -U/2`, and `eigh` would mix them arbitrarily.
 
 ## Phase 3 — A device pairing term in the public API
 
+**Done.** `Problem(..., device_pairing=Delta)`, with the Hamiltonian in three
+pieces:
+- `single_particle_hamiltonian()`, the Bogoliubov--de Gennes matrix;
+- `interaction_hamiltonian()` and `hamiltonian()`, as Fock operators.
+
+The three bases are `SingleParticleBasis` (new; `FockSpace` is built on it),
+`FockSpace` and `PairBasis`. The Bogoliubov--de Gennes matrix is written once,
+in `fockspace.bdg_hamiltonian`, which `nambu` also calls. `"NEGF"` reads the
+pairing from a problem and off a system's Fock basis. It refuses a paired
+channel at `mu != 0` beside a paired device. Energy currents with pairing stay
+refused, as for a superconducting lead. The large-gap equivalence through
+`solve` is in `tests/test_device_pairing.py`.
+
 - `Problem` gains an antisymmetric one-body anomalous term `Delta_d`
   (coefficient of `d_i^dag d_j^dag`), and `terms_operator` builds it.
   `Hubbard` can follow later.

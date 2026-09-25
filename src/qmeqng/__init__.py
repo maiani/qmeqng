@@ -90,7 +90,7 @@ from .hubbard import Hubbard, dark_mode_number
 from .leads import Lead, biased, channels_of, counters_of
 
 # -- low-level layer: the operator algebra and the kernel contract -----------
-from .fockspace import FockSpace, Operator, spin_orbital_names
+from .fockspace import FockSpace, Operator, SingleParticleBasis, spin_orbital_names
 from .kernel import BasisTooLargeError, Kernel, PairBasis
 from .problem import Problem
 from .system import Channel, SuperconductingChannel, System, SystemError
@@ -121,6 +121,7 @@ __all__ = [
     "Operator",
     "PairBasis",
     "Problem",
+    "SingleParticleBasis",
     "SuperconductingChannel",
     "System",
     "SystemError",

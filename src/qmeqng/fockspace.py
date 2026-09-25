@@ -1,5 +1,12 @@
 """Fermionic Fock space over named single-particle modes.
 
+Two of the package's three bases live here. :class:`SingleParticleBasis` is the
+named modes in one order: the rows of every single-particle matrix, and, in
+its Nambu doubling, of the Bogoliubov--de Gennes matrix
+(:func:`bdg_hamiltonian`). :class:`FockSpace` is the many-body basis built on
+it. The third, the pairs ``(a, b)`` of eigenstates a density matrix is stored
+on, is :class:`~qmeqng.kernel.PairBasis`.
+
 This is the only place in the package that knows how a many-body basis state is
 laid out in memory, and the only place a Jordan--Wigner string is written. Every
 layer above it sees an eigensystem, not a Fock space.
@@ -47,6 +54,144 @@ _IDENTITY2 = np.eye(2, dtype=complex)
 
 class FockSpaceError(ValueError):
     """Raised for a mode name or operator that does not fit the space."""
+
+
+class SingleParticleBasis:
+    """The single-particle basis: named modes, in one order.
+
+    Every single-particle matrix is indexed in this order: the one-body ``h``,
+    the pairing ``Delta``, a channel's coupling vector. It is also the
+    Jordan--Wigner order of the :class:`FockSpace` built on it. Its Nambu
+    doubling is ``Psi = (d_1 .. d_n, d_1^dag .. d_n^dag)``, particles then
+    holes, the basis of :func:`bdg_hamiltonian`.
+
+    Parameters
+    ----------
+    modes
+        Mode names. They must be unique; they are the only way to address a
+        mode.
+
+    Raises
+    ------
+    FockSpaceError
+        If there is no mode, or a name repeats.
+    """
+
+    __slots__ = ("modes", "_position")
+
+    def __init__(self, modes: Iterable[str]) -> None:
+        names = tuple(str(name) for name in modes)
+        if not names:
+            raise FockSpaceError("a single-particle basis needs at least one mode")
+        if len(set(names)) != len(names):
+            duplicates = sorted({n for n in names if names.count(n) > 1})
+            raise FockSpaceError(f"mode names must be unique; repeated: {duplicates}")
+        self.modes = names
+        self._position = {name: index for index, name in enumerate(names)}
+
+    @property
+    def n_modes(self) -> int:
+        """How many modes the basis holds."""
+        return len(self.modes)
+
+    def __len__(self) -> int:
+        return len(self.modes)
+
+    def __iter__(self):
+        return iter(self.modes)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, SingleParticleBasis) and other.modes == self.modes
+
+    def __hash__(self) -> int:
+        return hash(self.modes)
+
+    def __repr__(self) -> str:
+        return f"SingleParticleBasis({list(self.modes)!r})"
+
+    def position(self, mode: str) -> int:
+        """The index of a named mode.
+
+        Parameters
+        ----------
+        mode
+            A name from :attr:`modes`.
+
+        Returns
+        -------
+        int
+            Its row in every single-particle matrix, and its Jordan--Wigner
+            position.
+
+        Raises
+        ------
+        FockSpaceError
+            If the basis has no such mode.
+        """
+        try:
+            return self._position[mode]
+        except KeyError:
+            raise FockSpaceError(
+                f"unknown mode {mode!r}; the modes are {list(self.modes)}"
+            ) from None
+
+    def matrix(self, terms: Mapping[tuple[str, str], complex]) -> np.ndarray:
+        """An ``(n, n)`` matrix from entries named by mode pairs.
+
+        Only the entries given are set: a Hermitian ``h`` needs both ``(a, b)``
+        and ``(b, a)``, and an antisymmetric pairing ``(a, b)`` and ``(b, a)``
+        with opposite signs.
+
+        Parameters
+        ----------
+        terms
+            ``(row mode, column mode)`` to the entry.
+
+        Returns
+        -------
+        numpy.ndarray
+            Complex, ``(n_modes, n_modes)``.
+
+        Raises
+        ------
+        FockSpaceError
+            If a name is not a mode of this basis.
+        """
+        matrix = np.zeros((self.n_modes, self.n_modes), dtype=complex)
+        for (row, column), value in terms.items():
+            matrix[self.position(row), self.position(column)] += complex(value)
+        return matrix
+
+
+def bdg_hamiltonian(
+    one_body: np.ndarray, pairing: np.ndarray | None = None
+) -> np.ndarray:
+    """``H = [[h, Delta], [Delta^dag, -h^T]]`` on the Nambu doubling [explainer:eq:bdg].
+
+    The quadratic part of a Hamiltonian in the single-particle basis. With
+    ``Psi`` the doubling of :class:`SingleParticleBasis`,
+
+        sum_pq h_pq d^dag_p d_q + (1/2) sum_pq (Delta_pq d^dag_p d^dag_q + h.c.)
+            = (1/2) Psi^dag H Psi + (1/2) tr h,
+
+    for Hermitian ``h`` and antisymmetric ``Delta``. Without pairing the two
+    blocks decouple, and the particle block is ``h``.
+
+    Parameters
+    ----------
+    one_body
+        ``(n, n)`` Hermitian ``h``.
+    pairing
+        ``(n, n)`` antisymmetric ``Delta``, or ``None`` for none.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex Hermitian, ``(2n, 2n)``.
+    """
+    h = np.asarray(one_body, dtype=complex)
+    delta = np.zeros_like(h) if pairing is None else np.asarray(pairing, dtype=complex)
+    return np.block([[h, delta], [delta.conj().T, -h.T]])
 
 
 class Operator:
@@ -132,13 +277,14 @@ class Operator:
 
 
 class FockSpace:
-    """Fermionic Fock space over the given mode names.
+    """Fermionic Fock space over a single-particle basis.
 
     Parameters
     ----------
     modes
-        Mode names, in the order that fixes the Jordan--Wigner string. Names
-        must be unique; they are the only way to address a mode.
+        A :class:`SingleParticleBasis`, or the mode names to build one from, in
+        the order that fixes the Jordan--Wigner string. Names must be unique;
+        they are the only way to address a mode.
 
     Examples
     --------
@@ -149,16 +295,13 @@ class FockSpace:
     True
     """
 
-    def __init__(self, modes: Iterable[str]) -> None:
-        names = tuple(str(name) for name in modes)
-        if not names:
-            raise FockSpaceError("a Fock space needs at least one mode")
-        if len(set(names)) != len(names):
-            duplicates = sorted({n for n in names if names.count(n) > 1})
-            raise FockSpaceError(f"mode names must be unique; repeated: {duplicates}")
-        self.modes = names
-        self.dim = 1 << len(names)
-        self._position = {name: index for index, name in enumerate(names)}
+    def __init__(self, modes: Iterable[str] | SingleParticleBasis) -> None:
+        self.basis = (
+            modes if isinstance(modes, SingleParticleBasis)
+            else SingleParticleBasis(modes)
+        )
+        self.modes = self.basis.modes
+        self.dim = 1 << len(self.modes)
 
     @property
     def n_modes(self) -> int:
@@ -192,12 +335,7 @@ class FockSpace:
         FockSpaceError
             If the space has no such mode.
         """
-        try:
-            return self._position[mode]
-        except KeyError:
-            raise FockSpaceError(
-                f"unknown mode {mode!r}; this space has {list(self.modes)}"
-            ) from None
+        return self.basis.position(mode)
 
     # -- operators ---------------------------------------------------------
     @cached_property

@@ -87,6 +87,7 @@ import numpy as np
 from scipy.integrate import quad_vec
 from scipy.optimize import brentq
 
+from .fockspace import bdg_hamiltonian
 from .negf import THERMAL_MARGIN, NonUniqueStateError
 from .specfunc import fermi
 
@@ -237,17 +238,14 @@ class NambuModel:
     def bdg_hamiltonian(self) -> np.ndarray:
         """``H = [[h, Delta_d], [Delta_d^dag, -h^T]]`` [explainer:eq:bdg].
 
+        :func:`qmeqng.fockspace.bdg_hamiltonian` of the device's terms.
+
         Returns
         -------
         numpy.ndarray
             Complex Hermitian, ``(2n, 2n)``.
         """
-        h = np.asarray(self.hamiltonian, dtype=complex)
-        local = (
-            np.zeros_like(h) if self.device_pairing is None
-            else np.asarray(self.device_pairing, dtype=complex)
-        )
-        return np.block([[h, local], [local.conj().T, -h.T]])
+        return bdg_hamiltonian(self.hamiltonian, self.device_pairing)
 
     def amplitude_matrix(self) -> np.ndarray:
         """``W = diag(A, -A^*)``, with ``Sigma = W g W^dag``.

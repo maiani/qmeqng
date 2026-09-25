@@ -236,7 +236,19 @@ result = ng.solve(system, ng.RTD(order=1), counters={
 result.diagnostics.check()   # nothing to report on this point
 ```
 
-**`FockSpace(modes)`** — the operator algebra. `modes` are names, not indices,
+**Three bases.** A device is described on three, each built from the one before:
+
+| basis | what it indexes | where |
+|---|---|---|
+| `SingleParticleBasis(modes)` | the named modes, in one order: the rows of `h`, of the pairing `Delta` and of every coupling vector, and, doubled as `(d_1 .. d_n, d†_1 .. d†_n)`, of the Bogoliubov–de Gennes matrix | `problem.basis` |
+| `FockSpace(basis)` | the `2^n` occupation states, in the Jordan–Wigner order of the basis | `problem.space()` |
+| `PairBasis` | the pairs `(a, b)` of eigenstates a density matrix is stored on, within one charge or one parity sector | built by each kernel method |
+
+`SingleParticleBasis.matrix({(p, q): value})` writes a single-particle matrix by
+mode name, and `SingleParticleBasis.position(mode)` gives a mode's index.
+
+**`FockSpace(modes)`** — the operator algebra, on a `SingleParticleBasis` or on
+the mode names to build one from. `modes` are names, not indices,
 because every index convention in this subject has produced a silent error at
 some point. Provides `c(mode)`, `cdag(mode)`, `n(mode)`, `transfer(a, b)`
 (which is `c†_a c_b`), `hop(a, b)` (its Hermitian sum, `c†_a c_b + c†_b c_a`),
@@ -288,17 +300,50 @@ Josephson effect, whose gap phases wind in time; it is described, and every
 stationary method refuses it. The same holds throughout the package: a
 `System` states the problem, and a method that cannot solve it says so.
 
-**`Problem(modes, one_body, channels, two_body={}, offset=0.0)`** — a problem as
-terms. `one_body[p, q]` multiplies `d†_p d_q` over `modes`; `two_body` maps
-`(p, q, r, s)` to `V` for `V d†_p d†_q d_r d_s`, so a density–density term
-`V n_p n_q` is `(p, q, q, p): V`, and the sum is checked to be Hermitian;
-`channels` are `Channel` and `SuperconductingChannel` entries. It carries what a
+**`Problem(modes, one_body, channels, two_body={}, offset=0.0, device_pairing=None)`**
+— a problem as terms. `one_body[p, q]` multiplies `d†_p d_q` over `modes`;
+`two_body` maps `(p, q, r, s)` to `V` for `V d†_p d†_q d_r d_s`, so a
+density–density term `V n_p n_q` is `(p, q, q, p): V`, and the sum is checked to
+be Hermitian; `device_pairing` is an antisymmetric `Delta` with
+`(1/2) sum_pq (Delta[p, q] d†_p d†_q + h.c.)`; `channels` are `Channel` and
+`SuperconductingChannel` entries. The pairing is the induced term a
+superconductor leaves on the device: exactly what a large gap leaves
+[explainer:eq:largegapderived], and never a mean-field decoupling of the
+problem's own `V`, which would count the interaction twice. It is static in the
+frame the Hamiltonian is written in, that of a superconductor at `mu = 0`, and
+every chemical potential is measured from there.
+
+The Hamiltonian comes back in three pieces:
+
+| | basis | |
+|---|---|---|
+| `problem.single_particle_hamiltonian()` | single-particle | the quadratic part, `[[h, Delta], [Delta†, -h^T]]` on the doubled basis, with `H_1 + H_Delta = (1/2) Psi† H Psi + (1/2) tr h` |
+| `problem.interaction_hamiltonian()` | Fock | the two-body terms |
+| `problem.hamiltonian()` | Fock | the whole: offset, quadratic part and interaction | It carries what a
 method reads off it — `channel_names`, `mu`, `temperature`, `couplings`,
 `pairing`, `band_offset` — and `problem.system()`, the many-body eigensystem,
 which is built once, on request, and refused with `BasisTooLargeError` before
 anything is allocated when its dense matrices would not fit
 (`problem.fock_bytes()`). `Hubbard.wire` returns one, and one can be written
 directly at any size:
+
+```python
+# One spinful orbital with an induced pairing between its two spins.
+orbital = ng.SingleParticleBasis(["up", "dn"])
+proximitised_orbital = ng.Problem(
+    modes=orbital.modes,
+    one_body=orbital.matrix({("up", "up"): 0.35, ("dn", "dn"): 0.25}),
+    device_pairing=orbital.matrix({("up", "dn"): -0.1, ("dn", "up"): 0.1}),
+    two_body={("up", "dn", "dn", "up"): 1.0},
+    channels=[
+        ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.1, coupling={spin: 0.05})
+        for lead, mu in (("L", 0.4), ("R", -0.4)) for spin in ("up", "dn")
+    ],
+)
+proximitised_orbital.single_particle_hamiltonian().shape   # (4, 4)
+proximitised_orbital.hamiltonian().matrix.shape             # (4, 4): the Fock space
+ng.solve(proximitised_orbital, "Redfield").current          # parity sectors
+```
 
 ```python
 # Sixty modes: a Fock space of dimension 2^60, which is never built.
@@ -343,9 +388,10 @@ A Hamiltonian written on a `FockSpace` may also pair electrons, for example
 `from_hamiltonian` diagonalises it by parity instead, and the system has
 `charges = None`, its `parities`, and `sectors.symmetry == "parity"`, so the
 pair basis keeps the coherences between `N` and `N + 2`. The first-order
-methods (`RTD1`, `Redfield`, `Davies`, `ULE`) solve it. Second-order `RTD` and
-`NEGF` refuse it. A number-conserving system keeps its charge sectors and runs
-exactly as before.
+methods (`RTD1`, `Redfield`, `Davies`, `ULE`) solve it, and `NEGF` reads the
+pairing off the Fock basis and solves it exactly when it has no interaction.
+Second-order `RTD` refuses it. A number-conserving system keeps its charge
+sectors and runs exactly as before.
 
 ```python
 from qmeqng.fockspace import FockSpace
