@@ -352,6 +352,15 @@ dependency of `src/`.
     pytest tests/                      # physics tests
     pytest validation/ -q              # author-side; qmeq_crosscheck needs QmeQ
 
+The QmeQ cross-checks, in `tests/test_qmeq_crosscheck.py` and under
+`validation/`, compare against QmeQ 1.2.0.dev10 or later. That version has the
+corrected ULE Lamb-shift families and the `off_diag_corrections` option, and an
+older build fails four of them. It is not on PyPI, so install it from the
+checkout, compiled, and confirm the backend:
+
+    pip install --no-deps /path/to/qmeq
+    python -c "import qmeq; print(qmeq.__version__, qmeq.get_backend_status())"
+
 Second-order points cost seconds each, so a full suite is minutes, not
 seconds. Mark genuinely slow tests rather than deleting coverage. Run the
 structural invariants above on every change to a kernel block — they are cheap

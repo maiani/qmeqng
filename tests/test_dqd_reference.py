@@ -80,8 +80,15 @@ NOISES = ("S_L", "S_R", "S_LR", "S_L_spin", "S_R_spin", "S_LR_spin")
 # recorded with the correction that moved them.
 UNCHANGED_TOLERANCE = 1e-6
 
-# Second-order currents and occupations agree to ~1e-11. The noise columns sit
-# at ~6e-6, and that is where they stay: the gap is this fixture's ``Gamma^3``
+# Second-order occupations agree to ~1e-11, and the currents to ~3e-9. That is
+# the fixture's own accuracy, not a defect here. The benchmark evaluated Im J
+# by the pole expansion at a contour reach of 5000 T. Its regularisation
+# constant [explainer:eq:polecutoff] leaves 3.1e-9 of the current scale in the
+# published currents, and the closed form [explainer:eq:imagpart] carries none.
+# Run at that reach, the same pole expansion reproduces the bundle to 1.1e-11.
+# As the reach grows it moves onto the closed form: 2.3e-11 away from it at
+# 5e4 T, 8.8e-12 at 5e5 T. The noise columns sit at ~6e-6, and that is where
+# they stay: the gap is this fixture's ``Gamma^3``
 # between two independently implemented second cumulants, converging at
 # relative order 1.99-2.01, and not a defect either side. It moved from ~5e-6
 # when the kernel's Laplace derivative stopped taking its coherent columns from
@@ -89,6 +96,7 @@ UNCHANGED_TOLERANCE = 1e-6
 # Gamma^2.08 change over a 16x coupling sweep, inside that same ambiguity
 # rather than a correction to it.
 SECOND_ORDER_TOLERANCE = 1e-9
+SECOND_ORDER_CURRENT_TOLERANCE = 1e-8
 
 
 @pytest.fixture(scope="module")
@@ -204,7 +212,9 @@ def test_the_second_order_currents_and_occupations_match(bundle):
 
     These were out by 3.6% while ``Sigma_dn`` carried the wrong relative sign
     between its two principal values, and every structural check in the suite
-    passed throughout. Sixteen rows at seconds each, hence slow.
+    passed throughout. The currents are held to the fixture's own ``Im J``
+    cutoff and the occupations to 1e-9; see the comment on the tolerances.
+    Sixteen rows at seconds each, hence slow.
     """
     devices = bundle.data["devices"]
     rows = rows_of(bundle, "RTD2")
@@ -217,14 +227,17 @@ def test_the_second_order_currents_and_occupations_match(bundle):
             worst[name] = max(worst.get(name, 0.0), deviation)
     offenders = {
         name: value for name, value in worst.items()
-        if value > SECOND_ORDER_TOLERANCE
+        if value > (
+            SECOND_ORDER_CURRENT_TOLERANCE if name.startswith("I")
+            else SECOND_ORDER_TOLERANCE
+        )
     }
     assert not offenders, offenders
 
 
 @pytest.mark.slow
 def test_the_second_order_noise_is_close_but_not_exact(bundle):
-    """The noise columns agree to 6e-6, not to the currents' 1e-11.
+    """The noise columns agree to 6e-6, not to the occupations' 1e-11.
 
     That is not a defect: the fixture's noise comes from a different
     implementation of the second cumulant, and two second-order noise
