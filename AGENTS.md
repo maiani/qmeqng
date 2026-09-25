@@ -36,7 +36,9 @@ achievable. A kernel block nobody can read is a kernel block nobody can verify.
 In scope:
 
 - generic finite Fock-space models with `[H, N] = 0`; the double dot is one
-  `Hubbard` graph among many, not the subject;
+  `Hubbard` graph among many, not the subject. A Hamiltonian that pairs
+  electrons, conserving only the parity, is solved at first order in parity
+  sectors;
 - second-order generators and the three closures — secular/Davies,
   Bloch–Redfield, and the universal Lindblad equation — kept distinct rather
   than conflated;
@@ -599,6 +601,29 @@ two- and three-site Kitaev-chain results of `LeijnseFlensberg2012`,
 `Dvir2023`, `Bordin2025` and `tenHaaf2025`, and to build the spinful devices
 with spin--orbit coupling in the high-level layer. The large-gap limit in the
 kernels is the next step, and this is the reference it is graded against.
+
+**Parity sectors landed.** `System.amplitudes` holds the creation matrix
+`C^c_{ba} = <b| D_c^dag |a>`. Whether a vertex creates or annihilates is set by
+the operator it carries, never by a charge difference. `System.sectors`
+declares what the pair basis keeps:
+- charge sectors for a number-conserving device with normal channels;
+- parity sectors once anything pairs electrons.
+
+`System.from_hamiltonian` accepts a Hamiltonian that conserves only the
+parity, diagonalises it by parity and gives the system no charges. The
+first-order methods solve it. `tests/test_parity_sectors.py` grades all five
+against the exact Nambu solution of a paired single orbital at `U = 0`, with a
+Zeeman splitting, a complex pairing and complex couplings. They converge as
+`Gamma^2` in the current and in the noise. Relabelling a number-conserving
+system by parity changes nothing.
+
+Second-order `RTD` and `NEGF` refuse such a system. Its two conservation
+screens are `None`, because the charge a pairing term removes appears only
+through coherences that the population and secular closures drop.
+
+A number-conserving system runs the code it ran before. Its results are
+bitwise identical. It makes about a hundred more trivial calls (`Sectors.above`
+in place of `s + 1`), and its timings are unchanged within noise.
 
 *Ends when*: a proximitised dot with normal leads is graded against the exact
 Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.

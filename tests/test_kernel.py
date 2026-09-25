@@ -11,7 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from qmeqng.kernel import Kernel, PairBasis
+from qmeqng.kernel import BasisTooLargeError, Kernel, PairBasis
+from qmeqng.system import Sectors
 
 
 @pytest.fixture
@@ -28,6 +29,24 @@ def test_populations_come_first_and_coherences_are_same_charge(basis):
     ]
     assert sorted(basis.pairs[basis.n_populations:].tolist()) == [[1, 2], [2, 1]]
     assert basis.size == 6
+
+
+@pytest.mark.parametrize("n_modes", [2, 3, 4])
+def test_parity_sectors_keep_every_same_parity_pair(n_modes):
+    """``2^(2n - 1)`` pairs against ``binom(2n, n)``: the coherences between
+    ``N`` and ``N + 2`` are in, and nothing between the two parities is."""
+    from math import comb
+
+    charges = np.array(sorted(state.bit_count() for state in range(2**n_modes)))
+    by_charge = PairBasis.from_charges(charges)
+    by_parity = PairBasis.from_sectors(Sectors("parity", np.sort(charges % 2)))
+    assert by_charge.size == comb(2 * n_modes, n_modes)
+    assert by_parity.size == 2 ** (2 * n_modes - 1)
+
+
+def test_the_wall_names_the_layout_it_refuses():
+    with pytest.raises(BasisTooLargeError, match="same-parity pairs.*2\\^\\(2n - 1\\)"):
+        PairBasis.from_sectors(Sectors("parity", np.repeat([0, 1], 64)))
 
 
 def test_population_index_is_the_state_index(basis):

@@ -14,6 +14,7 @@ import pytest
 import qmeqng as ng
 from qmeqng import lindblad
 from qmeqng.kernel import PairBasis
+from qmeqng.system import Sectors
 
 from systems import interacting_dot, serial_double_dot, two_levels
 
@@ -368,7 +369,7 @@ def test_each_intermediate_family_in_isolation(lower):
     system = SimpleNamespace(
         energies=energies, charges=charges, amplitudes=[amplitude],
         n_states=4, n_channels=1, mu=[mu], temperature=[temperature],
-        charge_sectors={n: np.flatnonzero(charges == n) for n in range(3)},
+        sectors=Sectors("charge", charges),
     )
     shift = lindblad.lamb_shift(system, "ule")
     for b in (1, 2):

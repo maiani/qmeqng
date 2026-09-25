@@ -123,15 +123,85 @@ def test_channel_lookup_and_temperature_checks(space, hamiltonian, channels):
     assert not system.equal_temperatures
 
 
-def test_non_hermitian_or_charge_breaking_hamiltonians_are_refused(space, channels):
+def test_non_hermitian_or_parity_breaking_hamiltonians_are_refused(space, channels):
     with pytest.raises(SystemError, match="not Hermitian"):
         System.from_hamiltonian(
             space, 0.3 * space.transfer("a", "b"), channels
         )
-    with pytest.raises(SystemError, match="conserve particle number"):
+    with pytest.raises(SystemError, match="conserve fermion parity"):
         System.from_hamiltonian(
             space, space.cdag("a") + space.c("a"), channels
         )
+
+
+def _pairing_hamiltonian(space):
+    """A number-breaking, parity-conserving term on top of the fixture's levels."""
+    pairing = 0.2 * space.cdag("a") * space.cdag("b")
+    return (
+        0.4 * space.n("a") - 0.15 * space.n("b")
+        + 0.9 * space.n("a") * space.n("b") + pairing + pairing.dag()
+    )
+
+
+def test_a_pairing_hamiltonian_is_diagonalised_by_parity(space, channels):
+    """No charges; states ordered by parity then energy; each eigenvector lives
+    in one parity; ``H`` is reproduced; ``C`` is the rotated creator, and it
+    now reaches both ways between the two parities."""
+    hamiltonian = _pairing_hamiltonian(space)
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    assert system.charges is None and not system.conserves_charge
+    assert system.parities.tolist() == [0, 0, 1, 1]
+    assert system.sectors.symmetry == "parity"
+    vectors = system.eigenvectors
+    odd = space.basis_charges % 2 == 1
+    for column, parity in zip(vectors.T, system.parities, strict=True):
+        assert np.abs(column[odd if parity == 0 else ~odd]).max() == 0.0
+    assert np.allclose(
+        (vectors * system.energies) @ vectors.conj().T, hamiltonian.matrix,
+        atol=1e-14,
+    )
+    assert np.array_equal(
+        system.creation_support,
+        system.parities[:, None] != system.parities[None, :],
+    )
+    creator = sum(
+        weight * space.cdag(mode).matrix
+        for mode, weight in zip(space.modes, channels[0].amplitude_vector(space))
+    )
+    rotated = vectors.conj().T @ creator @ vectors
+    assert np.allclose(system.amplitudes[0], rotated, atol=1e-15)
+    even, odd_states = system.parities == 0, system.parities == 1
+    assert np.abs(rotated[np.ix_(odd_states, even)]).max() > 0.0
+    assert np.abs(rotated[np.ix_(even, odd_states)]).max() > 0.0
+
+
+def test_a_number_conserving_system_keeps_charge_sectors(space, hamiltonian, channels):
+    system = System.from_hamiltonian(space, hamiltonian, channels)
+    assert system.conserves_charge and system.sectors.symmetry == "charge"
+    assert np.array_equal(system.parities, system.charges % 2)
+    assert np.array_equal(system.sectors.labels, system.charges)
+
+
+def test_arrays_describe_a_parity_system():
+    """Without charges the parities are required, ordered, and 0 or 1, and an
+    amplitude must change the parity."""
+    amplitude = np.zeros((1, 2, 2), dtype=complex)
+    amplitude[0, 1, 0] = amplitude[0, 0, 1] = 0.3
+    arguments = dict(
+        energies=np.array([0.0, 0.5]), charges=None, amplitudes=amplitude,
+        mu=np.array([0.1]), temperature=np.array([0.05]), channel_names=("only",),
+    )
+    system = System(**arguments, parities=np.array([0, 1]))
+    assert system.sectors.symmetry == "parity"
+    with pytest.raises(SystemError, match="parities must have shape"):
+        System(**arguments)
+    with pytest.raises(SystemError, match="0 and 1"):
+        System(**arguments, parities=np.array([0, 2]))
+    with pytest.raises(SystemError, match="ordered by parity"):
+        System(**arguments, parities=np.array([1, 0]))
+    arguments["amplitudes"] = np.full((1, 2, 2), 0.1, dtype=complex)
+    with pytest.raises(SystemError, match="changes the parity"):
+        System(**arguments, parities=np.array([0, 1]))
 
 
 def test_bad_channels_are_refused(space):

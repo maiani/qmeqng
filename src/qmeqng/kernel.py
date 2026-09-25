@@ -3,16 +3,19 @@
 Two ideas, and the whole package rests on them.
 
 **One basis for populations and coherences.** :class:`PairBasis` enumerates the
-same-charge index pairs ``(a, b)``, populations first. A kernel is then one
+same-sector index pairs ``(a, b)``, populations first. A kernel is then one
 square matrix on that basis, and the population-only kernel is a *slice* of it,
 not a different object. Indexing populations first and bolting coherences on
 later is what forced the migration this layout avoids: order 3 and partial
 elimination both need the coherence-to-coherence block, and with this layout
 they need no new type [explainer:eq:K2].
 
-Charge superselection is built in: pairs with ``N_a != N_b`` are absent, because
-the generator cannot populate them and carrying them costs accuracy in the
-stationary solve without buying any physics.
+Superselection is built in: pairs from two sectors are absent, because the
+generator cannot populate them and carrying them costs accuracy in the
+stationary solve without buying any physics. The sector is the charge for a
+number-conserving device with normal channels, and the parity once anything
+pairs electrons, whose coherences between ``N`` and ``N + 2`` carry the pair
+amplitude and must stay (:class:`~qmeqng.system.Sectors`).
 
 **Counting is resolved, not differentiated.** A diagram transfers a definite
 number of electrons in each channel, so the exact tilted kernel is a finite sum
@@ -40,23 +43,26 @@ from functools import cached_property
 
 import numpy as np
 
+from .system import Sectors
+
 TransferVector = tuple[int, ...]
 
 # Largest pair basis this package will build. Every kernel is a dense matrix on
 # this basis, so the memory is 16 * size^2 bytes -- and the basis grows as
-# binom(2n, n) in the number of modes n, which is brutal:
+# binom(2n, n) same-charge pairs in the number of modes n, or 2^(2n - 1)
+# same-parity pairs, which is brutal:
 #
-#     modes    states    pairs   dense kernel
-#         4        16       70        0.00 GB
-#         6        64      924        0.01 GB
-#         7       128     3432        0.19 GB
-#         8       256    12870        2.65 GB
-#         9       512    48620       37.82 GB
+#     modes    states   charge pairs   dense kernel   parity pairs   dense kernel
+#         4        16             70        0.00 GB            128        0.00 GB
+#         6        64            924        0.01 GB           2048        0.07 GB
+#         7       128           3432        0.19 GB           8192        1.07 GB
+#         8       256          12870        2.65 GB          32768       17.18 GB
+#         9       512          48620       37.82 GB         131072      274.88 GB
 #
-# So seven modes is comfortable, eight is a big machine, and nine is out. The
-# ceiling is here so that crossing it raises instead of inviting the OOM killer
-# to end the process with no diagnosis. Raise it deliberately if you have the
-# memory.
+# So seven modes is comfortable with charge sectors and six with parity
+# sectors. The ceiling is here so that crossing it raises instead of inviting
+# the OOM killer to end the process with no diagnosis. Raise it deliberately if
+# you have the memory.
 MAX_BASIS_SIZE = 6000
 
 
@@ -68,7 +74,7 @@ class BasisTooLargeError(ValueError):
 # arrays with ``functools.cached_property``, which needs a ``__dict__``.
 @dataclass(frozen=True)
 class PairBasis:
-    """Same-charge density-matrix elements, populations first.
+    """Same-sector density-matrix elements, populations first.
 
     Attributes
     ----------
@@ -92,7 +98,7 @@ class PairBasis:
 
     @classmethod
     def from_charges(cls, charges: np.ndarray) -> PairBasis:
-        """Build the layout for states with the given charges.
+        """The layout of a number-conserving system: same-charge pairs.
 
         Parameters
         ----------
@@ -109,24 +115,49 @@ class PairBasis:
         BasisTooLargeError
             If the pair basis would exceed the size this package will build.
         """
-        charges = np.asarray(charges, dtype=int)
-        n_states = charges.size
+        return cls.from_sectors(Sectors("charge", np.asarray(charges, dtype=int)))
+
+    @classmethod
+    def from_sectors(cls, sectors: Sectors) -> PairBasis:
+        """Build the layout: every pair of states within one sector.
+
+        Parameters
+        ----------
+        sectors
+            The sector of each eigenstate, as
+            :attr:`~qmeqng.system.System.sectors` gives it.
+
+        Returns
+        -------
+        PairBasis
+            Populations first, then the same-sector coherences.
+
+        Raises
+        ------
+        BasisTooLargeError
+            If the pair basis would exceed the size this package will build.
+        """
+        labels = np.asarray(sectors.labels, dtype=int)
+        n_states = labels.size
         diagonal = [(state, state) for state in range(n_states)]
         off_diagonal = [
             (first, second)
             for first in range(n_states)
             for second in range(n_states)
-            if first != second and charges[first] == charges[second]
+            if first != second and labels[first] == labels[second]
         ]
         size = len(diagonal) + len(off_diagonal)
         if size > MAX_BASIS_SIZE:
+            growth = (
+                "binom(2n, n)" if sectors.symmetry == "charge" else "2^(2n - 1)"
+            )
             raise BasisTooLargeError(
-                f"{n_states} states give {size} same-charge pairs, so each "
-                f"kernel would be {16 * size**2 / 1e9:.1f} GB. The limit is "
-                f"{MAX_BASIS_SIZE} pairs; see MAX_BASIS_SIZE in qmeqng.kernel "
+                f"{n_states} states give {size} same-{sectors.symmetry} pairs, "
+                f"so each kernel would be {16 * size**2 / 1e9:.1f} GB. The limit "
+                f"is {MAX_BASIS_SIZE} pairs; see MAX_BASIS_SIZE in qmeqng.kernel "
                 "for the size table and raise it if you have the memory. The "
-                "basis grows as binom(2n, n) in the number of modes, so this "
-                "is a wall and not a slope."
+                f"basis grows as {growth} in the number of modes, so this is a "
+                "wall and not a slope."
             )
         return cls(
             pairs=np.array(diagonal + off_diagonal, dtype=int).reshape(-1, 2),

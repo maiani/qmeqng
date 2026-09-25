@@ -260,9 +260,11 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
     """The lead-induced Hamiltonian, in one of the three closures.
 
     ``weight`` is ``"none"``, ``"secular"``, ``"arithmetic"`` or ``"ule"``.
-    Hermitian and block diagonal in the charge by construction: the two
-    amplitudes that meet at an intermediate state necessarily start and end in
-    the same sector.
+    Hermitian and block diagonal in the sectors of the pair basis by
+    construction: the two amplitudes that meet at an intermediate state
+    necessarily start and end in the same sector. The intermediate state is one
+    annihilation below (``D^dag`` then ``D``) or one creation above (``D`` then
+    ``D^dag``); with parity sectors both lie in the other parity.
 
     Parameters
     ----------
@@ -275,7 +277,7 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
     -------
     numpy.ndarray
         Complex, ``(n_states, n_states)``, Hermitian and block diagonal in the
-        charge. All zero for ``"none"``.
+        sectors. All zero for ``"none"``.
 
     Raises
     ------
@@ -289,7 +291,9 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
 
     energies = system.energies
     shift = np.zeros((system.n_states, system.n_states), dtype=complex)
-    sectors = system.charge_sectors
+    sectors = system.sectors
+    members = sectors.members
+    empty = np.empty(0, dtype=int)
 
     for channel in range(system.n_channels):
         amplitude = system.amplitudes[channel]
@@ -301,7 +305,7 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
             # S = -phi is the wide-band single-argument principal value,
             # i.e. 2 pi Lambda in the note's normalisation
             # [explainer:eq:Lambda], with the bandwidth logarithm dropped
-            # because it is proportional to the identity in each charge sector
+            # because it is proportional to the identity
             # [explainer:eq:identitycollapse].
             if weight == "secular":
                 return (
@@ -316,9 +320,9 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
             return mean + (ule_shift_correction(-first, -second) if lower
                            else ule_shift_correction(first, second))
 
-        for charge, states in sectors.items():
-            lower = sectors.get(charge - 1, np.empty(0, dtype=int))
-            upper = sectors.get(charge + 1, np.empty(0, dtype=int))
+        for label, states in members.items():
+            lower = members.get(sectors.below(label), empty)
+            upper = members.get(sectors.above(label), empty)
             for position, row in enumerate(states):
                 for column in states[position:]:
                     value = 0.0j
@@ -444,7 +448,7 @@ def solve_gkls(
     Result
         With the coherences always retained.
     """
-    basis = PairBasis.from_charges(system.charges)
+    basis = PairBasis.from_sectors(system.sectors)
     secular = method.name == "Davies"
     kernel = gkls_kernel(
         system, basis, secular=secular, lamb_shift_weight=method.lamb_shift

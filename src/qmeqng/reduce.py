@@ -36,7 +36,7 @@ system that gets solved. So:
 |---|---|---|
 | ``"eliminate"`` | populations only, bare resolvents | every splitting >> Gamma |
 | ``"auto"`` | retain the quasi-degenerate pairs | always |
-| ``"keep"`` | retain every same-charge coherence | always, at more cost |
+| ``"keep"`` | retain every same-sector coherence | always, at more cost |
 
 ``"auto"`` retains the pair ``(a, b)`` when
 

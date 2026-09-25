@@ -18,17 +18,20 @@ Conventions, fixed here once and asserted in ``tests/test_fockspace.py``:
   ``p`` factors of ``Z = diag(1, -1)`` and ``a = [[0, 1], [0, 0]]``. This gives
   ``{c_p, c_q^dag} = delta_pq`` and ``{c_p, c_q} = 0`` exactly, in floating
   point, not to a tolerance.
-* **Charge.** ``N = sum_p n_p``, eigenvalues ``0 .. n_modes``, and the charge of
-  a basis state is its bit population count. Everything above this module
-  assumes ``[H, N] = 0``; ``sectors()`` is the block structure that follows.
+* **Charge and parity.** ``N = sum_p n_p``, eigenvalues ``0 .. n_modes``, and
+  the charge of a basis state is its bit population count; its parity is that
+  count mod 2. A Hamiltonian with ``[H, N] = 0`` is block diagonal over
+  ``sectors("charge")``. One that pairs electrons conserves only the parity
+  ``(-1)^N`` and is block diagonal over ``sectors("parity")``, two blocks.
 
 The Fock space is dense, and so is everything above it. The binding constraint
 is not this module but the density-matrix basis: the same-charge pairs number
 ``binom(2n, n)``, so a kernel is a dense matrix of side 70 at four modes, 3432 at
-seven, and 12870 at eight -- 2.6 GB. Seven modes is comfortable, eight wants a
-big machine, nine is out. See ``MAX_BASIS_SIZE`` in :mod:`qmeqng.kernel`, which
-turns that wall into an error rather than an OOM kill. It is a real limit of the
-whole design: these kernels diagonalise the device exactly.
+seven, and 12870 at eight -- 2.6 GB. The same-parity pairs a pairing term needs
+number ``2^(2n - 1)``: 128 at four modes, 8192 at seven. See
+``MAX_BASIS_SIZE`` in :mod:`qmeqng.kernel`, which turns that wall into an error
+rather than an OOM kill. It is a real limit of the whole design: these kernels
+diagonalise the device exactly.
 """
 from __future__ import annotations
 
@@ -392,18 +395,35 @@ class FockSpace:
             index |= 1 << (self.n_modes - 1 - self.position(mode))
         return index
 
-    def sectors(self) -> dict[int, np.ndarray]:
-        """``{N: basis indices with that particle number}``, ascending in N.
+    def sectors(self, symmetry: str = "charge") -> dict[int, np.ndarray]:
+        """Basis indices grouped by particle number, or by parity.
+
+        Parameters
+        ----------
+        symmetry
+            ``"charge"``: ``{N: indices}`` for ``N = 0 .. n_modes``.
+            ``"parity"``: ``{0: even indices, 1: odd indices}``.
 
         Returns
         -------
         dict
-            Particle number to the integer array of basis indices carrying it.
+            Label to the integer array of basis indices carrying it, ascending.
+
+        Raises
+        ------
+        FockSpaceError
+            If ``symmetry`` is neither name.
         """
-        charges = self.basis_charges
+        if symmetry == "charge":
+            labels, count = self.basis_charges, self.n_modes + 1
+        elif symmetry == "parity":
+            labels, count = self.basis_charges % 2, 2
+        else:
+            raise FockSpaceError(
+                f"symmetry must be 'charge' or 'parity', not {symmetry!r}"
+            )
         return {
-            int(charge): np.flatnonzero(charges == charge)
-            for charge in range(self.n_modes + 1)
+            int(label): np.flatnonzero(labels == label) for label in range(count)
         }
 
     # -- convenience for the common single-particle + Coulomb form ---------

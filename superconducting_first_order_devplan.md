@@ -109,7 +109,22 @@ wrong.
 
 ## Phase 2 — Sectors as a symmetry the system declares
 
-Two choices that today are one:
+**Done.** `System.sectors` (a `Sectors`: symmetry and labels) is what the pair
+basis, the coherence-block loops, the Lamb shift and the splitting screen
+read. `PairBasis.from_sectors` is the one builder, and `from_charges` calls
+it. `charges` is `None` for a Hamiltonian that conserves only the parity. The
+first-order methods solve such a system. `tests/test_parity_sectors.py`
+grades all five against the exact Nambu solution at `U = 0` (order 2.0 in the
+current and the noise).
+
+Second-order `RTD` and `NEGF` refuse it. The two conservation screens are
+`None` there. The balance `sum_c I_c = -Tr(rho i[H, N])` holds to 1e-14 for
+`RTD1` with coherences kept and for `Redfield`, and fails at first order for
+`RTD1` (populations), `Davies` and `ULE`. Those closures drop or reweight the
+coherences that carry the pairing's charge removal, while their currents
+stay correct to `Gamma^2`.
+
+Two choices that used to be one:
 
 | | number-conserving `H_D`, no pairing anywhere | number-conserving `H_D`, finite-gap lead | `H_D` with a pairing term |
 |---|---|---|---|
@@ -167,8 +182,9 @@ This is rank one for one contact, and carries the factor
 source]. The normal leads are treated by the existing first-order kernels.
 After Phases 1–3 this needs no new kernel code.
 
-- `refuse_pairing` stops refusing a device pairing term, and keeps refusing a
-  paired channel until Phase 5.
+- A device pairing term is already solved at first order (Phase 2). What
+  this phase adds is the elimination of the superconductor and the oracles
+  below. `refuse_pairing` keeps refusing a paired channel until Phase 5.
 - Counting stays on the normal leads [BraggioGovernalePalaKoenig2011, Eqs. 8–9,
   source]. The `2e` weight emerges from two normal tunnellings through the
   `|0>-|D>` coherence, so the transfer machinery is unchanged. The

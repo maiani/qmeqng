@@ -184,6 +184,15 @@ class Problem:
         return self.pairing is not None
 
     @property
+    def conserves_charge(self) -> bool:
+        """Whether the Hamiltonian conserves the particle number.
+
+        Always ``True``: the terms a problem holds, ``h_pq d^dag_p d_q`` and
+        ``V d^dag d^dag d d``, each conserve it.
+        """
+        return True
+
+    @property
     def quadratic(self) -> bool:
         """Whether the Hamiltonian has no two-body term, so ``"NEGF"`` is exact."""
         return not self.two_body

@@ -10,8 +10,17 @@ layer produces one of these and is never in the path of the physics.
 Conventions fixed here, and asserted in ``tests/test_system.py``:
 
 * **State order.** By charge, ascending; within a charge sector, by energy,
-  ascending. There is exactly one ordering in this package. Nothing selects a
-  different one, and no approach gets its own.
+  ascending. A Hamiltonian that pairs electrons has no charge to order by: its
+  states are ordered by parity, even first, then by energy. There is exactly
+  one ordering in this package. Nothing selects a different one, and no
+  approach gets its own.
+* **Sectors.** The pair basis keeps a coherence only between two states of one
+  sector (:class:`Sectors`): one charge for a number-conserving device with
+  normal channels, one parity once anything pairs electrons -- a pairing term
+  in the Hamiltonian, or a paired channel, whose anomalous lines move the
+  device charge by two. Charge sectors refine parity sectors, so the
+  number-conserving case keeps the finer layout and pays nothing for the
+  other.
 * **Eigenvector phase.** The first component whose modulus exceeds
   ``PHASE_TOLERANCE`` is made real and positive. Without this the amplitudes
   carry an arbitrary phase per state, which cancels from every observable but
@@ -25,8 +34,9 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
 
   and only that: the annihilation matrix is its adjoint ``C^dag``, which the
   kernels form. Whether a vertex creates or annihilates is fixed by which of
-  the two it carries, never read off a charge difference. In this charge-ordered
-  basis ``C^c_{ba}`` vanishes unless ``N_b = N_a + 1``, which
+  the two it carries, never read off a charge difference. In a charge-labelled
+  basis ``C^c_{ba}`` vanishes unless ``N_b = N_a + 1``, and in a
+  parity-labelled one unless the parities differ, which
   :attr:`System.creation_support` records. **No conjugation**: a
   channel's ``coupling`` entry ``g`` is the amplitude for an electron to enter
   the device, so it is the coefficient of ``d^dag`` and the tunnelling Hamiltonian
@@ -84,7 +94,7 @@ class SystemError(ValueError):
 
 
 class DegenerateSubspaceWarning(UserWarning):
-    """Raised when a charge sector has states closer than the phase tolerance.
+    """Raised when a sector has states closer than the phase tolerance.
 
     Not an error. Eigenvectors inside a numerically degenerate subspace are an
     arbitrary basis of it, so individual kernel blocks are then arbitrary too --
@@ -92,6 +102,51 @@ class DegenerateSubspaceWarning(UserWarning):
     warning marks the results as basis-dependent unless the coherences of that
     subspace are kept; see ``reduce.py``.
     """
+
+
+@dataclass(frozen=True)
+class Sectors:
+    """The symmetry sectors a pair basis keeps its coherences within.
+
+    Attributes
+    ----------
+    symmetry
+        ``"charge"`` or ``"parity"``.
+    labels
+        ``(n_states,)`` integer sector of each eigenstate: its particle number,
+        or its parity ``0`` (even) or ``1`` (odd).
+
+    A creation takes a state of sector ``s`` to sector :meth:`above`, an
+    annihilation to :meth:`below`: ``s + 1`` and ``s - 1`` for the charge, and
+    the other parity both ways for the parity.
+    """
+
+    symmetry: str
+    labels: np.ndarray
+
+    def above(self, label: int) -> int:
+        """The sector a creation reaches from ``label``."""
+        return label + 1 if self.symmetry == "charge" else 1 - label
+
+    def below(self, label: int) -> int:
+        """The sector an annihilation reaches from ``label``."""
+        return label - 1 if self.symmetry == "charge" else 1 - label
+
+    @property
+    def members(self) -> dict[int, np.ndarray]:
+        """``{label: state indices}`` over the label range, ascending.
+
+        Returns
+        -------
+        dict
+            Every label from the smallest to the largest present, including
+            any empty one in between.
+        """
+        labels = np.asarray(self.labels)
+        return {
+            int(label): np.flatnonzero(labels == label)
+            for label in range(int(labels.min()), int(labels.max()) + 1)
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,9 +304,11 @@ class System:
     Attributes
     ----------
     energies
-        ``(n_states,)`` many-body eigenenergies, ordered by charge then energy.
+        ``(n_states,)`` many-body eigenenergies, ordered by charge then
+        energy, or by parity then energy when there are no charges.
     charges
-        ``(n_states,)`` integer particle number of each state.
+        ``(n_states,)`` integer particle number of each state, or ``None``
+        when the Hamiltonian does not conserve it.
     amplitudes
         ``(n_channels, n_states, n_states)`` creation amplitudes
         ``C^c_{ba} = <b| D_c^dag |a>`` in the eigenbasis, zero outside
@@ -278,10 +335,13 @@ class System:
         ``(n_channels,)`` real band offsets ``epsilon_c``: opposite on the two
         components of a pair, zero elsewhere. ``None`` exactly when
         ``pairing`` is.
+    parities
+        ``(n_states,)`` parity of each state, ``0`` even and ``1`` odd. Filled
+        from ``charges`` when they are given, and required when they are not.
     """
 
     energies: np.ndarray
-    charges: np.ndarray
+    charges: np.ndarray | None
     amplitudes: np.ndarray
     mu: np.ndarray
     temperature: np.ndarray
@@ -290,12 +350,13 @@ class System:
     couplings: np.ndarray | None = field(default=None)
     pairing: np.ndarray | None = field(default=None)
     band_offset: np.ndarray | None = field(default=None)
+    parities: np.ndarray | None = field(default=None)
 
     def __post_init__(self) -> None:
         n_states = self.energies.shape[0]
         n_channels = len(self.channel_names)
         expected = {
-            "charges": (n_states,),
+            "charges" if self.charges is not None else "parities": (n_states,),
             "amplitudes": (n_channels, n_states, n_states),
             "mu": (n_channels,),
             "temperature": (n_channels,),
@@ -338,15 +399,28 @@ class System:
             )
         if not np.all(np.isfinite(self.energies)):
             raise SystemError("energies must be finite")
-        _check_state_order(self.energies, self.charges)
+        if self.charges is None:
+            _check_state_order(self.energies, self.parities, "parity")
+        else:
+            _check_state_order(self.energies, self.charges, "charge")
+            derived = np.asarray(self.charges) % 2
+            if self.parities is None:
+                object.__setattr__(self, "parities", derived)
+            elif not np.array_equal(np.asarray(self.parities), derived):
+                raise SystemError("parities must be the charges mod 2")
 
         # Every diagram rule reads an amplitude as a creation. An entry outside
         # the creation support is not one and would be silently misread: a
         # lowering entry is the adjoint the kernels form themselves, and any
         # other entry changes the charge by other than one.
-        difference = self.charges[:, None] - self.charges[None, :]
         outside = np.abs(self.amplitudes[:, ~self.creation_support])
         if outside.size and outside.max() > 0.0:
+            if self.charges is None:
+                raise SystemError(
+                    "amplitudes connect states of equal parity, but a "
+                    "tunnelling amplitude changes the parity"
+                )
+            difference = self.charges[:, None] - self.charges[None, :]
             lowering = np.abs(self.amplitudes[:, difference == -1])
             if lowering.size and lowering.max() > 0.0:
                 raise SystemError(
@@ -397,13 +471,26 @@ class System:
         return self.pairing is not None
 
     @property
-    def creation_support(self) -> np.ndarray:
-        """Where a creation amplitude may be nonzero: ``N_b = N_a + 1``.
+    def conserves_charge(self) -> bool:
+        """Whether the Hamiltonian conserves the particle number.
 
-        The one statement of which state pairs a single creation connects.
-        The constructor checks :attr:`amplitudes` against it, and the jump
-        operators of :mod:`qmeqng.lindblad` are laid out on it; the RTD
-        kernels need it nowhere, because the amplitudes vanish off it.
+        Returns
+        -------
+        bool
+            ``True`` exactly when :attr:`charges` is not ``None``.
+        """
+        return self.charges is not None
+
+    @property
+    def creation_support(self) -> np.ndarray:
+        """Where a creation amplitude may be nonzero.
+
+        ``N_b = N_a + 1`` when the states carry a charge, and opposite parities
+        when they carry only a parity. The one statement of which state pairs
+        a single creation connects. The constructor checks :attr:`amplitudes`
+        against it, and the jump operators of :mod:`qmeqng.lindblad` are laid
+        out on it; the RTD kernels need it nowhere, because the amplitudes
+        vanish off it.
 
         Returns
         -------
@@ -411,7 +498,27 @@ class System:
             Boolean ``(n_states, n_states)``, indexed ``[b, a]`` like
             :attr:`amplitudes`.
         """
+        if self.charges is None:
+            return self.parities[:, None] != self.parities[None, :]
         return self.charges[:, None] == self.charges[None, :] + 1
+
+    @property
+    def sectors(self) -> Sectors:
+        """The sectors the pair basis keeps its coherences within.
+
+        The charges for a number-conserving device with normal channels. The
+        parities once anything pairs electrons: a Hamiltonian without charges,
+        or a paired channel, whose anomalous lines move the device charge by
+        two.
+
+        Returns
+        -------
+        Sectors
+            Its ``symmetry`` and one label per state.
+        """
+        if self.charges is not None and self.pairing is None:
+            return Sectors("charge", self.charges)
+        return Sectors("parity", self.parities)
 
     @property
     def charge_sectors(self) -> dict[int, np.ndarray]:
@@ -422,11 +529,18 @@ class System:
         dict
             Charge to the integer array of eigenstate indices carrying it,
             ascending in charge and, within a sector, in energy.
+
+        Raises
+        ------
+        SystemError
+            If the Hamiltonian does not conserve the charge.
         """
-        return {
-            int(charge): np.flatnonzero(self.charges == charge)
-            for charge in range(int(self.charges.min()), int(self.charges.max()) + 1)
-        }
+        if self.charges is None:
+            raise SystemError(
+                "this system's Hamiltonian does not conserve the particle "
+                "number, so its states have no charge sectors"
+            )
+        return Sectors("charge", self.charges).members
 
     def channel(self, name: str) -> int:
         """Index of a named channel.
@@ -552,13 +666,16 @@ class System:
         hamiltonian: Operator | np.ndarray,
         channels: Sequence[Channel | SuperconductingChannel],
     ) -> System:
-        """Diagonalise ``hamiltonian`` by charge sector and rotate the channels.
+        """Diagonalise ``hamiltonian`` by sector and rotate the channels.
 
-        ``hamiltonian`` must be Hermitian and commute with the total number
-        operator; both are checked, because the whole block structure below
+        ``hamiltonian`` must be Hermitian and commute with the parity
+        ``(-1)^N``; both are checked, because the whole block structure below
         depends on them and a violation shows up as an inexplicable kernel
-        rather than as an error. The device stays number conserving with a
-        superconducting lead: the gap lives in the reservoir.
+        rather than as an error. When it also commutes with the number operator
+        it is diagonalised by charge sector, and otherwise, which is a pairing
+        term such as ``d^dag_up d^dag_dn + h.c.``, by parity sector, and the
+        system has no charges. A superconducting lead leaves the device number
+        conserving: the gap lives in the reservoir.
 
         Parameters
         ----------
@@ -577,20 +694,20 @@ class System:
         Returns
         -------
         System
-            Eigenbasis system: energies ascending within each charge
-            sector, amplitudes rotated to match.
+            Eigenbasis system: energies ascending within each sector,
+            amplitudes rotated to match.
 
         Raises
         ------
         SystemError
             If ``hamiltonian`` is not Hermitian, or does not commute with
-            the total number operator, or the paired channels break the
-            conditions of :attr:`pairing`.
+            the parity, or the paired channels break the conditions of
+            :attr:`pairing`.
 
         Warns
         -----
         DegenerateSubspaceWarning
-            When a charge sector has eigenvalues too close to resolve the
+            When a sector has eigenvalues too close to resolve the
             eigenvectors, which makes coherence-indexed blocks basis
             dependent unless those coherences are retained.
         """
@@ -611,23 +728,31 @@ class System:
             raise SystemError(f"hamiltonian is not Hermitian: error {asymmetry:.3e}")
         matrix = 0.5 * (matrix + matrix.conj().T)
 
+        # Conserving the number conserves the parity, so a number-conserving
+        # Hamiltonian is checked once, exactly as it always was.
         number = space.number.matrix
         leakage = float(np.linalg.norm(matrix @ number - number @ matrix, ord=2))
+        symmetry = "charge"
         if leakage > STRUCTURE_TOLERANCE * scale * space.n_modes:
-            raise SystemError(
-                f"hamiltonian does not conserve particle number: error {leakage:.3e}"
-            )
+            odd = space.basis_charges % 2 == 1
+            breaking = float(np.linalg.norm(matrix[np.ix_(odd, ~odd)], ord=2))
+            if breaking > STRUCTURE_TOLERANCE * scale:
+                raise SystemError(
+                    "hamiltonian does not conserve fermion parity: error "
+                    f"{breaking:.3e}"
+                )
+            symmetry = "parity"
 
         channels, pairing, band_offset = _flatten_channels(channels)
-        energies, vectors, charges = _diagonalise_by_sector(space, matrix)
+        energies, vectors, labels = _diagonalise_by_sector(space, matrix, symmetry)
         creation = [
             vectors.conj().T @ space.cdag(mode).matrix @ vectors
             for mode in space.modes
         ]
 
-        # The eigenvectors are block diagonal in the charge, so each rotated
-        # creator is exactly zero off its N -> N + 1 blocks: no mask is needed
-        # to make the result satisfy the creation-support check.
+        # The eigenvectors are block diagonal in the sectors, so each rotated
+        # creator is exactly zero off the blocks a creation connects: no mask
+        # is needed to make the result satisfy the creation-support check.
         amplitudes = np.zeros(
             (len(channels), energies.size, energies.size), dtype=complex
         )
@@ -639,7 +764,8 @@ class System:
 
         return cls(
             energies=energies,
-            charges=charges,
+            charges=labels if symmetry == "charge" else None,
+            parities=labels if symmetry == "parity" else None,
             amplitudes=amplitudes,
             mu=np.array([channel.mu for channel in channels], dtype=float),
             temperature=np.array(
@@ -775,32 +901,40 @@ def _check_pairing(system: System) -> None:
         )
 
 
-def _check_state_order(energies: np.ndarray, charges: np.ndarray) -> None:
-    """The one state order in this package: by charge, then by energy.
+def _check_state_order(
+    energies: np.ndarray, labels: np.ndarray, kind: str
+) -> None:
+    """The one state order in this package: by sector, then by energy.
 
-    ``from_hamiltonian`` produces it; the array constructor has to be told,
-    because a hand-built system is exactly where it can be violated. Enforcing
-    it here rather than only documenting it is the difference between a kernel
-    test that fails and a kernel test that quietly passes on a basis nothing
-    else in the package would ever produce.
+    ``kind`` is ``"charge"`` or ``"parity"``, the label the states carry.
+    ``from_hamiltonian`` produces the order; the array constructor has to be
+    told, because a hand-built system is exactly where it can be violated.
+    Enforcing it here rather than only documenting it is the difference
+    between a kernel test that fails and a kernel test that quietly passes on
+    a basis nothing else in the package would ever produce.
     """
-    charges = np.asarray(charges)
-    if charges.dtype.kind not in "iu" or charges.min(initial=0) < 0:
+    labels = np.asarray(labels)
+    if kind == "charge":
+        if labels.dtype.kind not in "iu" or labels.min(initial=0) < 0:
+            raise SystemError(
+                "charges must be non-negative integers -- they are a particle "
+                f"number -- got dtype {labels.dtype} with minimum "
+                f"{labels.min(initial=0)}"
+            )
+    elif labels.dtype.kind not in "iu" or not set(labels.tolist()) <= {0, 1}:
         raise SystemError(
-            "charges must be non-negative integers -- they are a particle "
-            f"number -- got dtype {charges.dtype} with minimum "
-            f"{charges.min(initial=0)}"
+            f"parities must be the integers 0 and 1, got {labels.tolist()}"
         )
-    if np.any(np.diff(charges) < 0):
+    if np.any(np.diff(labels) < 0):
         raise SystemError(
-            f"states must be ordered by charge, got {charges.tolist()}"
+            f"states must be ordered by {kind}, got {labels.tolist()}"
         )
     energies = np.asarray(energies, dtype=float)
-    for charge in np.unique(charges):
-        within = energies[charges == charge]
+    for label in np.unique(labels):
+        within = energies[labels == label]
         if np.any(np.diff(within) < 0.0):
             raise SystemError(
-                f"within charge sector {int(charge)} the energies must ascend, "
+                f"within {kind} sector {int(label)} the energies must ascend, "
                 f"got {within.tolist()}"
             )
 
@@ -819,12 +953,16 @@ def _fix_phase(vector: np.ndarray) -> np.ndarray:
 
 
 def _diagonalise_by_sector(
-    space: FockSpace, matrix: np.ndarray
+    space: FockSpace, matrix: np.ndarray, symmetry: str = "charge"
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Eigen-decompose within each charge sector, in the canonical order."""
+    """Eigen-decompose within each charge or parity sector, in canonical order.
+
+    Returns the energies, the eigenvectors as Fock-basis columns, and the
+    sector label of each: its charge, or its parity.
+    """
     energies: list[float] = []
     columns: list[np.ndarray] = []
-    charges: list[int] = []
+    labels: list[int] = []
 
     # The resolution below which two eigenvalues are indistinguishable is set by
     # the scale of the *whole* Hamiltonian, not of the sector: a sector that
@@ -833,7 +971,7 @@ def _diagonalise_by_sector(
     global_scale = max(
         float(np.linalg.norm(matrix, ord=2)), float(np.finfo(float).tiny)
     )
-    for charge, indices in space.sectors().items():
+    for label, indices in space.sectors(symmetry).items():
         if indices.size == 0:
             continue
         block = matrix[np.ix_(indices, indices)]
@@ -843,7 +981,7 @@ def _diagonalise_by_sector(
             closest = float(np.min(np.diff(sector_energies)))
             if closest < resolution:
                 warnings.warn(
-                    f"charge sector {charge} has eigenvalues {closest:.3e} apart, "
+                    f"{symmetry} sector {label} has eigenvalues {closest:.3e} apart, "
                     f"below the {resolution:.3e} at which eigenvectors are "
                     "resolved; blocks involving that subspace are basis "
                     "dependent unless its coherences are retained",
@@ -855,7 +993,7 @@ def _diagonalise_by_sector(
             vector[indices] = _fix_phase(sector_vectors[:, column])
             columns.append(vector)
             energies.append(float(energy))
-            charges.append(int(charge))
+            labels.append(int(label))
 
     vectors = np.column_stack(columns)
     unitarity = float(
@@ -866,5 +1004,5 @@ def _diagonalise_by_sector(
     return (
         np.asarray(energies, dtype=float),
         vectors,
-        np.asarray(charges, dtype=int),
+        np.asarray(labels, dtype=int),
     )

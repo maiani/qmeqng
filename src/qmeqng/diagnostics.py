@@ -79,8 +79,12 @@ class Diagnostics:
 
     Fields that need information a solve did not produce are ``None`` rather
     than zero -- ``covariance_*`` without counting, and the two conservation
-    laws when the counters are not one per channel, where no conservation law
-    exists to check.
+    laws when the counters are not one per channel, or when the Hamiltonian
+    pairs electrons and so takes charge out of the channels itself, where no
+    conservation law among the counters exists to check.
+
+    ``sector`` is the symmetry ``min_gap_ratio`` was measured within,
+    ``"charge"`` or ``"parity"``.
 
     ``weak_coupling`` is copied from the result. The coupling screen applies
     only to an expansion in ``Gamma``, so it is skipped for an exact method,
@@ -101,6 +105,7 @@ class Diagnostics:
     covariance_asymmetry: float | None
     covariance_row_sum: float | None
     covariance_min_eigenvalue: float | None
+    sector: str = "charge"
 
     def problems(
         self,
@@ -176,7 +181,7 @@ class Diagnostics:
         if self.eliminated_coherences and self.min_gap_ratio < min_gap_ratio:
             note(
                 min_gap_ratio / max(self.min_gap_ratio, 1e-300),
-                f"the smallest same-charge splitting is "
+                f"the smallest same-{self.sector} splitting is "
                 f"{self.min_gap_ratio:.2f} times the broadening (wanted "
                 f">= {min_gap_ratio}), and {self.eliminated_coherences} "
                 "coherences were eliminated by dividing by exactly that "
@@ -280,6 +285,7 @@ def diagnose(result: Result) -> Diagnostics:
         widths = np.linalg.eigvalsh(_width_matrix(source))
         coupling = _relative(float(widths.max()), float(np.min(source.temperature)))
         gap_ratio = np.inf
+        sector = "charge"
     else:
         system = result.system
         density = np.asarray(result.density)
@@ -299,11 +305,18 @@ def diagnose(result: Result) -> Diagnostics:
             float(np.max(rates)) if rates.size else 0.0,
             float(np.min(system.temperature)),
         )
-        gap_ratio = splitting_over_broadening(system.energies, system.charges, rates)
+        sectors = system.sectors
+        sector = sectors.symmetry
+        gap_ratio = splitting_over_broadening(system.energies, sectors.labels, rates)
 
-    # Conservation laws exist only when each counter is one channel. An
-    # arbitrary linear combination has no reason to sum to anything.
-    per_channel = tuple(result.counters) == tuple(source.channel_names)
+    # Conservation laws exist only when each counter is one channel, and only
+    # when the Hamiltonian conserves the charge. An arbitrary linear
+    # combination has no reason to sum to anything, and a pairing term takes
+    # charge out of the channels without a counter to record it.
+    per_channel = (
+        tuple(result.counters) == tuple(source.channel_names)
+        and source.conserves_charge
+    )
     imbalance = None
     if per_channel and result.current_array.size:
         currents = np.asarray(result.current_array, dtype=float)
@@ -343,6 +356,7 @@ def diagnose(result: Result) -> Diagnostics:
         covariance_asymmetry=asymmetry,
         covariance_row_sum=row_sum,
         covariance_min_eigenvalue=min_eigenvalue,
+        sector=sector,
     )
 
 
@@ -362,37 +376,39 @@ def _width_matrix(source) -> np.ndarray:
 
 
 def splitting_over_broadening(
-    energies: np.ndarray, charges: np.ndarray, rates: np.ndarray
+    energies: np.ndarray, sectors: np.ndarray, rates: np.ndarray
 ) -> float:
-    """The smallest same-charge ``|E_a - E_b| / broadening`` in the spectrum.
+    """The smallest same-sector ``|E_a - E_b| / broadening`` in the spectrum.
 
     The denominator is the mean of the two escape rates, which is exactly what
     :func:`qmeqng.reduce.retention_mask` compares a splitting against, so this
     number and the retention threshold are measured on the same scale.
 
-    ``inf`` when no charge sector holds two states, since then there is no
+    ``inf`` when no sector holds two states, since then there is no
     coherence to eliminate and no ratio to bound.
 
     Parameters
     ----------
     energies
         ``(n_states,)``; the eigenenergies.
-    charges
-        ``(n_states,)``; their particle numbers.
+    sectors
+        ``(n_states,)``; the sector of each, as
+        :attr:`~qmeqng.system.System.sectors` labels it: a particle number,
+        or a parity.
     rates
         ``(n_states,)``; the escape rates, which set the broadening.
 
     Returns
     -------
     float
-        The smallest same-charge ratio, or ``inf`` when no pair shares a charge.
+        The smallest same-sector ratio, or ``inf`` when no pair shares a sector.
     """
     energies = np.asarray(energies, dtype=float)
-    charges = np.asarray(charges)
+    sectors = np.asarray(sectors)
     rates = np.asarray(rates, dtype=float)
     smallest = np.inf
-    for charge in np.unique(charges):
-        members = np.flatnonzero(charges == charge)
+    for sector in np.unique(sectors):
+        members = np.flatnonzero(sectors == sector)
         if members.size < 2:
             continue
         first, second = np.triu_indices(members.size, k=1)

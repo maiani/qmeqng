@@ -59,6 +59,16 @@ def test_sectors_partition_the_basis(space):
     assert sorted(collected.tolist()) == list(range(space.dim))
 
 
+def test_parity_sectors_are_the_even_and_odd_charges(space):
+    charge, parity = space.sectors("charge"), space.sectors("parity")
+    assert sorted(parity) == [0, 1]
+    for label in (0, 1):
+        expected = np.concatenate([charge[n] for n in charge if n % 2 == label])
+        assert sorted(parity[label].tolist()) == sorted(expected.tolist())
+    with pytest.raises(FockSpaceError, match="charge' or 'parity"):
+        space.sectors("spin")
+
+
 def test_number_operators_commute_with_each_other(space):
     for first in space.modes:
         for second in space.modes:

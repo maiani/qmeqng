@@ -245,12 +245,16 @@ def resolve_method(method: Method | str) -> Method:
 
 
 def refuse_pairing(system: System, method: Method) -> None:
-    """Raise unless ``method`` reads the superconducting pairing of ``system``.
+    """Raise unless ``method`` reads the pairing of ``system``.
 
-    Only ``NEGF`` reads :attr:`~qmeqng.system.System.pairing`. Every other
-    method would treat the paired components as two normal channels -- a wrong
-    answer with nothing to show for it. A normal system pays one attribute
-    test.
+    Two things pair electrons. A paired channel, which only ``NEGF`` reads:
+    every other method would treat its components as two normal channels -- a
+    wrong answer with nothing to show for it. And a pairing term in the
+    Hamiltonian, which leaves the states without a charge: the first-order
+    methods read it through parity sectors, while second-order ``RTD``, whose
+    diagram tables are laid out by charge, and ``NEGF``, which reads a
+    quadratic model off a number-conserving system, refuse it. A normal system
+    pays two attribute tests.
 
     Parameters
     ----------
@@ -263,9 +267,18 @@ def refuse_pairing(system: System, method: Method) -> None:
     ------
     MethodError
         If paired reservoirs sit at different chemical potentials, which no
-        stationary method can solve; otherwise, if any channel is paired and
-        ``method`` is not ``NEGF``.
+        stationary method can solve; if any channel is paired and ``method``
+        is not ``NEGF``; or if the Hamiltonian pairs electrons and ``method``
+        is second-order ``RTD`` or ``NEGF``.
     """
+    if not system.conserves_charge:
+        second_order = isinstance(method, RTD) and method.order >= 2
+        if second_order or isinstance(method, NEGF):
+            raise MethodError(
+                "the Hamiltonian pairs electrons, so its states carry a parity "
+                f"and no charge, and {method.name} is built on charge sectors; "
+                "the first-order methods read it"
+            )
     if system.pairing is None:
         return
     rows = np.any(system.pairing != 0.0, axis=1)
@@ -370,7 +383,7 @@ class RTDLayout:
 
 def _rtd_layout(system: System, method: RTD) -> RTDLayout:
     """Settle which coherences survive, and on which basis the kernel is built."""
-    basis = PairBasis.from_charges(system.charges)
+    basis = PairBasis.from_sectors(system.sectors)
     n_populations = basis.n_populations
     # The partition comes first. Retention compares a splitting against a
     # broadening and the broadening is the escape rates, which are the diagonal
@@ -493,14 +506,15 @@ def _rtd_generator(
 def _explain_if_degenerate(error, system, rates, partition):
     """Add the two things that make a stationary state non-unique, and the fix.
 
-    A near-degenerate same-charge subspace does it in two quite different ways,
+    A near-degenerate same-sector subspace does it in two quite different ways,
     and they need opposite responses, so the message names both rather than
     guessing. The bare error is accurate and unhelpful: the reader is usually
     looking at a spinful dot at zero field, which is the most ordinary model
     there is, and will go hunting for a bug in it.
     """
+    sectors = system.sectors
     ratio = diagnostics.splitting_over_broadening(
-        system.energies, system.charges, rates
+        system.energies, sectors.labels, rates
     )
     if ratio > reduction_module.DEFAULT_THRESHOLD:
         return error
@@ -513,7 +527,7 @@ def _explain_if_degenerate(error, system, rates, partition):
     )
     return type(error)(
         f"{error}\n\n"
-        f"The smallest same-charge splitting is {ratio:.2e} times the "
+        f"The smallest same-{sectors.symmetry} splitting is {ratio:.2e} times the "
         f"broadening, and {retained} coherences were retained. Two things make "
         f"that subspace a trap:{trapped}\n  (b) It is dynamically isolated -- "
         "if every level in it sits far below both chemical potentials on the "

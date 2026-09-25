@@ -337,6 +337,32 @@ eigenvector phase, and rotates the amplitudes. Frozen; `system.eigenvectors` is
 kept so an operator given in the Fock basis can be rotated for
 `Result.expectation`.
 
+A Hamiltonian written on a `FockSpace` may also pair electrons, for example
+`D * space.cdag("up") * space.cdag("dn") + h.c.`. It must conserve the parity
+`(-1)^N`, and `c^dag + c` is refused. When it does not conserve `N`,
+`from_hamiltonian` diagonalises it by parity instead, and the system has
+`charges = None`, its `parities`, and `sectors.symmetry == "parity"`, so the
+pair basis keeps the coherences between `N` and `N + 2`. The first-order
+methods (`RTD1`, `Redfield`, `Davies`, `ULE`) solve it. Second-order `RTD` and
+`NEGF` refuse it. A number-conserving system keeps its charge sectors and runs
+exactly as before.
+
+```python
+from qmeqng.fockspace import FockSpace
+
+space = FockSpace(["up", "dn"])
+pairing = 0.1 * space.cdag("up") * space.cdag("dn")
+proximitised = ng.System.from_hamiltonian(
+    space,
+    0.3 * (space.n("up") + space.n("dn")) + 0.1 * space.n("up")
+    + pairing + pairing.dag(),
+    [ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.1, coupling={spin: 0.05})
+     for lead, mu in (("L", 0.4), ("R", -0.4)) for spin in ("up", "dn")],
+)
+proximitised.sectors.symmetry                   # "parity"
+ng.solve(proximitised, "Redfield").current      # I_L + I_R != 0: the pairing takes charge
+```
+
 ---
 
 ## Solving
@@ -399,11 +425,13 @@ derived in. `problems()` returns one sentence per failed screen and `check()`
 raises. Two kinds, kept apart: *identities* (trace, Hermiticity, positivity,
 current conservation, a symmetric positive-semidefinite covariance with
 zero row sums), whose violation is a defect; and *domain conditions*
-(`Gamma_max/T`; the smallest same-charge splitting over the broadening, where
+(`Gamma_max/T`; the smallest same-sector splitting over the broadening, where
 coherences were eliminated; and, where a closure dropped coherences, how large
 they would have been had they been kept), whose violation means nothing is
 wrong with the code and the answer is still wrong. The coupling screen is skipped for `NEGF`, which is exact at any
-coupling; its `coupling_ratio` is still reported. The limits are arguments, because caching a reference value deserves a
+coupling; its `coupling_ratio` is still reported. The two conservation screens
+are `None` for a Hamiltonian that pairs electrons, which takes charge out of
+the channels with no counter to record it. The limits are arguments, because caching a reference value deserves a
 stricter bound than plotting a sweep.
 
 ```python
@@ -533,8 +561,9 @@ ignored.
    not a packed real vector with a separate layout convention.
 
 5. **State ordering is fixed.** States are ordered by charge, then by energy
-   within a charge sector, with a deterministic eigenvector phase. This is a
-   documented invariant with a test.
+   within a charge sector, with a deterministic eigenvector phase. A
+   Hamiltonian that pairs electrons has no charge, and its states are ordered
+   by parity, then by energy. This is a documented invariant with a test.
 
 6. **Channels are named.** Inputs and results use the same names; their meaning
    does not depend on a parallel integer-indexed container.
@@ -546,8 +575,8 @@ ignored.
    `Problem`; it cannot invalidate an earlier `Result`.
 
 9. **The flat-band kernels are cutoff-free.** The bandwidth logarithm is
-   dropped analytically because it is proportional to the identity in each
-   charge sector [explainer:eq:identitycollapse]. There is no `dband` to set and
+   dropped analytically because it is proportional to the identity
+   [explainer:eq:identitycollapse]. There is no `dband` to set and
    no band-edge case to handle, and the numerical parameters that remain — the
    contour reach of the pole expansion, the coherence threshold — are
    *convergence* parameters, with tests asserting the answer stops moving.

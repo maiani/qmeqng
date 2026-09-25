@@ -416,7 +416,7 @@ def _state(
         # paired system has none.
         if system.pairing is not None:
             return density, None
-        basis = PairBasis.from_charges(system.charges)
+        basis = PairBasis.from_sectors(system.sectors)
         populations = PairBasis(
             pairs=basis.pairs[:basis.n_populations],
             n_populations=basis.n_populations,

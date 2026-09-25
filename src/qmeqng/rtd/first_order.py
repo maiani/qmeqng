@@ -81,7 +81,7 @@ primed factors carry the bra-side weight rather than the conjugate of the
 ket-side one -- at ``z = 0`` those coincide, away from it they differ by the sign
 of the Laplace shift, which is exactly the ``dK/dz`` the noise formula needs.
 
-The first two terms move weight between charge sectors and each transfers one
+The first two terms move weight between sectors and each transfers one
 electron; the last two are the anticommutator halves and transfer nothing. That
 split is the whole counting structure at this order, and it is why
 :class:`~qmeqng.kernel.Kernel` keys blocks by transfer rather than differentiating
@@ -357,8 +357,8 @@ def coherence_block(
     *row* index with one *column* index. The operator expression can only dress
     an amplitude at its own transition energy, which is the Born-Markov
     placement, and the intermediate state of a two-vertex diagram has its two
-    charges one apart -- outside the ``(d, n)`` basis -- so no product of
-    left- and right-multiplications on this basis can carry it.
+    indices in different sectors -- outside the ``(d, n)`` basis -- so no
+    product of left- and right-multiplications on this basis can carry it.
 
     The two placements agree identically wherever the untouched index is a
     population label, which is why ``W_dd`` and ``W_nd`` need no correction, and
@@ -367,12 +367,14 @@ def coherence_block(
     couplings pairing up, so only an interacting fixture with split sectors can
     tell them apart [explainer:sec:cutplacement].
 
-    The assembly is structure first. Charge selection and the Kronecker deltas
+    The assembly is structure first. Sector selection and the Kronecker deltas
     leave this block far sparser than it looks -- under one percent of its
     entries carry anything at seven modes -- so the channel loop iterates over
-    the groups that can be nonzero, sandwich terms over pairs of adjacent
-    sectors and same-side terms over the spectator index the pair never
-    touches, and vectorises inside each group. Filling the block densely
+    the groups that can be nonzero, sandwich terms over pairs of sectors one
+    creation apart and same-side terms over the spectator index the pair never
+    touches, and vectorises inside each group. With charge sectors a creation
+    goes from ``N`` to ``N + 1``; with parity sectors it goes from each parity
+    to the other, so both ordered pairs are visited. Filling the block densely
     instead costs a factor twenty at seven modes and grows as the fourth power
     of the state count.
 
@@ -409,26 +411,27 @@ def coherence_block(
     dict
         One matrix per transfer vector, each ``(n_coherences, n_coherences)``.
     """
-    charges = system.charges
+    sectors = system.sectors
+    labels = np.asarray(sectors.labels)
     pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
     ket_of, bra_of = pairs[:, 0], pairs[:, 1]
     n_coherences = len(pairs)
     transition = _creation_energies(system)
 
-    # The nonzero structure, enumerated once. Charge selection makes this block
+    # The nonzero structure, enumerated once. Sector selection makes this block
     # very sparse -- below one percent of its entries at seven modes -- so the
     # groups are what the channel loop iterates over, and the vectorisation
     # happens inside each group rather than across the whole block.
     states_in: dict[int, list[int]] = {}
-    for state, charge in enumerate(charges):
-        states_in.setdefault(int(charge), []).append(state)
+    for state, label in enumerate(labels):
+        states_in.setdefault(int(label), []).append(state)
     states_of = {
-        charge: np.array(members, dtype=int)
-        for charge, members in states_in.items()
+        label: np.array(members, dtype=int)
+        for label, members in states_in.items()
     }
     empty = np.empty(0, dtype=int)
 
-    sector_of = charges[ket_of]
+    sector_of = labels[ket_of]
     rows_in: dict[int, list[int]] = {}
     sharing_bra: dict[int, list[int]] = {}
     sharing_ket: dict[int, list[int]] = {}
@@ -483,10 +486,11 @@ def coherence_block(
         hole_minus = weight(-1, -1, scaled)
         hole_plus = weight(+1, -1, scaled)
 
-        # Sandwich terms. Nonzero only between coherences of adjacent sectors,
-        # so the loop is over sector pairs and every entry it writes is one the
-        # charge test would have kept. The ket vertex moves a' -> a against the
-        # untouched bra b', the bra vertex b' -> b against the untouched ket a'.
+        # Sandwich terms. Nonzero only between coherences of sectors one
+        # creation apart, so the loop is over those sector pairs and every
+        # entry it writes is one the sector test would have kept. The ket
+        # vertex moves a' -> a against the untouched bra b', the bra vertex
+        # b' -> b against the untouched ket a'.
         def sandwich(rows: np.ndarray, columns: np.ndarray) -> None:
             """Write the one entry pattern both families share on this pair."""
             if rows.size == 0 or columns.size == 0:
@@ -505,7 +509,7 @@ def coherence_block(
             )
 
         for sector, columns in rows_of.items():
-            rows = rows_of.get(sector + 1)
+            rows = rows_of.get(sectors.above(sector))
             if rows is None:
                 continue
             if slow is None:
@@ -519,11 +523,12 @@ def coherence_block(
             sandwich(fast_rows, slow_columns)
 
         # Same-side terms. Both vertices act on one side through a virtual
-        # state, so the charge returns and the cut stands against the index the
-        # pair never touches. Nonzero only where row and column share that
+        # state, so the sector returns and the cut stands against the index
+        # the pair never touches. Nonzero only where row and column share that
         # index, which groups the block by spectator: at fixed spectator the
         # sum over the virtual state is one small matrix product per family,
-        # over the adjacent sectors alone.
+        # over the sectors one creation (electron) and one annihilation (hole)
+        # away alone.
         same_side = target(channel, 0)
 
         def pair_sum(rows, columns, moving_of, minus, plus, above, below,
@@ -541,8 +546,8 @@ def coherence_block(
             )
 
         for sector, members in states_of.items():
-            above = states_of.get(sector + 1, empty)
-            below = states_of.get(sector - 1, empty)
+            above = states_of.get(sectors.above(sector), empty)
+            below = states_of.get(sectors.below(sector), empty)
             for spectator in members:
                 for groups, moving_of, minus, plus, transpose in (
                     (bra_groups, ket_of, electron_minus, hole_minus, False),
@@ -638,7 +643,7 @@ def first_order_kernel(
 
     They agree exactly wherever the index the cut leaves untouched is a
     population label -- which is ``dd`` and ``nd``, and is the whole kernel
-    when no same-charge pair is split -- and differ by that pair's splitting
+    when no same-sector pair is split -- and differ by that pair's splitting
     otherwise.
 
     Parameters
@@ -648,7 +653,7 @@ def first_order_kernel(
         ``mu`` and ``temperature``.
     basis
         The pair basis to build on. ``None`` builds the full one from the
-        charge sectors; passing a population-only basis restricts the kernel
+        system's sectors; passing a population-only basis restricts the kernel
         to ``dd``.
     retained
         Basis positions of the coherences the reduction will keep, used to
@@ -702,7 +707,7 @@ def first_order_kernel(
             "applies to the ordinary kernel."
         )
     if basis is None:
-        basis = PairBasis.from_charges(system.charges)
+        basis = PairBasis.from_sectors(system.sectors)
 
     transition = _creation_energies(system)
 
@@ -872,7 +877,7 @@ def dropped_coherence_weight(
 ) -> tuple[int, float]:
     """How large the coherences a closure drops would be, had they been kept.
 
-    A closure that drops a same-charge coherence -- first-order RTD drops every
+    A closure that drops a same-sector coherence -- first-order RTD drops every
     one, the secular generator those between split states -- assumes it would
     stay small. This measures that directly: the first-order kernel is solved
     with the dropped coherences near degeneracy *kept*, and the largest of them
@@ -897,7 +902,7 @@ def dropped_coherence_weight(
     rates
         ``(n_states,)`` escape rates.
     kept
-        Positions, in ``PairBasis.from_charges(system.charges)``, of the
+        Positions, in ``PairBasis.from_sectors(system.sectors)``, of the
         coherences the closure keeps; every other coherence is dropped.
 
     Returns
@@ -905,7 +910,7 @@ def dropped_coherence_weight(
     tuple
         ``(n_dropped, w)``.
     """
-    basis = PairBasis.from_charges(system.charges)
+    basis = PairBasis.from_sectors(system.sectors)
     n_populations = basis.n_populations
     coherences = np.arange(n_populations, basis.size)
     dropped = np.setdiff1d(coherences, np.asarray(kept, dtype=int))
