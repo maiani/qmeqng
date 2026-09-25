@@ -409,14 +409,18 @@ def _state(
                 [anomalous.conj().T, np.eye(n) - correlation.T],
             ])
             density = gaussian_state(system, doubled)
+        # The first-order rates, a property of the system rather than of the
+        # method, so the field means the same thing in every Result. A paired
+        # channel's rate is set by its gap, and a first-order kernel that read
+        # it as a normal lead would report a rate that does not exist, so a
+        # paired system has none.
+        if system.pairing is not None:
+            return density, None
         basis = PairBasis.from_charges(system.charges)
         populations = PairBasis(
             pairs=basis.pairs[:basis.n_populations],
             n_populations=basis.n_populations,
         )
-        # The first-order rates, which are a property of the system rather
-        # than of the method, with paired channels read as normal ones; kept
-        # so that the field means the same thing in every Result.
         return density, escape_rates(first_order_kernel(system, populations).total)
 
     if isinstance(source, Problem):

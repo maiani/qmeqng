@@ -387,7 +387,7 @@ stops being right, is [a page of its own](methods.md).
 | `expectation(op)` | `Re tr(op rho)`, accepting a Fock-basis operator |
 | `diagnostics` | the domain screens; see below |
 | `counters`, `method`, `system` | what produced it |
-| `retained_coherences`, `eliminated_coherences`, `escape_rates` | what the reduction did |
+| `retained_coherences`, `eliminated_coherences`, `escape_rates` | what the reduction did; `escape_rates` is `None` for `NEGF` on a paired system |
 | `weak_coupling` | whether the method is an expansion in `Gamma`; `False` for `NEGF` |
 
 There is no privileged set of built-in observables: charge, spin and any other

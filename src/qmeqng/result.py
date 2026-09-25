@@ -31,7 +31,9 @@ class StationaryState:
     gives the correlations, and a ``form`` that builds the density matrix and
     the first-order escape rates on the eigensystem of its problem. They are
     built on first read, and a problem too large for that raises then, not
-    when it is solved.
+    when it is solved. A system with a paired channel has no escape rates
+    here, since a first-order rate into a superconductor is set by its gap:
+    ``form`` returns ``None`` for them.
 
     Parameters
     ----------
@@ -45,7 +47,8 @@ class StationaryState:
     anomalous
         ``(n, n)``, ``F[j, k] = <d_k d_j>``, or ``None`` without pairing.
     form
-        ``form(system) -> (density, escape_rates)``.
+        ``form(system) -> (density, escape_rates)``, the rates ``None`` for a
+        paired system.
     """
 
     def __init__(
@@ -57,7 +60,7 @@ class StationaryState:
         problem: Problem | None = None,
         correlation: np.ndarray | None = None,
         anomalous: np.ndarray | None = None,
-        form: Callable[[System], tuple[np.ndarray, np.ndarray]] | None = None,
+        form: Callable[[System], tuple[np.ndarray, np.ndarray | None]] | None = None,
     ) -> None:
         if density is None and form is None:
             raise ValueError("a stationary state needs a density or a way to form one")
@@ -98,8 +101,8 @@ class StationaryState:
         return self._given[0] if self._given is not None else self._formed[0]
 
     @property
-    def escape_rates(self) -> np.ndarray:
-        """The first-order escape rate of each eigenstate."""
+    def escape_rates(self) -> np.ndarray | None:
+        """The first-order escape rate of each eigenstate, when it exists."""
         if self._given is not None and self._given[1] is not None:
             return self._given[1]
         return self._formed[1]
@@ -178,13 +181,14 @@ class Result:
         return self.state.density
 
     @property
-    def escape_rates(self) -> np.ndarray:
+    def escape_rates(self) -> np.ndarray | None:
         """The first-order escape rate out of each eigenstate.
 
         Returns
         -------
-        numpy.ndarray
-            Real, ``(n_states,)``.
+        numpy.ndarray or None
+            Real, ``(n_states,)``. ``None`` for a ``"NEGF"`` result on a system
+            with a paired channel, whose first-order rate is set by the gap.
         """
         return self.state.escape_rates
 

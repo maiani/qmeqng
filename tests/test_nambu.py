@@ -409,6 +409,17 @@ def test_solve_reads_the_pairing_and_conserves_charge():
     assert result.diagnostics.problems() == []
 
 
+def test_a_paired_system_has_no_first_order_escape_rates():
+    """A first-order rate into a superconductor is set by its gap, so reading
+    the paired channel as a normal lead would report a rate that does not
+    exist. Without the gap the same junction has them."""
+    _, _, paired = _junction()
+    assert ng.solve(paired, "NEGF", counting=False).escape_rates is None
+    _, _, normal = _junction(gap=0.0)
+    rates = ng.solve(normal, "NEGF", counting=False).escape_rates
+    assert rates.shape == (normal.system().n_states,) and np.all(rates > 0.0)
+
+
 def test_the_superconductors_mu_is_the_frame():
     """Shifting every level and chemical potential together changes nothing."""
     space = FockSpace(["d.up", "d.dn"])
