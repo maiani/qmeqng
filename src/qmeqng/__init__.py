@@ -97,7 +97,8 @@ from .system import Channel, SuperconductingChannel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
 from .methods import (
-    NEGF, Davies, MethodError, RTD, Redfield, Result, ULE, solve,
+    NEGF, Davies, MethodError, RTD, Redfield, RelaxationSpectrum, Result, ULE,
+    relaxation_spectrum, solve,
 )
 from .observables import StationaryStateError
 from .sweep import solve_coupling_sweep
@@ -132,9 +133,11 @@ __all__ = [
     "RTD",
     "NEGF",
     "Redfield",
+    "RelaxationSpectrum",
     "Result",
     "StationaryStateError",
     "ULE",
+    "relaxation_spectrum",
     "solve",
     "solve_coupling_sweep",
     # exact single-particle quantities

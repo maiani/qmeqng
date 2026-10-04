@@ -817,3 +817,149 @@ def solve(
             cumulant_order=cumulant_order,
         )
     raise MethodError(f"unhandled method {resolved!r}")
+
+
+@dataclass(frozen=True)
+class RelaxationSpectrum:
+    """The slow poles of the reduced propagator, and the kernel they come from.
+
+    Attributes
+    ----------
+    method
+        The method's name, e.g. ``"RTD2"``.
+    memory
+        Whether the Laplace derivative entered the poles.
+    eigenvalues
+        ``(n,)`` complex, the poles ``lambda`` of ``[z - K(z)]^{-1}``, sorted by
+        decay rate ``-Re lambda``, so the stationary ``0`` comes first. A mode
+        decays as ``exp(lambda t)``.
+    vectors
+        ``(n, n)``, the right eigenvectors as columns, on the reduced basis.
+    generator
+        ``(n, n)``, ``K(0)`` including the free Liouvillian: the generator
+        :func:`solve` finds the stationary state of.
+    derivative
+        ``(n, n)``, the true Laplace derivative ``dK/dz`` at ``z = 0``, in the
+        orientation of :data:`~qmeqng.observables.LAPLACE_ORIENTATION`.
+    positions
+        The retained positions of :attr:`basis`, in the order of the rows.
+    basis
+        The full pair basis the kernel was built on.
+    """
+
+    method: str
+    memory: bool
+    eigenvalues: np.ndarray
+    vectors: np.ndarray
+    generator: np.ndarray
+    derivative: np.ndarray
+    positions: np.ndarray
+    basis: PairBasis
+
+
+def relaxation_spectrum(
+    system: Problem | System,
+    method: Method | str = "RTD2",
+    *,
+    memory: bool | None = None,
+) -> RelaxationSpectrum:
+    """The relaxation modes of the reduced density matrix, to the kernel's order.
+
+    The reduced propagator is ``[z - K(z)]^{-1}``, with ``K`` the kernel plus
+    the free Liouvillian, and its poles are the rates and frequencies at which
+    a perturbed state returns to the stationary one. :func:`solve` needs only
+    ``K(0)``: the stationary state solves ``K(0) rho = 0`` exactly, at every
+    order. The poles also need the kernel's frequency dependence. Linearising
+    it [explainer:sec:poleexpansion], ``K(z) = K(0) + z K_z``, they solve the
+    generalized eigenproblem
+
+        K(0) v = lambda (1 - K_z) v.
+
+    ``lambda K_z`` is one order higher than the kernel it differentiates, so a
+    consistent spectrum at order 2 needs the first-order ``K_z``, while the
+    eigenvalues of ``K(0)`` alone -- a time-local generator -- miss a term of
+    their own order. At order 1 the same term is beyond the truncation.
+    Hence the default: ``memory`` is on from order 2, off at order 1. Its size
+    is ``Gamma / max(Delta, pi T)`` relative, with ``Delta`` the distance of a
+    transition from the nearest chemical potential, and ``lambda / T`` on a
+    thermally activated rate.
+
+    Only the first-order derivative is assembled. ``lambda`` times the
+    second-order one is ``O(Gamma^3)``, beyond any kernel here, as dropping
+    ``K_zz`` is (:func:`~qmeqng.observables.counting_cumulants` makes the same
+    truncation). The eliminated coherences enter through the same Schur
+    complement as in :func:`solve`, with its derivative.
+
+    Parameters
+    ----------
+    system
+        A :class:`~qmeqng.problem.Problem` or a diagonalised
+        :class:`~qmeqng.system.System`.
+    method
+        An ``RTD`` method or its name. Only the real-time kernels carry a
+        Laplace derivative. ``RTD(order=1, coherences="keep")`` keeps the
+        coherences that order 1 would otherwise drop.
+    memory
+        Include ``K_z``. ``None`` (the default) means ``order >= 2``.
+
+    Returns
+    -------
+    RelaxationSpectrum
+
+    Raises
+    ------
+    MethodError
+        If ``method`` is not a real-time kernel, or the system has
+        superconducting pairing.
+    """
+    resolved = resolve_method(method)
+    if not isinstance(resolved, RTD):
+        raise MethodError(
+            f"relaxation_spectrum needs a real-time kernel, got "
+            f"{type(resolved).__name__}; "
+            "only RTD carries the Laplace derivative of its kernel"
+        )
+    refuse_pairing(system, resolved)
+    if isinstance(system, Problem):
+        system = system.system()
+    if memory is None:
+        memory = resolved.order >= 2
+
+    layout = _rtd_layout(system, resolved)
+    first = _rtd_first_order(system, layout)
+    # The second-order derivative would be O(Gamma^3) in the poles; building
+    # it means building the counting blocks, which is the expensive part.
+    second = _rtd_second_order(system, resolved, layout, False)
+    kernel = _rtd_generator(system, layout, first, second)
+    reduced, partition = reduction_module.reduce_kernel(
+        kernel, system.energies, layout.keep,
+        include_coupling=resolved.order >= 2,
+    )
+    generator = reduced.total
+    derivative = observables.LAPLACE_ORIENTATION * reduced.total_derivative
+    identity = np.eye(generator.shape[0])
+    if memory:
+        eigenvalues, vectors = _generalized_eig(generator, identity - derivative)
+    else:
+        eigenvalues, vectors = np.linalg.eig(generator)
+    order = np.lexsort((np.abs(eigenvalues.imag), -eigenvalues.real))
+    return RelaxationSpectrum(
+        method=resolved.name,
+        memory=bool(memory),
+        eigenvalues=eigenvalues[order],
+        vectors=vectors[:, order],
+        generator=generator,
+        derivative=derivative,
+        positions=partition.retained,
+        basis=layout.basis,
+    )
+
+
+def _generalized_eig(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``a v = lambda b v`` with ``b = 1 - K_z`` close to the identity.
+
+    ``K_z`` is ``O(Gamma / T)``, so ``b`` is invertible and the problem is the
+    ordinary one for ``b^{-1} a``. Solving it that way keeps every eigenvalue
+    finite, which a QZ solve does not promise.
+    """
+    return np.linalg.eig(np.linalg.solve(b, a))

@@ -565,6 +565,34 @@ build to amortise.
 
 ---
 
+## Relaxation spectrum
+
+`relaxation_spectrum(system, method="RTD2", *, memory=None)` returns the poles
+of the reduced propagator `[z - K(z)]^{-1}`: the rates and frequencies at which
+a perturbed state relaxes, as a frozen `RelaxationSpectrum` with the
+eigenvalues sorted by decay rate (the stationary `0` first), their right
+eigenvectors, and the `K(0)` and `dK/dz` they come from.
+
+```python
+spectrum = ng.relaxation_spectrum(system, "RTD2")
+slowest = spectrum.eigenvalues[1]   # decays as exp(slowest * t)
+```
+
+`solve` needs only `K(0)`, and the stationary state it finds is exact at the
+kernel's order. The poles are not: `K` depends on the Laplace variable, and
+linearising that dependence they solve
+
+    K(0) v = lambda (1 - K_z) v,
+
+where `lambda K_z` is one order higher than the kernel it differentiates. At
+`RTD2` it is the same order as the second-order kernel, so the eigenvalues of
+`K(0)` alone, a time-local generator, miss a term of their own order; at
+`RTD1` it is beyond the truncation. `memory=None` therefore means on from order
+2 and off at order 1. Only `RTD` carries the derivative; other methods raise
+`MethodError`.
+
+---
+
 ## Reading a QmeQ model
 
 `qmeqng.compat.system_from_qmeq` takes QmeQ's constructor arguments —
