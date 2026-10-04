@@ -755,6 +755,20 @@ appear, so this and step 2 should agree on it.
 
 The one documentation gap the survey found, and nothing has closed it.
 
+### 7. The kernel at finite Laplace variable
+
+`relaxation_spectrum` gives the poles of `[z - K(z)]^{-1}` with the memory
+linearized, `K(z) = K(0) + z K_z`, which is consistent through `O(Gamma^2)`.
+Finite-frequency noise, transients and the nonlinear pole problem need `K(z)`
+itself. First order is a digamma of complex argument; second order needs the
+closed forms `D` and `X` rewritten as analytic functions of their cut
+arguments, which is a derivation for the explainer before it is code. The
+plan is `frequency_dependent_kernel_devplan.md`.
+
+*Would end when*: `K^(2)(z)` at finite complex `z` is graded against the
+finite-mode brute-force kernel at the same `z`, and the finite-frequency noise
+against `"NEGF"` at `U = 0`.
+
 ### Deferred indefinitely: order 3
 
 Deferred indefinitely, and not because it is hard: nothing else depends on it.
