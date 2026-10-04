@@ -593,13 +593,16 @@ which no stationary method can solve.
 
 **The exact Nambu reference landed.** `"NEGF"` on a paired system runs
 `qmeqng.nambu`: the BCS functions in closed form, a Matsubara sum for the
-equilibrium part and a real-axis integral for the departure from it, subgap
-counting on the normal channels [explainer:eq:nambufcs], and the Gaussian state
+equilibrium part and a real-axis integral for the departure from it, counting
+on the normal channels at any bias, with the superconductors' quasiparticle
+channels in the scattering matrix [explainer:eq:nambufcs], and the Gaussian state
 with its pair amplitudes. `tests/test_nambu.py` grades it against the normal
 solver at zero gap and, as `1/|Delta|`, against the static pairing model, the
 Andreev current, its binomial counting statistics and the large-gap Josephson
-current. It refuses energy currents, counting above the gap or per
-superconducting component, a channel with several partners, and a Josephson
+current, and its counting above the gap against the normal solver as the gap
+closes, the current, and Johnson--Nyquist with quasiparticles. It refuses
+energy currents, counting per superconducting component, a channel with
+several partners, and a Josephson
 junction out of equilibrium, which only a normal lead would make unique.
 Tutorials 11 and 12 run on it. `ng.greens_function` and `ng.scattering_matrix`
 expose the energy-resolved exact quantities behind it, with the conductance

@@ -215,11 +215,14 @@ andreev = ng.solve(model.wire(leads), "NEGF", counters=ng.counters_of(leads, spi
 andreev.noise[("I_N", "I_N")] / andreev.current["I_N"]   # Fano factor, charge 2 per event
 ```
 
-The subgap counting statistics are those of the normal channels, halved for the
-doubling [explainer:eq:nambufcs], and the superconductor's are read from them by
-charge conservation. Counting above the gap, or telling the superconducting
-channels apart, would need the quasiparticles as channels of their own, and
-raises `MethodError`, as do energy currents.
+The counting statistics are those of the normal channels, halved for the
+doubling [explainer:eq:nambufcs], at any bias. The scattering matrix they are
+read from includes each superconductor's quasiparticle channels, uncounted,
+through the square root of its spectral function, so it is unitary above the
+gap as well as inside it. The superconductor's statistics are read from the
+normal channels' by charge conservation. Telling the superconducting channels
+apart raises `MethodError`, since a quasiparticle carries no charge of its
+own component, and so do energy currents.
 
 ## The Lamb shift
 

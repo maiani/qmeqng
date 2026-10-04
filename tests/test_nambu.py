@@ -347,11 +347,98 @@ def test_pair_amplitude_at_large_gap():
 
 
 # -- what is refused ---------------------------------------------------------
-def test_counting_above_the_gap_is_refused():
-    model = normal_superconductor(0.0, 0.2, 1.0, 1.5, 0.05, gap=1.0)
-    nambu.stationary(model)
-    with pytest.raises(nambu.UnsupportedModelError, match="quasiparticles"):
-        nambu.normal_covariance(model)
+# -- counting above the gap -------------------------------------------------
+# The superconductors' quasiparticle channels enter the scattering matrix
+# through the square root of their spectral function, uncounted, so it is
+# unitary at every energy and the count holds at any bias.
+def test_the_full_scattering_matrix_is_unitary_at_every_energy():
+    """Inside the gap, beside every edge of both spin-split blocks, and above.
+
+    The edges are at ``+-0.85`` and ``+-1.15``. Exactly on one the lead
+    function steps ``EDGE_OFFSET`` off the axis, and unitarity holds to that
+    order; the integrals never sample an edge itself.
+    """
+    model = normal_superconductor(
+        0.3, 0.4, 0.8, 1.5, 0.2, gap=1.0, phase=0.7, zeeman=0.3, field=0.2,
+    )
+    beside = [edge + side * distance
+              for edge in (-1.15, -0.85, 0.85, 1.15)
+              for side in (-1.0, 1.0) for distance in (1e-4, 1e-8)]
+    for energy in (-2.5, -1.2, -0.9, 0.0, 0.4, 1.3, 4.0, *beside):
+        s = nambu.channel_scattering_matrix(model, energy)
+        np.testing.assert_allclose(s.conj().T @ s, np.eye(s.shape[0]), atol=1e-12)
+    on_edge = nambu.channel_scattering_matrix(model, 0.85)
+    np.testing.assert_allclose(on_edge.conj().T @ on_edge, np.eye(8), atol=1e-9)
+
+
+def test_inside_the_gap_the_quasiparticle_channels_are_closed():
+    """Their rows are the identity there, and the normal block is unitary alone."""
+    model = normal_superconductor(0.3, 0.4, 0.8, 0.2, 0.05, gap=1.0, phase=0.7)
+    s = nambu.channel_scattering_matrix(model, 0.3)
+    np.testing.assert_allclose(s[4:, 4:], np.eye(4), atol=1e-15)
+    assert np.abs(s[:4, 4:]).max() < 1e-15 and np.abs(s[4:, :4]).max() < 1e-15
+    block = nambu.normal_scattering_matrix(model, 0.3)
+    np.testing.assert_allclose(block.conj().T @ block, np.eye(4), atol=1e-13)
+
+
+@pytest.mark.parametrize("bias", [0.5, 1.5, 3.0])
+def test_counting_above_the_gap_gives_the_current(bias):
+    """The first cumulant of the scattering formula against the current of the
+    Green's-function formula [explainer:eq:nambucurrent], which shares only the
+    retarded function with it, below and well above the gap."""
+    model = normal_superconductor(0.2, 0.3, 0.6, bias, 0.15, gap=1.0, phase=0.4)
+    currents, _ = nambu.stationary(model)
+    first = nambu.cumulants(model, [1.0, 1.0], order=3)[1].real
+    assert first == pytest.approx(currents[:2].sum(), rel=1e-12)
+
+
+def test_counting_reaches_the_normal_solver_as_the_gap_closes():
+    """At zero gap the superconductor is a normal lead at ``mu = 0``; left
+    uncounted, the normal solver of :mod:`qmeqng.negf`, an independent
+    implementation, gives the cumulants of the other lead. The difference
+    closes linearly in the gap."""
+    reference_model = normal_superconductor(0.2, 0.3, 0.6, 1.2, 0.15, gap=1.0, phase=0.4)
+    plain = negf.NoninteractingModel(
+        hamiltonian=np.asarray(reference_model.hamiltonian),
+        couplings=np.asarray(reference_model.couplings),
+        mu=np.asarray(reference_model.mu),
+        temperature=np.asarray(reference_model.temperature),
+        lead_of_channel=np.arange(4),
+    )
+    reference = negf.cumulants(plain, np.array([1.0, 1.0, 0.0, 0.0]), order=3)[1:]
+    differences = []
+    for gap in (1e-3, 1e-4):
+        model = normal_superconductor(0.2, 0.3, 0.6, 1.2, 0.15, gap=gap, phase=0.4)
+        got = nambu.cumulants(model, [1.0, 1.0], order=3)[1:]
+        differences.append(np.max(np.abs(got - reference) / np.abs(reference)))
+    assert differences[1] < 1e-3
+    assert 8.0 < differences[0] / differences[1] < 12.0
+
+
+def test_johnson_nyquist_holds_with_quasiparticles():
+    """``S = 2 T G`` at zero bias with ``T = 0.4 Delta``, where quasiparticles
+    carry a share of the conductance; ``G`` from the currents by a central
+    difference."""
+    temperature, step = 0.4, 1e-4
+    noise = nambu.normal_covariance(
+        normal_superconductor(0.2, 0.3, 0.6, 0.0, temperature, gap=1.0)
+    ).sum()
+    currents = [
+        nambu.stationary(
+            normal_superconductor(0.2, 0.3, 0.6, sign * step, temperature, gap=1.0)
+        )[0][:2].sum()
+        for sign in (+1.0, -1.0)
+    ]
+    conductance = (currents[0] - currents[1]) / (2.0 * step)
+    assert noise == pytest.approx(2.0 * temperature * conductance, rel=1e-7)
+
+
+def test_solve_counts_above_the_gap():
+    """The same through :func:`qmeqng.solve`: a bias of twice the gap."""
+    _, leads, system = _junction(bias=2.0, gap=1.0, temperature=0.05)
+    result = ng.solve(system, "NEGF", counters=ng.counters_of(leads, spin=False))
+    assert result.noise[("I_N", "I_N")] > 0.0
+    assert result.noise[("I_N", "I_N")] == pytest.approx(result.noise[("I_S", "I_S")])
 
 
 def test_a_josephson_junction_out_of_equilibrium_is_not_unique():

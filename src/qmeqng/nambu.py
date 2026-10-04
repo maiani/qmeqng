@@ -66,15 +66,23 @@ the temperature falls.
 
 ## Counting
 
-The subgap statistics of the normal channels are the Levitov--Lesovik--Klich
-formula on their particle and hole components, halved for the doubling
-[explainer:eq:nambufcs]. It needs the scattering matrix of the normal
-channels to be unitary, so every energy where the reservoirs' occupations
-differ has to lie inside every gap; above a gap the quasiparticles are
-channels of their own, which this formula does not count
-[explainer:sec:negfnambu]. A counter on the paired channels is read through
-charge conservation, and is countable only when it weights every paired
-channel alike.
+The statistics of the normal channels are the Levitov--Lesovik--Klich formula
+on the particle and hole components, halved for the doubling
+[explainer:eq:nambufcs]. The formula needs a unitary scattering matrix, so it
+runs over every lead component, the superconductors' included, with
+
+    S = 1 - i Lambda^dag W^dag G^r W Lambda,    Lambda Lambda^dag = i (g^r - g^a),
+
+``Lambda`` the square root of each component's spectral function: ``1`` on a
+normal component, and on a BCS block ``nu_N 1 - nu_A Delta_hat``, which
+vanishes inside the gap and opens the quasiparticle channels above it
+[explainer:eq:bcslocal]. The superconductors' components carry no counting
+field. Inside every gap their rows of ``S`` are the identity, and the normal
+block is unitary alone. Above a gap they carry the quasiparticles the
+superconductor absorbs, so the count holds at any bias. A counter on the
+paired channels is read through charge conservation. It is countable only when
+it weights every paired channel alike, since a quasiparticle has no charge of
+its own component.
 """
 from __future__ import annotations
 
@@ -391,21 +399,29 @@ class NambuModel:
 
 
 def _gap_root(z: np.ndarray, gap: float, real_axis: bool) -> np.ndarray:
-    """``sqrt(|Delta|^2 - z^2)`` on the retarded branch."""
+    """``sqrt(|Delta|^2 - z^2)`` on the retarded branch.
+
+    Formed as ``sqrt((|Delta| - z)(|Delta| + z))``. The same number, but near
+    a gap edge ``|Delta|^2 - z^2`` cancels to a relative error of
+    ``eps |Delta|^2 / (|Delta|^2 - z^2)``, and the factored form does not.
+    """
     if not real_axis:
-        return np.sqrt(gap**2 - z**2)
+        return np.sqrt((gap - z) * (gap + z))
     x = z.real
-    inside = np.abs(x) < gap
+    magnitude = np.abs(x)
+    inside = magnitude < gap
     root = np.empty_like(z)
-    root[inside] = np.sqrt(gap**2 - x[inside] ** 2)
+    root[inside] = np.sqrt((gap - magnitude[inside]) * (gap + magnitude[inside]))
     outside = ~inside
-    root[outside] = -1.0j * np.sign(x[outside]) * np.sqrt(x[outside] ** 2 - gap**2)
+    root[outside] = -1.0j * np.sign(x[outside]) * np.sqrt(
+        (magnitude[outside] - gap) * (magnitude[outside] + gap)
+    )
     # Exactly at a gap edge the function diverges, integrably; the retarded
     # limit from an infinitesimal distance above the axis keeps it finite.
     edge = root == 0.0
     if np.any(edge):
         shifted = x[edge] + 1.0j * EDGE_OFFSET * max(gap, 1.0)
-        root[edge] = np.sqrt(gap**2 - shifted**2)
+        root[edge] = np.sqrt((gap - shifted) * (gap + shifted))
     return root
 
 
@@ -723,35 +739,83 @@ def stationary(
     return currents, correlation
 
 
-def _counting_window(model: NambuModel) -> Window:
-    """The transport window, refused unless it lies inside every gap."""
-    window = model.transport_window()
-    subgap = model.subgap_window()
-    if subgap is not None and not (subgap[0] < window[0] and window[1] < subgap[1]):
-        raise UnsupportedModelError(
-            f"the reservoirs' occupations differ over {window[0]:.3g} .. "
-            f"{window[1]:.3g}, which reaches the quasiparticles above the gap "
-            f"(inside every gap: {subgap[0]:.3g} .. {subgap[1]:.3g}); counting "
-            "them needs their own channels, which are not implemented"
-        )
-    return window
+def _components(model: NambuModel) -> np.ndarray:
+    """Lead Nambu indices in counting order.
 
-
-def _normal_components(model: NambuModel) -> np.ndarray:
-    """Lead Nambu indices of the normal channels: particles, then holes."""
+    The normal channels' particles, their holes, then the paired channels'
+    particles and holes.
+    """
+    m = model.nchannels
     unpaired = np.flatnonzero(~model.paired)
-    return np.concatenate([unpaired, unpaired + model.nchannels])
+    paired = np.flatnonzero(model.paired)
+    return np.concatenate([unpaired, unpaired + m, paired, paired + m])
 
 
-def normal_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
-    """``S = 1 - i A^dag G^r A`` on the normal channels' components.
+def _spectral_root(model: NambuModel, lead: np.ndarray) -> np.ndarray:
+    """``Lambda`` with ``Lambda Lambda^dag = i (g - g^dag)`` on the lead components.
+
+    ``lead`` is :meth:`NambuModel.lead_function` at one real energy. A normal
+    component's spectral function is ``1``. A BCS block's,
+    ``nu_N 1 - nu_A Delta_hat`` [explainer:eq:bcsdos], is positive
+    semidefinite and vanishes inside the gap; its principal square root is
+    taken from the same ``g`` the retarded function is built with, so ``S`` is
+    unitary to rounding: to ``1e-13`` at ``1e-8 |Delta|`` from an edge.
+    Exactly on an edge the lead function stands :data:`EDGE_OFFSET` off the
+    axis, and ``S`` is unitary to that order. Any other root is a rotation
+    among channels that share an occupation and a zero counting field, which
+    no count sees.
+    """
+    spectral = 1.0j * (lead - lead.conj().T)
+    root = np.zeros_like(spectral)
+    for index in np.flatnonzero(~model.paired):
+        for component in (index, index + model.nchannels):
+            root[component, component] = 1.0
+    for e, h, _, _ in model._sectors():
+        block = np.ix_([e, h], [e, h])
+        values, vectors = np.linalg.eigh(spectral[block])
+        root[block] = (vectors * np.sqrt(np.clip(values, 0.0, None))) @ vectors.conj().T
+    return root
+
+
+def channel_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
+    """``S = 1 - i Lambda^dag W^dag G^r W Lambda`` on every lead component.
+
+    [explainer:eq:nambufullS]. The superconductors' quasiparticle channels are
+    included through the spectral root ``Lambda`` (the module's "Counting"), so
+    ``S`` is unitary at every energy, inside the gaps and above them.
 
     Parameters
     ----------
     model
         The device and its channels.
     energy
-        ``w``, inside every gap for ``S`` to be unitary.
+        ``w``, real.
+
+    Returns
+    -------
+    numpy.ndarray
+        Complex, ``(2m, 2m)`` in :func:`_components` order: the normal
+        channels' particles and holes first, then the paired components.
+    """
+    index = _components(model)
+    lead = model.lead_function(energy, real_axis=True)
+    g = model.retarded(energy, real_axis=True, lead=lead)[0]
+    w = (model.amplitude_matrix() @ _spectral_root(model, lead[0]))[:, index]
+    return np.eye(index.size) - 1.0j * w.conj().T @ g @ w
+
+
+def normal_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
+    """The normal channels' block of :func:`channel_scattering_matrix`.
+
+    Unitary inside every gap; above one it misses the quasiparticles the
+    superconductors absorb.
+
+    Parameters
+    ----------
+    model
+        The device and its channels.
+    energy
+        ``w``, real.
 
     Returns
     -------
@@ -759,10 +823,8 @@ def normal_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
         Complex, ``(2k, 2k)`` for ``k`` normal channels, particles first
         [explainer:eq:nambufcs].
     """
-    index = _normal_components(model)
-    w = model.amplitude_matrix()[:, index]
-    g = model.retarded(energy, real_axis=True)[0]
-    return np.eye(index.size) - 1.0j * w.conj().T @ g @ w
+    k = int(np.count_nonzero(~model.paired))
+    return channel_scattering_matrix(model, energy)[: 2 * k, : 2 * k]
 
 
 def normal_covariance(
@@ -776,7 +838,9 @@ def normal_covariance(
     halved:
 
     ``S_ab = (1/2) int dw/2pi sum_{gd} n_g (1 - n_d) Re(D^a_gd conj D^b_gd)``,
-    ``D^a = Q_a - S^dag Q_a S``, ``Q_a = diag(e_a, -e_a)``.
+    ``D^a = Q_a - S^dag Q_a S``, over every component of
+    :func:`channel_scattering_matrix`, with ``Q_a = diag(e_a, -e_a, 0)``
+    counting the normal channel ``a`` and nothing on a superconductor.
 
     Parameters
     ----------
@@ -790,29 +854,28 @@ def normal_covariance(
     numpy.ndarray
         Real symmetric, ``(k, k)`` over the normal channels in order, in the
         ``d Var / dt`` convention.
-
-    Raises
-    ------
-    UnsupportedModelError
-        If the transport window reaches above a gap.
     """
-    window = _counting_window(model)
-    index = _normal_components(model)
-    k = index.size // 2
+    index = _components(model)
+    k = int(np.count_nonzero(~model.paired))
     if k == 0:
         return np.zeros((0, 0))
-    counts = np.hstack([np.eye(k), -np.eye(k)])
+    # The sum over g, d runs over every component, the quasiparticle channels
+    # included; only the normal ones are counted.
+    counts = np.zeros((k, index.size))
+    counts[:, :k], counts[:, k : 2 * k] = np.eye(k), -np.eye(k)
+    size = index.size
 
     def integrand(energy: float) -> np.ndarray:
-        scattering = normal_scattering_matrix(model, energy)
+        scattering = channel_scattering_matrix(model, energy)
         occupation = model.occupations(energy)[index]
-        d = counts[:, :, None] * np.eye(2 * k) - np.einsum(
+        d = counts[:, :, None] * np.eye(size) - np.einsum(
             "ji,aj,jk->aik", scattering.conj(), counts, scattering
         )
         weight = occupation[:, None] * (1.0 - occupation[None, :])
         covariance = np.einsum("gd,agd,bgd->ab", weight, d, d.conj()).real
         return covariance.ravel() / (4.0 * math.pi)
 
+    window = model.transport_window()
     return _integrate_real(integrand, model, window, epsabs, epsrel).reshape(k, k)
 
 
@@ -873,24 +936,21 @@ def cumulants(
     numpy.ndarray
         Complex, ``(order + 1,)``; ``[1]`` is the current and ``[2]`` the
         noise.
-
-    Raises
-    ------
-    UnsupportedModelError
-        If the transport window reaches above a gap.
     """
-    window = _counting_window(model)
-    index = _normal_components(model)
+    index = _components(model)
+    k = int(np.count_nonzero(~model.paired))
     weights = np.asarray(weights, dtype=float)
-    if weights.shape != (index.size // 2,):
+    if weights.shape != (k,):
         raise ValueError("weights must have one entry per normal channel.")
-    charges = np.concatenate([weights, -weights])
+    # The paired components are scattering channels no counter reads.
+    charges = np.concatenate([weights, -weights, np.zeros(index.size - 2 * k)])
+    window = model.transport_window()
     orders = np.arange(order + 1)
     factorials = np.array([math.factorial(int(p)) for p in orders], dtype=float)
 
     def integrand(energy: float) -> np.ndarray:
         logdet = _log_det_contour(
-            normal_scattering_matrix(model, energy),
+            channel_scattering_matrix(model, energy),
             model.occupations(energy)[index], charges, radius, nnodes, energy,
         )
         modes = np.fft.fft(logdet)[: order + 1] / nnodes

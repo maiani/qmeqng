@@ -752,9 +752,8 @@ def solve(
         without single-particle couplings, or if the system has
         superconducting pairing, which only ``"NEGF"`` reads. With pairing,
         ``"NEGF"`` itself refuses superconductors at different chemical
-        potentials, energy currents, and counting that would need the
-        quasiparticles above the gap or tells the superconducting channels
-        apart.
+        potentials, energy currents, and counting that tells the
+        superconducting channels apart.
     StationaryStateError
         If the stationary state is not unique -- a decoupled sector or a
         conserved quantity -- whichever method is asked.
