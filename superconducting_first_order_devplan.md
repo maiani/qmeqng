@@ -171,7 +171,8 @@ the kernel and `qmeqng.nambu` share the Nambu convention of
 
 The derivation of record is [explainer:app:bcstoolbox], with
 `verification/check_bcs_first_order_integrals.py` (63 checks against quadrature
-and closed forms). What the implementation needs from it:
+and closed forms); the first-order generator they enter is
+[explainer:sec:bcsgenerator]. What the implementation needs from it:
 
 - **One non-elementary function.** The normal line reduces exactly to the
   anomalous one at every `T`: `I_N = (E / Delta) I_A - l`, because

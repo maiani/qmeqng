@@ -1,17 +1,17 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "qmeq-ng"
-version = "0.0.1.dev0"
+dynamic = ["version"]
 description = "Quantum master equation kernels with full counting statistics"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE.md"]
 authors = [
-    {name = "Andrea Maiani", email = "andrea.maiani@su.se"},
+    {name = "Andrea Maiani", email = "research@andreamaiani.com"},
 ]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -44,6 +44,8 @@ notebooks = [
 dev = [
     "qmeq-ng[test,notebooks]",
     "ruff>=0.16,<0.17",
+    # Pre-1.0, and its checks change between releases, so the version is exact.
+    "ty==0.0.86",
     "build",
 ]
 
@@ -62,3 +64,14 @@ markers = [
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "UP", "FURB"]
+
+[tool.ty.environment]
+python-version = "3.13"
+
+[tool.ty.src]
+include = ["src"]
+
+[tool.setuptools_scm]
+# The version is the git state: "X.Y.devN+g<hash>" between releases and "X.Y.Z"
+# on a commit tagged vX.Y.Z. It is written here at build time.
+version_file = "src/qmeqng/_version.py"

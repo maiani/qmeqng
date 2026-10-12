@@ -35,9 +35,8 @@ from systems import (
     degenerate_pair, serial_double_dot, three_leads, time_reversed, two_levels,
 )
 
-# Redfield is absent on purpose, and ``test_redfield_refuses_rather_than
-# _reusing_the_cut_weight`` says why: it is the vertex placement, and the
-# weight derived here is the cut placement's.
+# Redfield is absent on purpose: it is the vertex placement, which has no
+# energy counting field, and the weight derived here is the cut placement's.
 SHIFTLESS = [
     pytest.param("RTD1", id="rtd1"),
     pytest.param(ng.ULE(lamb_shift="none"), id="ule"),

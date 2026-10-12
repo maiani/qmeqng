@@ -7,15 +7,16 @@ that one step is the whole obstruction: everything else in the second-order
 machinery -- the enumeration, the cut energies, the insertion, the bandwidth
 cancellation -- is untouched by ``dT`` [explainer:sec:dTsafe].
 
-This module is the replacement. Every second-order diagram is a specialisation
-of one object [explainer:eq:master],
+This module evaluates the replacement one scalar at a time, for checking. Every
+second-order diagram is a specialisation of one object [explainer:eq:master],
 
     M(D) = int int dw1 dw2  f1(w1) f2(w2)
            / [ (w1 - a1) (w1 + w2 - a2) (w1 - a3) ]
 
 with each ``f_j`` at its own ``(mu_j, T_j)`` and ``a_1, a_2, a_3`` the complex
-cut constants, whose imaginary parts carry the Laplace variable and the branch
-signs. Hole lines send ``f -> 1 - f``; the crossed topology moves ``w2`` into the
+cut constants, whose imaginary parts carry the Laplace variable and the
+infinitesimals; the branch index reflects the cut energies rather than moving
+an infinitesimal [explainer:sec:branchplace]. Hole lines send ``f -> 1 - f``; the crossed topology moves ``w2`` into the
 third denominator. Neither changes anything here.
 
 ## The reduction
@@ -102,9 +103,8 @@ import numpy as np
 from scipy.integrate import quad
 from scipy.special import psi
 
-from ..specfunc import polygamma_complex
+from ..specfunc import TWO_PI, polygamma_complex
 
-TWO_PI = 2.0 * math.pi
 
 # Default accuracy of the rational snap, as a relative error on the temperature
 # ratio. The cost is ``p + q`` digamma pairs and continued-fraction convergents
@@ -120,11 +120,14 @@ COST_LIMIT = 4000
 
 # Terms summed explicitly in ``Q`` before the Euler--Maclaurin tail takes over.
 # The terms fall as ``ln n / n^2``, so this is generous; it is a convergence
-# parameter and a test raises it.
+# parameter, and ``tests/test_unequal_temperature.py`` varies it tenfold.
 RESIDUE_TERMS = 600
 
-# ``|a1 - a3|`` below this takes the removable-singularity branch
-# [explainer:sec:dTderiv]. The representation is singular only there -- the five
+# ``|a1 - a3|`` below this, in absolute energy units, takes the endpoint limit
+# of the removable singularity [explainer:sec:dTderiv]. The endpoint form is
+# exact only at coincidence and the quotient loses digits approaching it, so
+# either side of this floor both err by about its size: ample for a checking
+# layer, which is why the kernel path uses midpoint series instead. The representation is singular only there -- the five
 # coincidences of the equal-temperature forms have no counterpart, because the
 # products of Fermi and principal-value functions that produced them are absent.
 COINCIDENCE_FLOOR = 1.0e-8
@@ -207,7 +210,7 @@ def single_line_derivative(w: complex, mu: float, temperature: float) -> complex
     """
     sign = 1.0 if w.imag > 0.0 else -1.0
     occupation = fermi(w, mu, temperature)
-    return (
+    return complex(
         1j * sign / (TWO_PI * temperature)
         * polygamma_complex(
             0.5 + sign * 1j * (w - mu) / (TWO_PI * temperature), 1
@@ -359,7 +362,7 @@ def _ladder_weight(w: complex, a1: complex, a3: complex, period: complex):
     """``S(w)`` of [explainer:eq:Sdef], with its removable singularity."""
     if abs(a1 - a3) < COINCIDENCE_FLOOR:
         # [explainer:eq:Sdeg]: the pole at a1 = a3 is removable and the limit is
-        # a trigamma, exactly as the equal-temperature degenerate branches are.
+        # a trigamma.
         return polygamma_complex((w - a1) / period, 1) / period**2
     return (
         psi((w - a3) / period) - psi((w - a1) / period)

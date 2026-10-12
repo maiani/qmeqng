@@ -23,17 +23,49 @@ def central(function, x):
     ("lifted", "plain", "sample"),
     [
         (ad.fermi, specfunc.fermi, np.array([-3.0, -0.2, 1.4])),
-        (ad.diff_fermi, specfunc.diff_fermi, np.array([-3.0, -0.2, 1.4])),
         (ad.bose, specfunc.bose, np.array([0.5, 2.0, 5.0])),
         (ad.phi, specfunc.phi, np.array([-3.0, -0.2, 1.4])),
-        (ad.diff_phi, specfunc.diff_phi, np.array([-3.0, -0.2, 1.4])),
-        (ad.diff2_phi, specfunc.diff2_phi, np.array([-3.0, -0.2, 1.4])),
     ],
 )
 def test_real_functions_differentiate_correctly(lifted, plain, sample):
     got = lifted(ad.Dual.seed(sample)).tangent
     expected = central(plain, sample)
     assert np.allclose(got, expected, rtol=1e-5, atol=1e-8)
+
+
+@pytest.mark.parametrize("order", [1, 3, 5])
+def test_the_fermi_derivative_polynomials_are_the_derivatives(order):
+    """``f^(1)`` is the slope of the Fermi function, and each further odd order is
+    the second derivative of the one two below, by a second central difference."""
+    x = np.array([-2.3, -0.4, 0.0, 0.9, 3.1])
+    got = ad.fermi_derivative(specfunc.fermi(x), order)
+    if order == 1:
+        assert np.allclose(got, central(specfunc.fermi, x), rtol=1e-7, atol=1e-10)
+        return
+
+    def below(u):
+        return ad.fermi_derivative(specfunc.fermi(u), order - 2)
+
+    step = 1e-4
+    expected = (below(x + step) - 2.0 * below(x) + below(x - step)) / step**2
+    assert np.allclose(got, expected, rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.parametrize("order", range(7))
+def test_phi_derivative_is_the_derivative_ladder_of_phi(order):
+    """Order 0 is ``phi`` and every order is ``specfunc``'s; each order is the
+    tangent of the one below it, and even orders are even, odd orders odd."""
+    sample = np.array([-3.0, -0.2, 0.0, 1.4])
+    parity = (-1.0) ** order
+    assert np.allclose(
+        ad.phi_derivative(-sample, order), parity * ad.phi_derivative(sample, order)
+    )
+    if order == 0:
+        assert np.allclose(ad.phi_derivative(sample, 0), specfunc.phi(sample), atol=0)
+    lifted = ad.phi_derivative(ad.Dual.seed(sample), order)
+    assert np.allclose(lifted.value, ad.phi_derivative(sample, order), atol=0)
+    expected = central(lambda x: ad.phi_derivative(x, order), sample)
+    assert np.allclose(lifted.tangent, expected, rtol=1e-5, atol=1e-8)
 
 
 @pytest.mark.parametrize("order", [1, 2])

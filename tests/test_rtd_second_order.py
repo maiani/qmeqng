@@ -92,9 +92,8 @@ def test_the_block_is_real(kernel):
 
 
 def test_the_laplace_derivative_is_purely_imaginary(kernel):
-    """Structural: a real part means ``d/dz`` was taken where the kernel wanted
-    ``-i d/dz``, which is one of the three convention errors this lineage has
-    shipped."""
+    """Structural: a real part means ``d/dz`` was taken where the kernel wants
+    ``-i d/dz``."""
     assert np.abs(np.real(kernel.total_derivative)).max() == 0.0
 
 
@@ -169,9 +168,6 @@ def test_the_pole_expansion_is_off_the_production_path(system):
     for counting in (False, True):
         with patch(
             "qmeqng.rtd.pole_integrals.imaginary_part",
-            side_effect=AssertionError("pole expansion on the production path"),
-        ), patch(
-            "qmeqng.rtd.pole_integrals.imaginary_part_with_shift",
             side_effect=AssertionError("pole expansion on the production path"),
         ):
             kernel = second_order_kernel(system, basis, counting=counting)
@@ -528,7 +524,7 @@ def _paths_taken(system) -> set[str]:
                     continue
                 taken.add(f"{label}:rows")
                 x, g, y = rows.x, rows.g, rows.y
-                floor_ = integrals.DEGENERACY_FLOOR
+                floor_ = integrals.SERIES_REACH
                 if family.topology == diagrams.DIRECT:
                     if np.any(np.abs(x - y) < floor_):
                         taken.add("direct:coincident")
@@ -592,3 +588,45 @@ def test_the_ungradeable_corner_runs_nothing_new():
     ungradeable = _paths_taken(_probe(2.0, 0.0))
     assert ungradeable, "the probe exercised nothing at all"
     assert not (ungradeable - gradeable), sorted(ungradeable - gradeable)
+
+
+def test_a_real_gauge_keeps_the_second_order_shift_of_the_coherences():
+    """Rephasing one mode is a gauge, and RTD2 must not see it.
+
+    With real amplitudes ``A`` is real, but at a coherence entry a diagram and
+    its index-inverted partner land in different elements, so
+    ``v = s A (J' + i J'')`` keeps ``i s A J''`` [explainer:eq:inversioncollapse].
+    A kernel that forms ``J'`` alone for real amplitudes drops the coherences'
+    second-order shift in the real gauge only. The doublet is degenerate, so its
+    coherence is retained at ``Gamma^2``, and interacting and off the
+    particle-hole symmetric point, where the dropped term cancels; there the
+    real gauge was off by ``4e-4``.
+    """
+    import qmeqng as ng
+
+    amplitudes = {
+        "L0": (0.25, 0.12), "L1": (0.0, 0.18),
+        "R0": (0.22, -0.10), "R1": (0.05, 0.20),
+    }
+
+    def left_current(phase: float) -> float:
+        dot = ng.Hubbard(
+            sites=("p", "m"), energy=-0.25, interaction={("p", "m"): 1.0},
+            spinful=False,
+        )
+        rotation = np.exp(1j * phase) if phase else 1.0
+        leads = [
+            ng.Lead(
+                name, mu=0.001 if name[0] == "L" else -0.001, temperature=0.05,
+                coupling={"p": p, "m": m * rotation}, spinful=False,
+            )
+            for name, (p, m) in amplitudes.items()
+        ]
+        problem = dot.wire(leads)
+        counters = {"I_L": {n: 1.0 for n in problem.channel_names if n[0] == "L"}}
+        result = ng.solve(problem, "RTD2", counters=counters, counting=False)
+        return result.current["I_L"]
+
+    real = left_current(0.0)
+    assert left_current(0.3) == pytest.approx(real, rel=1e-10)
+    assert left_current(0.5 * np.pi) == pytest.approx(real, rel=1e-10)

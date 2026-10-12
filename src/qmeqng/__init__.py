@@ -1,8 +1,8 @@
 """qmeq-ng: readable, generic, verifiable quantum master equation kernels.
 
 Second-order generators and real-time diagrammatic kernels with full counting
-statistics, for an arbitrary particle-number-conserving Hamiltonian coupled to
-noninteracting leads.
+statistics, for an arbitrary device Hamiltonian, number-conserving or with pairing, coupled
+to noninteracting leads.
 
 The package has **two layers**, and which one to use is a real choice rather
 than a matter of taste.
@@ -104,7 +104,18 @@ from .observables import StationaryStateError
 from .sweep import solve_coupling_sweep
 from .exact import ScatteringMatrix, greens_function, scattering_matrix
 
-__version__ = "0.0.1.dev0"
+# From git through setuptools-scm: "X.Y.devN+g<hash>" between releases, "X.Y.Z" on
+# a commit tagged vX.Y.Z. A build writes ``_version.py``; a source checkout that
+# was never built falls back to the installed metadata, then to "0+unknown".
+try:
+    from ._version import version as __version__
+except ImportError:
+    from importlib.metadata import PackageNotFoundError, version as _version
+
+    try:
+        __version__ = _version("qmeq-ng")
+    except PackageNotFoundError:
+        __version__ = "0+unknown"
 
 __all__ = [
     # high level

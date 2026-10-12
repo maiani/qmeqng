@@ -210,9 +210,11 @@ effort went into the cumulant formulas, the reduction, the memory term's
 prefactor and the transfer resolution, and all of it was wasted: **the defect
 was `Sigma_dn` (§1.2), and it was not in the second cumulant at all.**
 
-That is [explainer:sec:orderleak] working exactly as stated. A trace-preserving
-kernel error contributes *exactly zero* to the current and `O(Gamma^2)` to the
-noise, so it presents as a broken second cumulant beside a perfect first one.
+That is [explainer:sec:orderleak] working exactly as stated. A kernel error
+that preserves the trace, leaves the stationary state unchanged and leaves the
+trace row of the first counting derivative unchanged contributes *exactly zero*
+to the current and `O(Gamma^2)` to the noise, so it presents as a broken second
+cumulant beside a perfect first one; the `Sigma_dn` error behaved as one.
 The symptom pointed at the wrong half of the calculation, and the note's own
 `eq:matchedorders` — that a complete kernel gives both cumulants the same order
 — is what should have redirected it: an order mismatch is a diagnosis that the
@@ -228,15 +230,16 @@ order 2 means an absolute error of `Gamma^3`:
 | two levels, with a tunnel phase | 2.00 | 2.00 |
 
 identical under all three `coherences` settings. Against QmeQ's `pyRTDnoise` the
-relative difference carries exponent 2.02 at both `U = 0` and `U = 2`, which is
-the `Gamma^3` ambiguity two valid second-order noise implementations are
-entitled to, and against the benchmark fixture the noise columns agree to 2e-6
-at `Gamma/T = 0.4`, consistent with the same.
+noise agrees to `1e-13` with real amplitudes and to `1e-9` with a flux, the
+accuracy of QmeQ's pole expansion for `Im J`. A relative difference with exponent
+2 is not an ambiguity two second-order implementations are entitled to: the
+truncated kernel's pole defines the memory term exactly, and §4.9 records the two
+errors that produced one.
 
 `tests/test_negf_orders.py` now asserts the two cumulants converge at the *same*
 order, over all three reduction modes and with and without a tunnel phase. That
-is the cheapest guard against this class of bug returning, because a
-trace-preserving kernel error is the only thing that separates them.
+is the cheapest guard against this class of bug returning, because a kernel
+error of that class separates them [explainer:sec:orderleak].
 
 ### 4.2 A closed form for `Im J` · *found and adopted*
 
@@ -308,14 +311,15 @@ does not contain it [explainer:eq:Mminusclosed]. An irrational ratio costs what 
 rational one costs; `commensurate_temperatures` serves `M` itself, and a test
 patches it to raise so that nothing in the kernel path can start using it.
 
-**The truncation error cancels the way the bandwidth does.** The tail of the
-ladder sum is asymptotically independent of the cut constants, so truncating it
-adds the same number to every diagram, which the map turns into `s x constant` —
-branch-odd, and removed by the branch partner. Measured: a kernel with 8 terms
-and one with 4096 agree to 2e-15. This is worth knowing in both directions. It
-means the sum length is cheap; it also means a kernel-level comparison cannot
-certify the ladder sum, which is why `tests/test_rtd_unequal.py` compares
-diagrams against the equal-temperature closed forms directly.
+**The truncation error cancels from the kernel the way the bandwidth does.** The
+tail of the ladder sum is asymptotically independent of the cut constants, so
+truncating it adds the same number to every diagram, which the map turns into
+`s x constant` — branch-odd, and removed by the branch partner. Measured: a
+kernel with 8 terms and one with 4096 agree to 2e-15. It does not cancel from a
+counted moment (§4.8), so the sum length is sized by those. A kernel-level
+comparison cannot certify the ladder sum, which is why `tests/test_rtd_unequal.py`
+compares diagrams against the equal-temperature closed forms directly and
+counted moments against a converged reference.
 
 **And QmeQ is a second oracle at a thermal bias.** Its RTD takes the
 finite-cutoff Ozaki route where this takes the wide-band closed form, and the two
@@ -576,19 +580,95 @@ vanishing without a shared level) and
 identity with exact matrices; the closed form and its independence of `D` in
 sympy).
 
+### 4.8 The ladder truncation survives in counted moments
+
+The branch-partner cancellation of §4.3 is a statement about `K`. A counted
+moment weights each diagram by its transfer and its device-energy phase, and a
+diagram and its branch partner do not carry the same weights, so the truncation
+constant `kappa(N)` of [explainer:eq:Qsum] enters every second moment as
+`Gamma^2 kappa / T` times a weight sum. It is independent of the dot state, the
+gate and the bias, because `kappa` is.
+
+At one temperature the counting path takes `J'` from `M^-` as well as `J''`
+(`second_order._evaluate`), so this reaches the unbiased fluxed points. On the
+dqd-transport hidden point q111p7 with 256 terms and the midpoint tail alone,
+the charge second moment of each lead carried a constant `1.07e-13` on its
+diagonal, `1.5e-10 Gamma_L Gamma_R / T`. Charge noise saw it at `2e-8`. Heat
+noise saw it at `1.1e-6`, because it is a small difference of large moments.
+The kernel agreed with the closed-form oracle to `2e-15` throughout.
+
+It was located by layer. The populations and first moments agreed. With the
+memory term removed from both codes the charge noise agreed and the heat noise
+did not. The second moments differed only on their diagonals, by the same
+constant for every state. Of the four-vertex block, the first-order block and the
+elimination fold, only the four-vertex block differed. Raising `RESIDUE_TERMS`
+closed the gap with an error falling as `N^-3`, the midpoint Euler--Maclaurin
+signature. No floor, cutoff or contour parameter moved it.
+
+The tail now carries the edge term, [explainer:eq:Qtail]:
+
+    sum_{n >= N} f(n) = int_{N-1/2}^inf f + f'(N - 1/2)/24 + O(f'''),
+
+with `f'(N - 1/2) = f(N) - f(N-1)`. The error falls as `N^-5`: 8e-14 per diagram
+at 256 terms, and fourfold more terms move a counted moment by less than `1e-12`
+of its scale. `tests/test_rtd_unequal.py::test_counted_moments_see_the_truncation_and_the_defaults_resolve_it`
+asserts that the kernel is blind to an 8-term sum, the counted moments are not,
+and the defaults match a converged reference.
+
+### 4.9 The RTD2 memory term: two errors in `dK/dz`
+
+The memory term `I_A B_B + I_B B_A`, with `B_X = <1| M'_X - M_X R D |rho>`,
+reads the Laplace derivatives `D = dK/dz` and `M'_X`. Both enter the noise at
+`Gamma^3` from the four-vertex block and from the elimination fold, so an
+error there is invisible to every order test against the exact reference, and
+it is defined exactly all the same: the cumulants follow from the pole of the
+truncated kernel with nothing further expanded.
+
+**The fold's resolvent derivative was in the true orientation.** The vertex
+blocks store `dK/dz / LAPLACE_ORIENTATION`; `reduce_kernel` stored
+`dR/dz = -R^2` unrotated, so the term `K_dn R' K_nd` carried a factor `i`
+against the other two terms of the fold. The fold's derivative then has a real
+part on the populations, where every stored derivative is imaginary. It is
+`dR/dz = 1j * R^2` in the stored orientation, the same correction as QmeQ's
+`propagator_dz` [explainer:eq:cohdzimpl].
+
+**The crossed family's coincidence limit carried twice the derivative.** At
+`a_1 = a_2 - a_3` the crossed diagram sits on the removable singularity of `L`,
+and `_resolvent_pair` returned `I'(a_1)`. The Laplace shift moves `a_1` and not
+`a_2 - a_3`, so the smooth function moves by `I''/2` per unit shift, and the dual
+number reported `I''`. The limit is now taken at the midpoint, `I'((a_1+a_3)/2)`,
+whose tangent is right for any seed [explainer:eq:dTdegenderiv]. In a double dot the coincidence is
+structural, `E(one) + E(three) = E(initial) + E(two)`, so it is reached on a
+quarter of the exchange rows.
+
+Both were located by layer against the dqd-transport oracle on hidden point
+q111p7. With the memory term removed both codes agreed; with it they differed by
+`1.5e-5` in the charge noise, scaling as `Gamma^3`. The first-order derivative
+blocks agreed to `2e-16`; the fold's differed by a phase of `i`; the four-vertex
+block's differed only in its exchange diagrams, and each of those sat on the
+coincidence. After both corrections every graded RTD2 noise value matches the
+oracle to `4e-10` relative.
+
+`tests/test_reduce.py::test_the_reduced_laplace_derivative_is_imaginary_on_the_populations`
+and
+`tests/test_rtd_unequal.py::test_the_crossed_coincidence_carries_the_derivative_of_the_smooth_function`
+fail on the uncorrected code, and
+`tests/test_qmeq_crosscheck.py::test_the_second_order_noise_matches_qmeq` holds the
+agreement with QmeQ.
+
 ---
 
 ## 5. What published closed forms settled that nothing here could
 
 `qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a
 second computation of the same approximation. The gap between them --
-interacting, above first order, and coherent -- is where all three convention
-errors of §1 hid. A literature scan for analytic results that reach into it
-produced four oracles and two bounds; `tests/test_analytic_oracles.py`,
-`tests/test_fluctuation_relations.py`, `tests/test_uncertainty_relations.py`
-and `validation/negf/test_uncertainty_bounds.py` are what they became, and
-`docs/references.md` carries the equations. What follows is only what they
-established that was not known before.
+interacting, above first order, and coherent -- is where the convention errors
+of §1 are invisible to both. Four analytic oracles and two bounds reach into it:
+`tests/test_analytic_oracles.py`, `tests/test_fluctuation_relations.py`,
+`tests/test_uncertainty_relations.py` and
+`validation/negf/test_uncertainty_bounds.py` test them, and
+`docs/references.md` carries the equations. What follows is what they fix that
+neither reference does.
 
 ### 5.1 The amplitude-conjugation convention now has an external witness
 

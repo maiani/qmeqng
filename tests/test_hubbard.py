@@ -228,9 +228,33 @@ def test_unknown_orbitals_in_a_parameter_are_refused():
 
 
 def test_a_bad_zeeman_shape_is_refused():
-    dot = Hubbard(sites=("a",), spinful=True, zeeman={"a": (1.0, 2.0)})
     with pytest.raises(ValueError, match="three components"):
-        dot.hamiltonian()
+        Hubbard(sites=("a",), spinful=True, zeeman={"a": (1.0, 2.0)})
+
+
+@pytest.mark.parametrize("parameters", [
+    {"zeeman": {"b": 0.1}},
+    {"charging": {"b": 1.0}},
+    {"interaction": {("a", "b"): 1.0}},
+])
+def test_a_parameter_on_an_unknown_site_is_refused_at_definition(parameters):
+    with pytest.raises(ValueError, match="unknown sites"):
+        Hubbard(sites=("a",), spinful=True, **parameters)
+
+
+@pytest.mark.parametrize("parameters", [
+    {"energy": 0.1 + 0.2j},
+    {"charging": {"a": 1.0j}},
+    {"interaction": 0.5j},
+])
+def test_an_imaginary_energy_or_interaction_is_refused(parameters):
+    with pytest.raises(ValueError, match="must be real"):
+        Hubbard(sites=("a", "b"), spinful=True, **parameters)
+
+
+def test_a_non_finite_scalar_hopping_is_refused():
+    with pytest.raises(ValueError, match="not finite"):
+        Hubbard(sites=("a", "b"), spinful=True, hopping={("a", "b"): np.nan})
 
 
 def test_gating_shifts_every_level_together():
@@ -337,3 +361,10 @@ def test_the_whole_high_level_path_solves():
     assert result.current["I_L"] + result.current["I_R"] == pytest.approx(
         0.0, abs=1e-14
     )
+
+
+def test_a_lead_with_a_reservoir_its_channels_refuse_is_refused_at_definition():
+    with pytest.raises(ValueError, match="positive and finite"):
+        Lead("L", mu=0.0, temperature=-0.1, coupling={"a": 0.1}, spinful=True)
+    with pytest.raises(ValueError, match="couples to no mode"):
+        Lead("L", mu=0.0, temperature=0.1, coupling={}, spinful=False)

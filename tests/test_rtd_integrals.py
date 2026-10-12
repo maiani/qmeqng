@@ -15,7 +15,7 @@ import pytest
 
 from qmeqng.rtd import integrals
 
-FLOOR = integrals.DEGENERACY_FLOOR
+REACH = integrals.SERIES_REACH
 
 
 def _scalar(value) -> float:
@@ -88,9 +88,8 @@ def test_single_limits_are_reached_continuously(family, limit, approach):
     ],
 )
 def test_double_limits_are_reached_continuously(family, approach):
-    """Approaching a double limit along a diagonal loses digits in the generic
-    form itself, so this converges only until the cancellation bites -- which is
-    exactly why the floor exists."""
+    """Approaching a double limit along a diagonal converges to the limit value,
+    first order in the offset."""
     at_limit = _scalar(family(1.0, *approach(0.0)))
     first = abs(_scalar(family(1.0, *approach(1e-3))) - at_limit) / abs(at_limit)
     second = abs(_scalar(family(1.0, *approach(1e-4))) - at_limit) / abs(at_limit)
@@ -143,15 +142,105 @@ def test_shift_derivative_matches_a_central_difference(value_only, with_shift):
     assert previous < 1e-8, "second-order convergence to an exact derivative"
 
 
-def test_the_floor_is_a_convergence_parameter_not_a_convention():
-    """Away from a limit the answer must not depend on where the floor sits."""
+def test_the_series_reach_is_a_convergence_parameter_not_a_convention():
+    """Away from every singular set the answer must not depend on the reach."""
     x, g, y = np.array([0.8]), np.array([1.3]), np.array([-0.5])
-    saved = integrals.DEGENERACY_FLOOR
+    saved = integrals.SERIES_REACH
     try:
         values = []
-        for floor in (1e-6, 1e-10, 1e-14):
-            integrals.DEGENERACY_FLOOR = floor
-            values.append(np.ravel(integrals.direct(1.0, x, g, y))[0])
+        for reach in (1e-2, 1e-3, 1e-4):
+            integrals.SERIES_REACH = reach
+            values.append([
+                _scalar(family(1.0, x, g, y))
+                for family in (integrals.direct, integrals.exchange)
+            ])
         assert np.allclose(values, values[0], rtol=0, atol=0)
     finally:
-        integrals.DEGENERACY_FLOOR = saved
+        integrals.SERIES_REACH = saved
+
+
+# Where each family meets a removable singularity, walked into along a
+# direction that leaves every other argument generic, and the doubly singular
+# corners along a diagonal.
+NEAR_SINGULAR = [
+    ("D x = y", integrals.direct, lambda d: (0.8 + d, 1.3, 0.8)),
+    ("D g = 0", integrals.direct, lambda d: (0.8, d, -0.4)),
+    ("D both", integrals.direct, lambda d: (0.8 + d, 0.7 * d, 0.8)),
+    ("X g = x + y", integrals.exchange, lambda d: (0.7, 1.1 + d, 0.4)),
+    ("X g = 0", integrals.exchange, lambda d: (0.7, d, -0.4)),
+    ("X both", integrals.exchange, lambda d: (0.7, d, -0.7 + 0.6 * d)),
+]
+
+
+@pytest.mark.parametrize(("label", "family", "approach"), NEAR_SINGULAR)
+def test_the_closed_forms_are_accurate_near_the_singular_sets(label, family, approach):
+    """Not only on the singular sets: within 1e-9 to 1e-4 of them as well.
+
+    A quotient whose numerator vanishes there loses every digit before a floor
+    near machine precision is reached: at a distance of 1e-9 from both singular
+    sets of ``X`` it errs by 1e4. Every divided difference is therefore summed as
+    its midpoint series below ``SERIES_REACH`` [explainer:eq:dualsafe], and the
+    reference here is the generic form at fifty digits.
+    """
+    mp = pytest.importorskip("mpmath")
+    mp.mp.dps = 50
+
+    def phi(z):
+        return -mp.re(mp.digamma(mp.mpf(1) / 2 + 1j * z / (2 * mp.pi)))
+
+    def fermi(z):
+        return 1 / (mp.exp(z) + 1)
+
+    def bose(z):
+        return 1 / (mp.exp(z) - 1)
+
+    def reference(x, g, y):
+        x, g, y = mp.mpf(x), mp.mpf(g), mp.mpf(y)
+        if family is integrals.direct:
+            return (
+                (fermi(x) + bose(g)) * phi(g - x) - (fermi(y) + bose(g)) * phi(g - y)
+                - (bose(g) + mp.mpf(1) / 2) * (phi(x) - phi(y))
+                + (phi(x) - phi(y)) / 2
+            ) / (x - y)
+        return (
+            (fermi(x) + bose(g)) * (phi(g - x) - phi(y))
+            + (fermi(y) + bose(g)) * (phi(g - y) - phi(x))
+        ) / (g - x - y)
+
+    for distance in (1e-9, 1e-7, 1e-5, 1e-4):
+        arguments = approach(distance)
+        want = float(reference(*arguments))
+        got = _scalar(family(1.0, *[np.array([a]) for a in arguments]))
+        assert abs(got - want) <= 1e-12 * max(abs(want), 1e-3), (label, distance, got, want)
+
+
+@pytest.mark.parametrize(("label", "family", "approach"), NEAR_SINGULAR)
+def test_the_series_and_the_direct_quotient_meet_at_the_reach(label, family, approach):
+    """Either side of ``SERIES_REACH`` the two evaluations agree to roundoff.
+
+    The two points straddle the reach by a relative 1e-12, so that the change
+    of the function between them is below the tolerance.
+    """
+    below = _scalar(family(1.0, *[np.array([a]) for a in approach(REACH * (1 - 1e-12))]))
+    above = _scalar(family(1.0, *[np.array([a]) for a in approach(REACH * (1 + 1e-12))]))
+    assert abs(below - above) <= 1e-12 * max(abs(below), 1e-3), (label, below, above)
+
+
+@pytest.mark.parametrize(("label", "family", "approach"), NEAR_SINGULAR)
+def test_the_derivative_on_each_singular_set_is_that_of_the_function(label, family, approach):
+    """A dual differentiates the expression that runs, and the uniform shift moves
+    ``g`` off ``g = 0`` and ``g - x - y`` off zero. On each singular set the tangent
+    must match a central difference that steps off it."""
+    with_shift = (
+        integrals.direct_with_shift if family is integrals.direct
+        else integrals.exchange_with_shift
+    )
+    x, g, y = (np.array([a]) for a in approach(0.0))
+    for branch in (1.0, -1.0):
+        _, tangent = with_shift(np.array([branch]), x, g, y)
+        step = 1e-4
+        upper = _scalar(family(branch, x + step, g + step, y + step))
+        lower = _scalar(family(branch, x - step, g - step, y - step))
+        difference = (upper - lower) / (2 * step)
+        scale = max(abs(difference), abs(_scalar(family(branch, x, g, y))))
+        assert abs(_scalar(tangent) - difference) <= 1e-7 * scale, (label, branch)

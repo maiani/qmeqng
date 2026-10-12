@@ -114,9 +114,9 @@ def scattering_matrix(
     energies = np.atleast_1d(np.asarray(energies, dtype=float))
     unpaired = np.flatnonzero(~model.paired)
     index = np.concatenate([unpaired, unpaired + model.nchannels])
-    w = model.amplitude_matrix()[:, index]
-    g = _retarded(model, energies)
-    matrix = np.eye(index.size) - 1.0j * (w.conj().T @ g @ w)
+    amplitudes = model.amplitude_matrix()[:, index]
+    retarded = _retarded(model, energies)
+    matrix = np.eye(index.size) - 1.0j * (amplitudes.conj().T @ retarded @ amplitudes)
     return ScatteringMatrix(
         energies=energies,
         channels=tuple(source.channel_names[c] for c in unpaired),

@@ -224,6 +224,9 @@ def test_negf_solves_a_paired_problem_exactly():
     np.testing.assert_allclose(
         from_terms.density, from_system.density, atol=1e-10,
     )
+    # Every same-parity coherence is in the exact state, as Redfield keeps them.
+    kept = ng.solve(problem, "Redfield", counting=False).retained_coherences
+    assert from_terms.retained_coherences == from_system.retained_coherences == kept == 4
 
 
 def test_the_first_order_methods_converge_to_negf_on_a_paired_problem():

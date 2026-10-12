@@ -63,7 +63,7 @@ from .system import (
     System,
     SystemError,
     _check_pairing,
-    _flatten_channels,
+    _resolve_channels,
 )
 
 # The dense Fock-space matrices System.from_hamiltonian holds at once: the
@@ -124,9 +124,10 @@ class Problem:
     ------
     SystemError
         If a mode is repeated, ``h`` is not Hermitian or not finite, the
-        pairing is not antisymmetric or not finite, a two-body term names an
-        unknown mode or vanishes identically, the two-body sum is not
-        Hermitian, a channel couples to an unknown mode, or the channels break
+        pairing is not antisymmetric or not finite, the offset is not finite, a
+        two-body term names an unknown mode or vanishes identically, the
+        two-body sum is not Hermitian, there is no channel, a channel name
+        repeats, a channel couples to an unknown mode, or the channels break
         the conditions of :attr:`~qmeqng.system.System.pairing`.
     """
 
@@ -137,6 +138,15 @@ class Problem:
     offset: float = 0.0
     device_pairing: np.ndarray | None = None
 
+    # Derived from the fields above by __post_init__.
+    basis: SingleParticleBasis = field(init=False, repr=False)
+    channel_names: tuple[str, ...] = field(init=False, repr=False)
+    mu: np.ndarray = field(init=False, repr=False)
+    temperature: np.ndarray = field(init=False, repr=False)
+    couplings: np.ndarray = field(init=False, repr=False)
+    pairing: np.ndarray | None = field(init=False, repr=False)
+    band_offset: np.ndarray | None = field(init=False, repr=False)
+
     def __post_init__(self) -> None:
         try:
             basis = SingleParticleBasis(self.modes)
@@ -146,15 +156,8 @@ class Problem:
         object.__setattr__(self, "basis", basis)
         object.__setattr__(self, "modes", modes)
 
-        h = np.asarray(self.one_body, dtype=complex)
-        if h.shape != (len(modes), len(modes)):
-            raise SystemError(
-                f"one_body must be {(len(modes), len(modes))}, got {h.shape}"
-            )
-        if not np.all(np.isfinite(h)):
-            raise SystemError("one_body must be finite")
-        scale = max(float(np.abs(h).max(initial=0.0)), 1.0)
-        if np.abs(h - h.conj().T).max(initial=0.0) > STRUCTURE_TOLERANCE * scale:
+        h = _checked_square(self.one_body, len(modes), "one_body")
+        if _breaks_structure(h - h.conj().T, h):
             raise SystemError("one_body must be Hermitian")
         object.__setattr__(self, "one_body", 0.5 * (h + h.conj().T))
         object.__setattr__(
@@ -167,33 +170,17 @@ class Problem:
 
         channels = tuple(self.channels)
         object.__setattr__(self, "channels", channels)
-        flat, pairing, band_offset = _flatten_channels(channels)
-        if not flat:
-            raise SystemError(
-                "a problem needs at least one channel; with none the generator "
-                "is zero and every state is stationary"
-            )
-        names = tuple(channel.name for channel in flat)
-        if len(set(names)) != len(names):
-            raise SystemError(f"channel names must be unique, got {list(names)}")
-        space = FockSpace(modes)
+        # Each Channel has checked its own mu and temperature.
         try:
-            couplings = np.array([channel.amplitude_vector(space) for channel in flat])
+            resolved = _resolve_channels(channels, FockSpace(basis))
         except FockSpaceError as error:
             raise SystemError(f"a channel couples to an unknown mode: {error}") from None
-        temperature = np.array([channel.temperature for channel in flat], dtype=float)
-        if not np.all(np.isfinite(temperature)) or np.any(temperature <= 0.0):
-            raise SystemError(
-                "every channel temperature must be positive and finite, got "
-                f"{temperature.tolist()}"
-            )
-        object.__setattr__(self, "_flat", tuple(flat))
-        object.__setattr__(self, "channel_names", names)
-        object.__setattr__(self, "mu", np.array([c.mu for c in flat], dtype=float))
-        object.__setattr__(self, "temperature", temperature)
-        object.__setattr__(self, "couplings", couplings.reshape(len(flat), len(modes)))
-        object.__setattr__(self, "pairing", pairing)
-        object.__setattr__(self, "band_offset", band_offset)
+        object.__setattr__(self, "channel_names", resolved.names)
+        object.__setattr__(self, "mu", resolved.mu)
+        object.__setattr__(self, "temperature", resolved.temperature)
+        object.__setattr__(self, "couplings", resolved.couplings)
+        object.__setattr__(self, "pairing", resolved.pairing)
+        object.__setattr__(self, "band_offset", resolved.band_offset)
         _check_pairing(self)
 
     # -- shape and lookup --------------------------------------------------
@@ -320,7 +307,8 @@ class Problem:
         return FockSpace(self.basis)
 
     def _checked_space(self, space: FockSpace | None) -> FockSpace:
-        space = space or self.space()
+        if space is None:
+            space = self.space()
         if tuple(space.modes) != self.modes:
             raise SystemError(
                 f"the space has modes {list(space.modes)}, and this problem "
@@ -523,15 +511,8 @@ def _checked_pairing(pairing: np.ndarray | None, n_modes: int) -> np.ndarray | N
     """The antisymmetric pairing, or ``None`` for none or an all-zero one."""
     if pairing is None:
         return None
-    delta = np.asarray(pairing, dtype=complex)
-    if delta.shape != (n_modes, n_modes):
-        raise SystemError(
-            f"device_pairing must be {(n_modes, n_modes)}, got {delta.shape}"
-        )
-    if not np.all(np.isfinite(delta)):
-        raise SystemError("device_pairing must be finite")
-    scale = max(float(np.abs(delta).max(initial=0.0)), 1.0)
-    if np.abs(delta + delta.T).max(initial=0.0) > STRUCTURE_TOLERANCE * scale:
+    delta = _checked_square(pairing, n_modes, "device_pairing")
+    if _breaks_structure(delta + delta.T, delta):
         raise SystemError(
             "device_pairing must be antisymmetric: d^dag_p d^dag_q = "
             "-d^dag_q d^dag_p, so a symmetric part multiplies zero"
@@ -539,6 +520,22 @@ def _checked_pairing(pairing: np.ndarray | None, n_modes: int) -> np.ndarray | N
     if not np.any(delta):
         return None
     return 0.5 * (delta - delta.T)
+
+
+def _checked_square(value: np.ndarray, n_modes: int, name: str) -> np.ndarray:
+    """``value`` as a finite complex ``(n_modes, n_modes)`` matrix."""
+    matrix = np.asarray(value, dtype=complex)
+    if matrix.shape != (n_modes, n_modes):
+        raise SystemError(f"{name} must be {(n_modes, n_modes)}, got {matrix.shape}")
+    if not np.all(np.isfinite(matrix)):
+        raise SystemError(f"{name} must be finite")
+    return matrix
+
+
+def _breaks_structure(defect: np.ndarray, matrix: np.ndarray) -> bool:
+    """Whether ``defect`` exceeds roundoff on ``matrix``'s scale, one at least."""
+    scale = max(float(np.abs(matrix).max(initial=0.0)), 1.0)
+    return float(np.abs(defect).max(initial=0.0)) > STRUCTURE_TOLERANCE * scale
 
 
 def _canonical_two_body(

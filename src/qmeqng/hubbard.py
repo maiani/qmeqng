@@ -20,8 +20,9 @@ Hamiltonian on different graphs:
 
 with leads attached wherever you like -- both ends of a wire, one site of a
 ring, every site at once. A site is any hashable label, a name, an integer or
-a lattice coordinate; ``str`` spells it in the mode names. What makes something a "dot" rather than a "chain" is
-which sites the leads touch, and that is a property of the leads.
+a lattice coordinate; ``str`` spells it in the mode names. What makes
+something a "dot" rather than a "chain" is which sites the leads touch, and
+that is a property of the leads.
 
 Every site is one orbital, and ``spinful`` fixes its local Fock space:
 
@@ -49,7 +50,9 @@ with ``s`` over ``up, dn`` when spinful and absent when not, and
 carries a spin--orbit rotation. A scalar Zeeman entry means a field along ``z``.
 Every per-site parameter accepts either one value for all sites or a mapping
 keyed by site name; a missing key is zero, not an error, because "this site has
-no charging energy" is a normal thing to say.
+no charging energy" is a normal thing to say. A key that names no site is an
+error, and so is an imaginary part on an energy or an interaction, which would
+make ``H`` non-Hermitian.
 
 Spinless models have no on-site charging and no Zeeman term -- there is no
 second spin to interact with or to split -- and both are refused rather than
@@ -57,7 +60,7 @@ silently ignored.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -75,17 +78,45 @@ PerSiteField = FieldValue | Mapping[Site, FieldValue]
 Pair = tuple[Site, Site]
 
 
-def _per_site(value: PerSite, sites: Sequence[Site]) -> dict[Site, complex]:
-    """Broadcast a scalar over sites, or read a mapping, defaulting to zero."""
-    if isinstance(value, Mapping):
-        unknown = set(value) - set(sites)
-        if unknown:
-            raise ValueError(f"unknown sites {sorted(unknown, key=str)}")
-        return {site: complex(value.get(site, 0.0)) for site in sites}
-    return {site: complex(value) for site in sites}
+def _check_known_sites(keys: Iterable[Site], sites: Sequence[Site], what: str) -> None:
+    unknown = set(keys) - set(sites)
+    if unknown:
+        raise ValueError(f"{what} names unknown sites {sorted(unknown, key=str)}")
 
 
-def _check_pairs(pairs: Mapping[Pair, Scalar], what: str) -> None:
+def _real(value: Scalar, what: str) -> float:
+    """``value`` as a real number: an energy or an interaction strength."""
+    number = complex(value)
+    if number.imag != 0.0:
+        raise ValueError(
+            f"{what} must be real, got {number!r}; an imaginary part would make "
+            "the Hamiltonian non-Hermitian"
+        )
+    return number.real
+
+
+def _per_site(value: PerSite, sites: Sequence[Site], what: str) -> dict[Site, float]:
+    """One real value per site: a scalar broadcast, or a mapping with zero for a missing site."""
+    if not isinstance(value, Mapping):
+        return dict.fromkeys(sites, _real(value, what))
+    _check_known_sites(value, sites, what)
+    return {
+        site: _real(value.get(site, 0.0), f"{what} at site {site!r}")
+        for site in sites
+    }
+
+
+def _per_site_field(value: PerSiteField, sites: Sequence[Site]) -> dict[Site, np.ndarray]:
+    """One ``(B_x, B_y, B_z)`` per site, as :func:`~qmeqng.zeeman.field_vector` reads it."""
+    if not isinstance(value, Mapping):
+        return dict.fromkeys(sites, _field(value))
+    _check_known_sites(value, sites, "zeeman")
+    return {site: _field(value.get(site, 0.0)) for site in sites}
+
+
+def _check_pairs(pairs: Mapping[Pair, Hopping], sites: Sequence[Site], what: str) -> None:
+    """Bonds between distinct, known sites, each given in one direction only."""
+    _check_known_sites((site for pair in pairs for site in pair), sites, what)
     for first, second in pairs:
         if first == second:
             raise ValueError(
@@ -154,23 +185,22 @@ class Hubbard:
                 f"site labels must be unique as their mode names spell them, "
                 f"got {spelled}"
             )
-        _check_pairs(self.hopping, "hopping")
-        unknown = {site for pair in self.hopping for site in pair} - set(names)
-        if unknown:
-            raise ValueError(
-                f"hopping names unknown sites {sorted(unknown, key=str)}"
-            )
+        _check_pairs(self.hopping, names, "hopping")
         for (first, second), amplitude in self.hopping.items():
             self._hopping_block(first, second, amplitude)
+        _per_site(self.energy, names, "energy")
+        charging = _per_site(self.charging, names, "charging")
+        fields = _per_site_field(self.zeeman, names)
         if isinstance(self.interaction, Mapping):
-            _check_pairs(self.interaction, "interaction")
+            _check_pairs(self.interaction, names, "interaction")
+        self._interaction_pairs()
         if not self.spinful:
-            if _any_nonzero(self.charging, names):
+            if any(value != 0.0 for value in charging.values()):
                 raise ValueError(
                     "a spinless model has no second spin to charge against; "
                     "put the interaction in `interaction` instead of `charging`"
                 )
-            if _any_nonzero(self.zeeman, names):
+            if any(np.any(vector != 0.0) for vector in fields.values()):
                 raise ValueError(
                     "a spinless model has no spin to split with a Zeeman field"
                 )
@@ -185,11 +215,7 @@ class Hubbard:
         tuple of str
             Site-major, in the order :meth:`space` lays them out.
         """
-        if not self.spinful:
-            return tuple(mode_name(site) for site in self.sites)
-        return tuple(
-            mode_name(site, spin) for site in self.sites for spin in SPIN_LABELS
-        )
+        return tuple(mode for site in self.sites for mode in self._modes_of(site))
 
     def space(self) -> FockSpace:
         """The Fock space this model lives on.
@@ -202,6 +228,7 @@ class Hubbard:
         return FockSpace(self.modes)
 
     def _modes_of(self, site: Site) -> tuple[str, ...]:
+        """The modes of one site, in :attr:`modes` order."""
         if not self.spinful:
             return (mode_name(site),)
         return tuple(mode_name(site, spin) for spin in SPIN_LABELS)
@@ -324,18 +351,16 @@ class Hubbard:
         sites = tuple(self.sites)
         modes = self.modes
         index = {mode: position for position, mode in enumerate(modes)}
-        energies = _per_site(self.energy, sites)
+        energies = _per_site(self.energy, sites, "energy")
+        fields = _per_site_field(self.zeeman, sites)
         h = np.zeros((len(modes), len(modes)), dtype=complex)
         for site in sites:
             for mode in self._modes_of(site):
-                h[index[mode], index[mode]] += energies[site].real
+                h[index[mode], index[mode]] += energies[site]
             if not self.spinful:
                 continue
             up, down = (index[mode] for mode in self._modes_of(site))
-            bx, by, bz = _field(
-                self.zeeman.get(site, 0.0) if isinstance(self.zeeman, Mapping)
-                else self.zeeman
-            )
+            bx, by, bz = fields[site]
             h[up, up] += 0.5 * bz
             h[down, down] -= 0.5 * bz
             h[up, down] += 0.5 * (bx - 1j * by)
@@ -366,18 +391,21 @@ class Hubbard:
             terms[(p, q, q, p)] = terms.get((p, q, q, p), 0.0) + value
 
         if self.spinful:
-            for site, value in _per_site(self.charging, sites).items():
-                if value.real != 0.0:
+            for site, value in _per_site(self.charging, sites, "charging").items():
+                if value != 0.0:
                     up, down = self._modes_of(site)
-                    add(up, down, value.real)
+                    add(up, down, value)
         for (first, second), strength in self._interaction_pairs().items():
             for p in self._modes_of(first):
                 for q in self._modes_of(second):
-                    add(p, q, float(np.real(strength)))
+                    add(p, q, strength)
         return terms
 
-    def _hopping_block(self, first: str, second: str, amplitude) -> np.ndarray:
+    def _hopping_block(self, first: Site, second: Site, amplitude: Hopping) -> np.ndarray:
+        """The bond's block over the two sites' modes, from a scalar or a matrix."""
         value = np.asarray(amplitude, dtype=complex)
+        if not np.all(np.isfinite(value)):
+            raise ValueError(f"hopping {(first, second)} is not finite")
         size = 2 if self.spinful else 1
         if value.ndim == 0:
             return complex(value) * np.eye(size)
@@ -387,8 +415,6 @@ class Hubbard:
                 "a spinful model takes a scalar or a 2 x 2 matrix over its "
                 "spins, and a spinless one a scalar"
             )
-        if not np.all(np.isfinite(value)):
-            raise ValueError(f"hopping {(first, second)} is not finite")
         return value
 
     def hamiltonian(self, space: FockSpace | None = None) -> Operator:
@@ -406,8 +432,14 @@ class Hubbard:
         -------
         Operator
             ``H`` on that space.
+
+        Raises
+        ------
+        ValueError
+            If ``space`` has other modes than :attr:`modes`.
         """
-        space = space or self.space()
+        if space is None:
+            space = self.space()
         if tuple(space.modes) != self.modes:
             raise ValueError(
                 f"the space has modes {list(space.modes)}, and this model "
@@ -415,15 +447,16 @@ class Hubbard:
             )
         return terms_operator(space, self.one_body(), self.two_body())
 
-    def _interaction_pairs(self) -> dict[Pair, complex]:
+    def _interaction_pairs(self) -> dict[Pair, float]:
+        """``{(i, j): V_ij}`` over the pairs with a nonzero interaction."""
         sites = tuple(self.sites)
         if isinstance(self.interaction, Mapping):
-            return {
-                pair: complex(value)
+            strengths = {
+                pair: _real(value, f"interaction {pair}")
                 for pair, value in self.interaction.items()
-                if value != 0.0
             }
-        strength = complex(self.interaction)
+            return {pair: value for pair, value in strengths.items() if value != 0.0}
+        strength = _real(self.interaction, "interaction")
         if strength == 0.0:
             return {}
         return {
@@ -450,10 +483,9 @@ class Hubbard:
         Hubbard
             A copy; the original is unchanged.
         """
-        energies = _per_site(self.energy, tuple(self.sites))
+        energies = _per_site(self.energy, tuple(self.sites), "energy")
         return replace(
-            self,
-            energy={site: value.real - gate for site, value in energies.items()},
+            self, energy={site: value - gate for site, value in energies.items()},
         )
 
     # -- wiring ------------------------------------------------------------
@@ -497,12 +529,6 @@ class Hubbard:
             channels=tuple(channels_of(leads)),
             two_body=self.two_body(),
         )
-
-
-def _any_nonzero(value: PerSite | PerSiteField, sites: Sequence[Site]) -> bool:
-    if isinstance(value, Mapping):
-        return any(np.any(np.asarray(entry) != 0.0) for entry in value.values())
-    return bool(np.any(np.asarray(value) != 0.0))
 
 
 def dark_mode_number(

@@ -58,13 +58,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from .kernel import Kernel
 from .methods import (
     NEGF,
     RTD,
     Method,
     Result,
     _counter_arrays,
-    _default_counters,
     _rtd_first_order,
     _rtd_layout,
     _rtd_result,
@@ -120,48 +120,54 @@ def solve_coupling_sweep(
     scales = [float(scale) for scale in scales]
     method = resolve_method(method)
     refuse_pairing(system, method)
+    # Rescaling the couplings leaves the eigenbasis alone, so a kernel method
+    # builds it once for the whole sweep.
+    if isinstance(method, RTD):
+        eigensystem = system.system() if isinstance(system, Problem) else system
+        return _rtd_sweep(eigensystem, scales, method, counters, counting)
     if isinstance(system, Problem) and not isinstance(method, NEGF):
-        # Rescaling the couplings leaves the eigenbasis alone, so a kernel
-        # method builds it once for the whole sweep.
         system = system.system()
-    if not isinstance(method, RTD):
-        return [
-            solve(
-                system.with_coupling_scale(scale), method,
-                counters=counters, counting=counting,
-            )
-            for scale in scales
-        ]
+    return [
+        solve(
+            system.with_coupling_scale(scale), method,
+            counters=counters, counting=counting,
+        )
+        for scale in scales
+    ]
 
-    names_and_weights = (
-        _default_counters(system) if counters is None
-        else _counter_arrays(system, counters)
-    )
+
+def _rtd_sweep(
+    system: System,
+    scales: list[float],
+    method: RTD,
+    counters: Mapping[str, Mapping[str, float]] | None,
+    counting: bool,
+) -> list[Result]:
+    """The real-time diagrammatic kernels along a sweep, each order-2 kernel built once."""
+    names_and_weights = _counter_arrays(system, counters)
     scaled = [system.with_coupling_scale(scale) for scale in scales]
     layouts = [_rtd_layout(one, method) for one in scaled]
 
     # One cached order-2 kernel per distinct layout, with the scale it was
-    # built at. Insertion order follows the sweep, so the first point of each
-    # group pays for it.
-    cache: dict[tuple, tuple[float, object]] = {}
+    # built at; ``None`` at order 1. Insertion order follows the sweep, so the
+    # first point of each group pays for it.
+    cache: dict[tuple, tuple[float, Kernel | None]] = {}
     results: list[Result] = []
     for scale, one, layout in zip(scales, scaled, layouts, strict=True):
         first = _rtd_first_order(one, layout)
         key = layout.signature
-        second = None
-        if method.order >= 2:
-            if key not in cache:
-                cache[key] = (scale, _rtd_second_order(one, method, layout, counting))
-            built_at, built = cache[key]
+        if key not in cache:
+            cache[key] = (scale, _rtd_second_order(one, method, layout, counting))
+        built_at, built = cache[key]
+        if built is None or scale == built_at:
+            second = built
+        elif built_at == 0.0 or scale == 0.0:
             # A zero-coupling point cannot seed a group, and cannot be reached
-            # from one either: the ratio is either undefined or infinite. It is
-            # also the one scale whose kernel is free to build.
-            if built_at == 0.0 or scale == 0.0:
-                second = _rtd_second_order(one, method, layout, counting)
-            elif scale == built_at:
-                second = built
-            else:
-                second = built.scaled((scale / built_at) ** 2)
+            # from one either: the ratio is either undefined or infinite. It
+            # is also the one scale whose kernel is free to build.
+            second = _rtd_second_order(one, method, layout, counting)
+        else:
+            second = built.scaled((scale / built_at) ** 2)
         results.append(
             _rtd_result(
                 one, method, names_and_weights, counting, False, "cut",

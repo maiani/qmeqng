@@ -40,10 +40,10 @@ still agrees to machine precision. It shows up only in an observable that feels
 a loop phase no gauge can remove -- which needs a closed loop of complex
 amplitudes (two modes with complex ``hsingle``, or two leads each reaching both
 modes) *and* a method that keeps coherences. A model with real amplitudes, or
-with each lead on a single mode, cannot see it at all, which is why a fluxed
-comparison against QmeQ's Pauli current once looked clean while both conversions
-were wrong. ``tests/test_qmeq_crosscheck.py`` pins them against QmeQ's
-nonsecular Lindblad on a fluxed model, since no rate-level check can.
+with each lead on a single mode, cannot see it at all, and a fluxed comparison
+against QmeQ's Pauli current agrees even with both conversions wrong.
+``tests/test_qmeq_crosscheck.py`` pins them against QmeQ's nonsecular Lindblad
+on a fluxed model, since no rate-level check can.
 
 ## What is deliberately not converted
 
@@ -67,9 +67,7 @@ from typing import Any
 import numpy as np
 
 from .fockspace import FockSpace, Operator
-from .system import Channel, System
-
-SQRT_TWO_PI = float(np.sqrt(2.0 * np.pi))
+from .system import SQRT_TWO_PI, Channel, System
 
 # Arguments that exist in QmeQ and have no counterpart here, with the reason.
 # Accepting and ignoring them is the failure mode this dictionary prevents.
@@ -136,6 +134,7 @@ def _matrix(
 
 
 def _lead_values(value: Any, n_leads: int, name: str) -> np.ndarray:
+    """QmeQ's per-lead ``mulst`` or ``tlst``: a dict, one value for all, or one per lead."""
     if isinstance(value, Mapping):
         out = np.zeros(n_leads, dtype=float)
         for lead, entry in value.items():

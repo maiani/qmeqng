@@ -250,3 +250,29 @@ def test_reduced_kernel_stays_transfer_resolved(system):
     trace = np.zeros(reduced.basis.size)
     trace[reduced.basis.populations] = 1.0
     assert np.abs(trace @ reduced.total).max() < 1e-14
+
+
+def test_the_reduced_laplace_derivative_is_imaginary_on_the_populations(system):
+    """The fold's derivative is stored in the vertices' orientation.
+
+    Every block's ``dK/dz`` is stored as the true derivative divided by
+    ``LAPLACE_ORIENTATION``, and on the population block that is purely
+    imaginary, because a diagram and its index-inverted partner pair as
+    ``d - conj(d)``. The Schur complement ``K_dn R K_nd`` keeps the property
+    only if ``dR/dz`` is stored the same way; in the true orientation its term
+    comes out real and enters the noise as a factor-``i`` error at
+    ``Gamma^3``.
+    """
+    basis = PairBasis.from_charges(system.charges)
+    kernel = first_order_kernel(system, basis)
+    rates = reduction.escape_rates(
+        kernel.total[basis.populations, basis.populations]
+    )
+    mask = reduction.retention_mask(
+        basis, system.energies, rates, mode=reduction.ELIMINATE
+    )
+    reduced, _ = reduction.reduce_kernel(kernel, system.energies, mask)
+    unreduced = kernel.total_derivative[np.ix_(mask, mask)]
+    fold = reduced.total_derivative - unreduced
+    assert np.abs(fold).max() > 1e-6, "too small to be testing anything"
+    assert np.abs(fold.real).max() < 1e-12 * np.abs(fold).max()

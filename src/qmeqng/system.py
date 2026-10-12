@@ -74,10 +74,14 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .fockspace import FockSpace, Operator
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime only
+    from .problem import Problem
 
 # A component below this is not used to fix an eigenvector's phase: dividing by
 # it would amplify roundoff into the phase itself.
@@ -86,6 +90,9 @@ PHASE_TOLERANCE = 256.0 * float(np.finfo(np.float64).eps)
 # Hermiticity and charge-conservation slack, relative to the operator norm.
 STRUCTURE_TOLERANCE = 256.0 * float(np.finfo(np.float64).eps)
 
+# The amplitude normalisation t = C / sqrt(2 pi) of the diagram rules
+# [explainer:eq:trescale]: a convention of the model, applied once, by
+# System.scaled_amplitudes.
 SQRT_TWO_PI = float(np.sqrt(2.0 * np.pi))
 
 
@@ -196,15 +203,19 @@ class Channel:
 
         Parameters
         ----------
-        modes
-            The mode names, in the order the vector should follow --
-            normally ``space.modes``.
+        space
+            The Fock space whose mode order the vector follows.
 
         Returns
         -------
         numpy.ndarray
-            Complex, ``(len(modes),)``; zero where this channel names no
+            Complex, ``(space.n_modes,)``; zero where this channel names no
             coupling.
+
+        Raises
+        ------
+        FockSpaceError
+            If the coupling names a mode the space does not have.
         """
         vector = np.zeros(space.n_modes, dtype=complex)
         for mode, value in self.coupling.items():
@@ -374,13 +385,7 @@ class System:
                 )
             if not np.all(np.isfinite(couplings)):
                 raise SystemError("single-particle couplings must be finite")
-        if n_channels == 0:
-            raise SystemError(
-                "a system needs at least one channel; with none the generator "
-                "is zero and every state is stationary"
-            )
-        if len(set(self.channel_names)) != n_channels:
-            raise SystemError("channel names must be unique")
+        _check_channel_names(self.channel_names)
         # Positive *and* finite. `inf > 0` passes an ordinary positivity test,
         # and an infinite temperature then produces a current of 1e-18 -- a
         # number a caller would read as a physical result rather than as an
@@ -400,7 +405,7 @@ class System:
         if not np.all(np.isfinite(self.energies)):
             raise SystemError("energies must be finite")
         if self.charges is None:
-            _check_state_order(self.energies, self.parities, "parity")
+            _check_state_order(self.energies, self._parities(), "parity")
         else:
             _check_state_order(self.energies, self.charges, "charge")
             derived = np.asarray(self.charges) % 2
@@ -455,7 +460,8 @@ class System:
         Returns
         -------
         int
-            One per :class:`Channel` given.
+            One per :class:`Channel`, a :class:`SuperconductingChannel`'s two
+            components counted separately.
         """
         return len(self.channel_names)
 
@@ -499,7 +505,8 @@ class System:
             :attr:`amplitudes`.
         """
         if self.charges is None:
-            return self.parities[:, None] != self.parities[None, :]
+            parities = self._parities()
+            return parities[:, None] != parities[None, :]
         return self.charges[:, None] == self.charges[None, :] + 1
 
     @property
@@ -518,7 +525,13 @@ class System:
         """
         if self.charges is not None and self.pairing is None:
             return Sectors("charge", self.charges)
-        return Sectors("parity", self.parities)
+        return Sectors("parity", self._parities())
+
+    def _parities(self) -> np.ndarray:
+        """``parities``, never ``None`` once constructed: the shape check refuses
+        a system with neither labels, and charges set it to themselves mod 2."""
+        assert self.parities is not None
+        return self.parities
 
     @property
     def charge_sectors(self) -> dict[int, np.ndarray]:
@@ -557,7 +570,7 @@ class System:
 
         Raises
         ------
-        KeyError
+        SystemError
             If no channel carries that name.
         """
         try:
@@ -700,9 +713,12 @@ class System:
         Raises
         ------
         SystemError
-            If ``hamiltonian`` is not Hermitian, or does not commute with
-            the parity, or the paired channels break the conditions of
-            :attr:`pairing`.
+            If ``hamiltonian`` is not Hermitian or not finite, or does not
+            commute with the parity, if there is no channel, a channel name
+            repeats or an entry is not a channel, or the paired channels break
+            the conditions of :attr:`pairing`.
+        FockSpaceError
+            If a channel couples to a mode ``space`` does not have.
 
         Warns
         -----
@@ -728,8 +744,8 @@ class System:
             raise SystemError(f"hamiltonian is not Hermitian: error {asymmetry:.3e}")
         matrix = 0.5 * (matrix + matrix.conj().T)
 
-        # Conserving the number conserves the parity, so a number-conserving
-        # Hamiltonian is checked once, exactly as it always was.
+        # Conserving the number conserves the parity, so the parity is checked
+        # only when the number is not conserved.
         number = space.number.matrix
         leakage = float(np.linalg.norm(matrix @ number - number @ matrix, ord=2))
         symmetry = "charge"
@@ -743,7 +759,7 @@ class System:
                 )
             symmetry = "parity"
 
-        channels, pairing, band_offset = _flatten_channels(channels)
+        resolved = _resolve_channels(channels, space)
         energies, vectors, labels = _diagonalise_by_sector(space, matrix, symmetry)
         creation = [
             vectors.conj().T @ space.cdag(mode).matrix @ vectors
@@ -754,10 +770,9 @@ class System:
         # creator is exactly zero off the blocks a creation connects: no mask
         # is needed to make the result satisfy the creation-support check.
         amplitudes = np.zeros(
-            (len(channels), energies.size, energies.size), dtype=complex
+            (len(resolved.names), energies.size, energies.size), dtype=complex
         )
-        for index, channel in enumerate(channels):
-            weights = channel.amplitude_vector(space)
+        for index, weights in enumerate(resolved.couplings):
             for mode, weight in enumerate(weights):
                 if weight != 0.0:
                     amplitudes[index] += weight * creation[mode]
@@ -767,17 +782,13 @@ class System:
             charges=labels if symmetry == "charge" else None,
             parities=labels if symmetry == "parity" else None,
             amplitudes=amplitudes,
-            mu=np.array([channel.mu for channel in channels], dtype=float),
-            temperature=np.array(
-                [channel.temperature for channel in channels], dtype=float
-            ),
-            channel_names=tuple(channel.name for channel in channels),
+            mu=resolved.mu,
+            temperature=resolved.temperature,
+            channel_names=resolved.names,
             eigenvectors=vectors,
-            couplings=np.asarray([
-                channel.amplitude_vector(space) for channel in channels
-            ], dtype=complex).reshape(len(channels), space.n_modes),
-            pairing=pairing,
-            band_offset=band_offset,
+            couplings=resolved.couplings,
+            pairing=resolved.pairing,
+            band_offset=resolved.band_offset,
         )
 
     # -- observables -------------------------------------------------------
@@ -807,6 +818,62 @@ class System:
         return self.eigenvectors.conj().T @ matrix @ self.eigenvectors
 
 
+@dataclass(frozen=True, slots=True)
+class _ResolvedChannels:
+    """Channel entries laid out on a Fock space's modes, one row per channel.
+
+    What :class:`System` and :class:`~qmeqng.problem.Problem` both store: the
+    names, ``mu``, ``T`` and ``g_{c,p}`` of every channel, a superconductor's
+    two components included, and the pairing arrays of the "Pairing"
+    convention.
+    """
+
+    names: tuple[str, ...]
+    mu: np.ndarray
+    temperature: np.ndarray
+    couplings: np.ndarray
+    pairing: np.ndarray | None
+    band_offset: np.ndarray | None
+
+
+def _resolve_channels(
+    entries: Sequence[Channel | SuperconductingChannel], space: FockSpace,
+) -> _ResolvedChannels:
+    """Flatten channel entries and lay them out on ``space``'s modes.
+
+    Raises :class:`SystemError` for no channel, a repeated name or an entry
+    that is not a channel, and :class:`~qmeqng.fockspace.FockSpaceError` for a
+    coupling to a mode ``space`` does not have.
+    """
+    channels, pairing, band_offset = _flatten_channels(entries)
+    names = tuple(channel.name for channel in channels)
+    _check_channel_names(names)
+    couplings = np.array(
+        [channel.amplitude_vector(space) for channel in channels], dtype=complex,
+    ).reshape(len(channels), space.n_modes)
+    return _ResolvedChannels(
+        names=names,
+        mu=np.array([channel.mu for channel in channels], dtype=float),
+        temperature=np.array(
+            [channel.temperature for channel in channels], dtype=float
+        ),
+        couplings=couplings,
+        pairing=pairing,
+        band_offset=band_offset,
+    )
+
+
+def _check_channel_names(names: Sequence[str]) -> None:
+    """At least one channel, and no name twice: results are keyed by name."""
+    if not names:
+        raise SystemError(
+            "at least one channel is needed; with none the generator is "
+            "zero and every state is stationary"
+        )
+    if len(set(names)) != len(names):
+        raise SystemError(f"channel names must be unique, got {list(names)}")
+
+
 def _flatten_channels(
     entries: Sequence[Channel | SuperconductingChannel],
 ) -> tuple[list[Channel], np.ndarray | None, np.ndarray | None]:
@@ -818,8 +885,13 @@ def _flatten_channels(
             if entry.delta != 0.0:
                 pairs.append((len(channels), complex(entry.delta), float(entry.zeeman)))
             channels.extend(entry.channels())
-        else:
+        elif isinstance(entry, Channel):
             channels.append(entry)
+        else:
+            raise SystemError(
+                "a channel entry is a Channel or a SuperconductingChannel, got "
+                f"{type(entry).__name__}"
+            )
     if not pairs:
         return channels, None, None
     pairing = np.zeros((len(channels), len(channels)), dtype=complex)
@@ -832,7 +904,7 @@ def _flatten_channels(
     return channels, pairing, band_offset
 
 
-def _check_pairing(system: System) -> None:
+def _check_pairing(system: System | Problem) -> None:
     """What ``pairing`` must satisfy to describe superconducting reservoirs.
 
     Only what is ill posed is refused: a gap that is not finite, a symmetric

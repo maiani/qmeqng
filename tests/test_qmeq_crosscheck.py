@@ -384,6 +384,39 @@ def _biased_two_level(scale: float, temperatures: tuple[float, float]) -> dict:
     return model
 
 
+def qmeq_noise(model) -> float:
+    """QmeQ's ``pyRTDnoise`` zero-frequency noise of lead 0, same conventions."""
+    builder = qmeq.Builder(
+        **model, dband=1.0e6, kerntype="pyRTDnoise", itype=1, countingleads=(0,),
+    )
+    builder.solve()
+    return float(np.real(builder.appr.current_noise[1]))
+
+
+@pytest.mark.parametrize("phases", [False, True], ids=["real", "flux"])
+def test_the_second_order_noise_matches_qmeq(phases):
+    """``RTD2`` noise, memory term included, against QmeQ's ``pyRTDnoise``.
+
+    The memory term ``I_A B_B + I_B B_A`` reads ``dK/dz`` of the four-vertex
+    block and of the elimination fold, and both enter at ``Gamma^3``, so an
+    error there leaves every order test against the exact reference intact.
+    It is defined exactly by the truncated kernel's pole all the same, so two
+    implementations must agree to the accuracy of their integrals: roundoff
+    with real amplitudes, and QmeQ's pole expansion of ``Im J`` with a flux.
+    A difference scaling as ``Gamma^2`` relative to the noise is two errors in
+    ``dK/dz`` (docs/derivations.md, section 4.9), not a freedom.
+    """
+    tolerance = 1e-9 if phases else 1e-12
+    for scale in SECOND_ORDER_SCALES:
+        model = _two_level(scale, phases=phases)
+        system = system_from_qmeq(**model)
+        mine = float(ng.solve(system, ng.RTD(order=2)).noise_array[0, 0])
+        theirs = qmeq_noise(model)
+        assert abs(mine - theirs) < tolerance * abs(theirs), (
+            f"scale {scale}: {mine!r} vs {theirs!r}"
+        )
+
+
 def test_the_second_order_kernels_agree_at_a_thermal_bias():
     """The strongest independent check available on the thermal-bias path.
 

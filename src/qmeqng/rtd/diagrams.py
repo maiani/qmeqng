@@ -18,12 +18,13 @@ acts first on the initial density matrix, vertex ``2X`` last. Each vertex carrie
 
 ``X`` lines pair the vertices, each line joining two vertices of the same channel
 and opposite ``eta``. The outer branches are fixed, ``p_1 = p_{2X} = +1``, and
-``eta_1 = +1``; flipping them is the four-partner insertion
+``eta_1 = +1``; flipping the outer branches is the four-partner insertion
 [explainer:eq:fourpartners], and inverting every index at once conjugates the
-whole diagram, which is recovered by taking twice the real part
-[explainer:eq:labelset].
+whole diagram, so fixing ``eta_1`` keeps one diagram of each conjugate pair
+[explainer:eq:labelset] and the assembly adds the other
+[explainer:eq:inversionpartner].
 
-## The five derived rules, each of which was a bug at some point
+## The five derived rules
 
 Everything else follows, and this module is where each rule is written exactly
 once:
@@ -37,7 +38,7 @@ once:
    at that cut, and nothing simpler. It equals ``E_{nu_k} - E_i`` only when every
    vertex so far has been on the ket branch; [explainer:eq:cutenergies] states
    that special case as though it were general, and 8 of the 12 order-2 blocks
-   violate it. This was one of the three silent errors in this lineage.
+   violate it.
 
 3. **Charges.** The moved index changes charge by ``p_k eta_k``. That single
    product reproduces the whole 12-row charge table of
@@ -67,8 +68,7 @@ leaves two families, nested and crossed, which is why solvers have exactly two
 integral families and not three.
 
 The counts this produces -- 16 families at order 2, 640 at order 3, 37888 at
-order 4 -- are asserted in ``tests/test_rtd_diagrams.py``. The order-2 count was
-checked independently against the block table before that table was deleted.
+order 4 -- are asserted in ``tests/test_rtd_diagrams.py``.
 """
 from __future__ import annotations
 
@@ -110,9 +110,8 @@ def perfect_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
         for sub in perfect_matchings(len(remaining)):
             matchings.append(
                 ((first, partner),)
-                + tuple(
-                    tuple(sorted((relabel[a], relabel[b]))) for a, b in sub
-                )
+                # ``relabel`` is increasing, so each relabelled pair stays ordered.
+                + tuple((relabel[a], relabel[b]) for a, b in sub)
             )
     return [tuple(sorted(matching)) for matching in matchings]
 
@@ -188,6 +187,14 @@ def is_irreducible(
         ``True`` when every internal cut is crossed.
     """
     return all(crossed_cuts(matching, n_vertices))
+
+
+def _irreducible_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
+    """The matchings of :func:`perfect_matchings` that pass rule (R5)."""
+    return [
+        matching for matching in perfect_matchings(n_vertices)
+        if is_irreducible(matching, n_vertices)
+    ]
 
 
 @dataclass(frozen=True)
@@ -462,7 +469,7 @@ def families(order: int) -> tuple[DiagramFamily, ...]:
     Parameters
     ----------
     order
-        The diagram order; ``order`` vertices pairs is ``2 * order``.
+        The diagram order; the vertex count is ``2 * order``.
 
     Returns
     -------
@@ -473,9 +480,7 @@ def families(order: int) -> tuple[DiagramFamily, ...]:
         raise ValueError("the RTD order is at least 1")
     n_vertices = 2 * order
     result = []
-    for matching in perfect_matchings(n_vertices):
-        if not is_irreducible(matching, n_vertices):
-            continue
+    for matching in _irreducible_matchings(n_vertices):
         inner_branches = product((+1, -1), repeat=n_vertices - 2)
         orientations = product((+1, -1), repeat=order - 1)
         for inner, rest in product(inner_branches, orientations):
@@ -525,9 +530,7 @@ def coherence_families(order: int) -> tuple[DiagramFamily, ...]:
         raise ValueError("the RTD order is at least 1")
     n_vertices = 2 * order
     result = []
-    for matching in perfect_matchings(n_vertices):
-        if not is_irreducible(matching, n_vertices):
-            continue
+    for matching in _irreducible_matchings(n_vertices):
         for branch in product((+1, -1), repeat=n_vertices):
             for rest in product((+1, -1), repeat=order - 1):
                 for coherent_column, coherent_row in (
@@ -560,9 +563,5 @@ def family_count(order: int) -> int:
         How many irreducible families the rules give, without building them.
     """
     n_vertices = 2 * order
-    irreducible = sum(
-        1
-        for matching in perfect_matchings(n_vertices)
-        if is_irreducible(matching, n_vertices)
-    )
+    irreducible = len(_irreducible_matchings(n_vertices))
     return irreducible * 2 ** (n_vertices - 2) * 2 ** (order - 1)

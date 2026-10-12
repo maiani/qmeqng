@@ -30,20 +30,22 @@ Hermitian-conjugate entry instead, and ``Im v`` is physical.
 
 ## Where z enters, and why the derivative is imaginary
 
-Each cut resolvent is ``1 / (z + i[dE_cut + sum eta omega])``. Factoring out the
-``i`` shows that ``z`` shifts every cut energy by ``-i z``, so in the
-dimensionless arguments the shift is ``-i z / T`` -- **uniform across all three
-cuts**, which is exactly the tangent direction ``integrals.direct_with_shift``
-seeds. Pairing the diagram with its index-inverted partner, whose Laplace
-argument is ``-z*``, gives, on the population block,
+Each cut resolvent is ``1 / (z + i[dE_cut + sum eta omega])``
+``= -i / (dE_cut - zeta + sum eta omega)`` with ``zeta = i z`` the energy-like
+Laplace variable, so ``zeta`` shifts every cut energy by ``-zeta`` --
+**uniformly across all three cuts**, which is the tangent direction the
+integrals are seeded with. The kernel stores ``d/dzeta = -i d/dz``
+[explainer:eq:zorientation], which per diagram is ``d = -s A dJ/dE``. In
+``zeta`` the index-inverted partner's argument is ``-zeta*``, so it contributes
+``-conj(d)``, and on the population block the pair is
 
-    dv/dz = 2 i Im{ A dJ/dz } = -(2 i pi / T^2) s Re{A} dJhat/d delta
+    d - conj(d) = -2 i s [Re{A} dJ''/dE + Im{A} dJ'/dE]
 
-so the second-order contribution to ``dK/dz`` is **purely imaginary** there.
-That is a structural property worth asserting rather than discovering: a real
-part in it means the orientation of the Laplace derivative has been taken as
-``d/dz`` where the kernel wanted ``-i d/dz``, which is one of the three
-convention errors this lineage has actually shipped (AGENTS.md, E7).
+so the second-order contribution to ``dK/dzeta`` is **purely imaginary** there,
+as the first-order one is. That is a structural property worth asserting
+rather than discovering: a real part in it means the Laplace derivative has
+been taken as ``d/dz`` where the kernel wanted ``-i d/dz``, an error whose
+numbers otherwise look plausible [explainer:eq:zorientation].
 
 ## Insertion
 
@@ -101,7 +103,7 @@ import numpy as np
 
 from ..kernel import EnergyMoments, Kernel, PairBasis
 from .contact import contact_moments
-from ..system import System
+from ..system import System, SystemError
 from . import diagrams, integrals, unequal_integrals
 
 # Amplitude products below this are dropped. It is a convergence parameter, not
@@ -110,8 +112,8 @@ from . import diagrams, integrals, unequal_integrals
 # the temperature squared, which is what the integrals divide by.
 AMPLITUDE_FLOOR_SCALE = 1.0e-20
 
-# Rows evaluated in one call to the closed forms. The whole point of the table
-# is that this is large; see AGENTS.md on where the time goes.
+# ``(p_1, p_last)`` of the four-partner insertion: one evaluated population
+# diagram fills the four entries these select [explainer:eq:fourpartners].
 OUTER_BRANCHES = ((+1, +1), (+1, -1), (-1, +1), (-1, -1))
 
 # An imaginary part of the amplitude product this small, relative to the largest
@@ -374,7 +376,7 @@ def line_integrals(
 
 def _evaluate(
     rows: Sequence[DiagramRows], temperature: float, counting: bool,
-    unequal: bool = False,
+    unequal: bool = False, coherent: bool = False,
 ):
     """Evaluate every row's diagram value and Laplace derivative.
 
@@ -388,46 +390,37 @@ def _evaluate(
     Summed with its partner at a population entry these reduce to the familiar
     ``2 s [Re(A) J' - Im(A) J'']`` and ``-2i s [Re(A) dJ''/dE + Im(A) dJ'/dE]``.
 
-    ``J''`` is multiplied by ``Im(A)``, which is exactly zero for a real
-    Hamiltonian, and ``dJ''/dE`` is needed only when counting. So one of the
-    four quadrants does not want ``J''`` at all, and the dispatch is that
-    quadrant against the other three.
+    At a population entry ``J''`` is multiplied by ``Im(A)``, which is exactly
+    zero for a real Hamiltonian, and ``dJ''/dE`` is needed only when counting.
+    At a **coherence** entry the partner lands in a different element, so
+    ``v = s A (J' + i J'')`` keeps ``i s A J''`` even with real ``A``: it is
+    the second-order shift of the coherences, and dropping it makes a real
+    gauge disagree with every complex one ``[explainer:eq:inversioncollapse]``.
+    ``coherent`` says the rows are coherence-indexed.
 
-    **It is not wanted** -- real amplitudes, no counting -- the
-    equal-temperature closed forms of :mod:`qmeqng.rtd.integrals` evaluate
+    **It is not wanted** -- population rows, real amplitudes, no counting --
+    the equal-temperature closed forms of :mod:`qmeqng.rtd.integrals` evaluate
     ``J'`` alone and ``J''`` is never formed.
 
-    **It is wanted** -- a flux, or counting, or a thermal bias --
+    **It is wanted** -- coherence rows, a flux, counting, or a thermal bias --
     :mod:`qmeqng.rtd.unequal_integrals` supplies both halves from one
     evaluation of ``M^-`` [explainer:eq:specialisation,
     explainer:eq:imagpart], cutoff free. At a thermal bias there is no choice;
     at one temperature it is simply the cheaper of the two, because the
-    alternative is to evaluate ``J'`` and ``J''`` separately and the second of
-    those has no closed form outside this module.
+    alternative is to evaluate ``J'`` and ``J''`` separately, and ``J''`` has
+    no closed form outside that module.
 
     Measured on a 16-state, 4-channel point (``scripts/benchmark.py``), the
     quadrant that skips ``J''`` runs about eight times faster than routing it
     through ``M^-`` would; the other three run 1.2-1.4 times faster through
-    ``M^-`` than through the pole expansion this dispatch replaced.
+    ``M^-`` than through the pole expansion of
+    :mod:`qmeqng.rtd.pole_integrals`.
 
-    :mod:`qmeqng.rtd.pole_integrals` is therefore no longer on any production
-    path. It stays because it is the *independent* evaluation of ``J''`` that
-    grades [explainer:eq:imagpart] -- up to the regularisation constant of
-    [explainer:eq:polecutoff] -- in ``tests/test_rtd_unequal.py``, the same
-    role :mod:`qmeqng.rtd.integrals` keeps for ``J'`` at a thermal bias.
-
-    ## Where z enters, and why the derivative is imaginary
-
-    Each cut resolvent is ``1 / (z + i[dE_cut + sum eta omega])``. Factoring
-    out the ``i`` shows that ``z`` shifts every cut energy by ``-i z``, so the
-    shift is **uniform across all three cuts**, which is the tangent direction
-    the integrals are seeded with. Pairing the diagram with its index-inverted
-    partner, whose Laplace argument is ``-z*``, makes the second-order
-    contribution to ``dK/dz`` **purely imaginary**. That is a structural
-    property worth asserting rather than discovering: a real part in it means
-    the orientation of the Laplace derivative has been taken as ``d/dz`` where
-    the kernel wanted ``-i d/dz``, which is one of the three convention errors
-    this lineage has actually shipped (AGENTS.md, E7).
+    :mod:`qmeqng.rtd.pole_integrals` is on no production path. It is the
+    *independent* evaluation of ``J''`` that grades [explainer:eq:imagpart] --
+    up to the regularisation constant of [explainer:eq:polecutoff] -- in
+    ``tests/test_rtd_unequal.py``, as :mod:`qmeqng.rtd.integrals` grades
+    ``J'``. Why the derivative carries ``-s A`` is in the module docstring.
     """
     values: list[np.ndarray] = []
     derivatives: list[np.ndarray] = []
@@ -444,13 +437,12 @@ def _evaluate(
         def stack(name):
             return np.concatenate([getattr(row, name) for row in selected])
 
-        branch = stack("branch_middle")
-        signs = np.concatenate([
-            np.full(row.size, float(row.family.sign)) for row in selected
-        ])
         def stack_lines(name):
             return np.concatenate([getattr(row, name) for row in selected], axis=1)
 
+        signs = np.concatenate([
+            np.full(row.size, float(row.family.sign)) for row in selected
+        ])
         real = stack("amplitude_real")
         imaginary = stack("amplitude_imag")
 
@@ -472,7 +464,7 @@ def _evaluate(
         # it and multiplying by zero. A thermal bias leaves no choice: the Bose
         # identity the closed forms rest on needs one exponential scale
         # [explainer:sec:dTbreaks].
-        if unequal or counting or phased:
+        if unequal or counting or phased or coherent:
             integral, integral_shift = line_integrals(
                 exchange,
                 stack_lines("cut_energies"),
@@ -484,7 +476,7 @@ def _evaluate(
             )
         else:
             integral = (math.pi / temperature) * closed_form(
-                branch, stack("x"), stack("g"), stack("y")
+                stack("branch_middle"), stack("x"), stack("g"), stack("y")
             ) + 0.0j
             integral_shift = None
 
@@ -635,12 +627,55 @@ def _add_derivative(
 ) -> None:
     """Scatter Laplace derivatives. The partner is ``-conj(v)``.
 
-    The inverted diagram carries Laplace argument ``-z*``, so the pair
-    differentiates to ``d - conj(d)`` rather than ``d + conj(d)``. On the
+    The inverted diagram carries the energy-like Laplace argument ``-zeta*``,
+    so the pair differentiates to ``d - conj(d)`` rather than ``d + conj(d)``
+    in ``d/dzeta``, the derivative the kernel stores. On the
     population block that is purely imaginary, which is the structural
     property the module docstring asks to be asserted rather than discovered.
     """
     _add_with_inverse(block, rows, columns, values, mirror, -1)
+
+
+def _evaluated_rows(
+    rows: Sequence[DiagramRows], values: list[np.ndarray],
+    derivatives: list[np.ndarray],
+):
+    """Each row with its slice of :func:`_evaluate`'s output.
+
+    :func:`_evaluate` concatenates the direct rows, then the exchange rows, in
+    the order given; this walks them in that same order.
+    """
+    for slot, topology in enumerate((diagrams.DIRECT, diagrams.EXCHANGE)):
+        start = 0
+        for row in rows:
+            if row.family.topology != topology:
+                continue
+            stop = start + row.size
+            yield row, values[slot][start:stop], derivatives[slot][start:stop]
+            start = stop
+
+
+def _transfer_key(
+    row: DiagramRows, n_channels: int, outer: tuple[int, int]
+) -> tuple[int, ...]:
+    """The transfer vector of a row's diagram, with outer branches ``outer``.
+
+    Each line adds what it moves to its own channel [explainer:eq:linetransfer].
+    """
+    transfer = [0] * n_channels
+    for line in range(len(row.family.matching)):
+        transfer[row.channels[line]] += row.family.line_transfer(line, outer)
+    return tuple(transfer)
+
+
+def _block(
+    store: dict[tuple[int, ...], np.ndarray], transfer: tuple[int, ...],
+    size: int,
+) -> np.ndarray:
+    """``store[transfer]``, created as a zero ``(size, size)`` block if absent."""
+    if transfer not in store:
+        store[transfer] = np.zeros((size, size), dtype=complex)
+    return store[transfer]
 
 
 def population_block(
@@ -676,9 +711,16 @@ def population_block(
     amplitude_floor
         Drop diagram rows whose amplitude product falls below this.
     temperature
-        The shared temperature, or ``None`` to read each channel's own.
+        The scale of the dimensionless cut arguments of the equal-temperature
+        closed forms; unused at a thermal bias, where each line carries its own.
     unequal
         Route to :mod:`qmeqng.rtd.unequal_integrals`.
+    lead_blocks
+        ``(n_channels, size, size)``, accumulated in place: the kernel resolved
+        by the channel of its leftmost vertex, or ``None`` to skip it.
+    energy_moments
+        :class:`~qmeqng.kernel.EnergyMoments` accumulated in place, or ``None``
+        to skip the device-energy counting field.
 
     Returns
     -------
@@ -701,73 +743,45 @@ def population_block(
     blocks: dict[tuple[int, ...], np.ndarray] = {}
     derivative_blocks: dict[tuple[int, ...], np.ndarray] = {}
     size = basis.size
-
-    def target(store: dict, transfer: tuple[int, ...]) -> np.ndarray:
-        if transfer not in store:
-            store[transfer] = np.zeros((size, size), dtype=complex)
-        return store[transfer]
-
     mirror = basis.conjugate_permutation
-    offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
-    grouped = {
-        diagrams.DIRECT: [row for row in rows if row.family.topology == diagrams.DIRECT],
-        diagrams.EXCHANGE: [
-            row for row in rows if row.family.topology == diagrams.EXCHANGE
-        ],
-    }
-    slot = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 1}
-
-    for topology, selected in grouped.items():
-        value_block = values[slot[topology]]
-        derivative_block = derivatives[slot[topology]]
-        for row in selected:
-            start = offsets[topology]
-            stop = start + row.size
-            offsets[topology] = stop
-            value = value_block[start:stop]
-            derivative = derivative_block[start:stop]
-            family = row.family
-            for outer in OUTER_BRANCHES:
-                first_branch, last_branch = outer
-                column_label = 0 if first_branch > 0 else 1
-                row_label = family.row_plus if last_branch > 0 else family.row_minus
-                sign = float(last_branch)
-                # Populations occupy the first n_populations basis slots, so a
-                # state index is its own position in the pair basis.
-                columns = row.states[column_label]
-                target_rows = row.states[row_label]
-                transfer = [0] * system.n_channels
-                for line in range(len(family.matching)):
-                    transfer[row.channels[line]] += family.line_transfer(
-                        line, outer
-                    )
-                key = tuple(transfer)
+    for row, value, derivative in _evaluated_rows(rows, values, derivatives):
+        family = row.family
+        for outer in OUTER_BRANCHES:
+            first_branch, last_branch = outer
+            column_label = 0 if first_branch > 0 else 1
+            row_label = family.row_plus if last_branch > 0 else family.row_minus
+            sign = float(last_branch)
+            # Populations occupy the first n_populations basis slots, so a
+            # state index is its own position in the pair basis.
+            columns = row.states[column_label]
+            target_rows = row.states[row_label]
+            transfer = _transfer_key(row, system.n_channels, outer)
+            _add_value(
+                _block(blocks, transfer, size), target_rows, columns,
+                sign * value, mirror,
+            )
+            if lead_blocks is not None:
+                # Vertices are ordered from the initial (rightmost) to the
+                # final (leftmost) one.  The latter assigns W_alpha in the
+                # local-conservation current identity.
+                lead = row.channels[family.line_of_vertex[-1]]
                 _add_value(
-                    target(blocks, key), target_rows, columns,
+                    lead_blocks[lead], target_rows, columns,
                     sign * value, mirror,
                 )
-                if lead_blocks is not None:
-                    # Vertices are ordered from the initial (rightmost) to the
-                    # final (leftmost) one.  The latter assigns W_alpha in the
-                    # local-conservation current identity.
-                    lead = row.channels[family.line_of_vertex[-1]]
-                    _add_value(
-                        lead_blocks[lead], target_rows, columns,
-                        sign * value, mirror,
-                    )
-                _add_derivative(
-                    target(derivative_blocks, key), target_rows, columns,
-                    sign * derivative, mirror,
+            _add_derivative(
+                _block(derivative_blocks, transfer, size), target_rows,
+                columns, sign * derivative, mirror,
+            )
+            if energy_moments is not None:
+                _add_energy_moments(
+                    energy_moments, target_rows, columns, sign * value,
+                    sign * derivative,
+                    _energy_phases(
+                        row, system.energies, system.n_channels, outer
+                    ),
+                    transfer, mirror, counting,
                 )
-                if energy_moments is not None:
-                    _add_energy_moments(
-                        energy_moments, target_rows, columns, sign * value,
-                        sign * derivative,
-                        _energy_phases(
-                            row, system.energies, system.n_channels, outer
-                        ),
-                        transfer, mirror, counting,
-                    )
 
     return blocks, derivative_blocks
 
@@ -835,7 +849,7 @@ def coherence_blocks(
     retained
         Basis positions of the coherences the reduction keeps, which decides
         which slices are worth building.
-    counting, amplitude_floor, temperature, unequal
+    counting, amplitude_floor, temperature, unequal, lead_blocks, energy_moments
         As :func:`population_block`.
 
     Returns
@@ -859,12 +873,7 @@ def coherence_blocks(
     lookup = basis.index
     mirror = basis.conjugate_permutation
 
-    def target(store: dict, transfer: tuple[int, ...]) -> np.ndarray:
-        if transfer not in store:
-            store[transfer] = np.zeros((size, size), dtype=complex)
-        return store[transfer]
-
-    rows: list[tuple[DiagramRows, tuple[int, int], tuple[int, int]]] = []
+    rows: list[DiagramRows] = []
     for family in diagrams.coherence_families(2):
         # The outer labels are pinned to retained pairs; an end that is not
         # coherent keeps its population label and is not pinned at all.
@@ -889,79 +898,65 @@ def coherence_blocks(
                         temperature, pinned,
                     )
                     if built is not None:
-                        rows.append((built, row_pair, column_pair))
+                        rows.append(built)
 
     if not rows:
         return blocks, derivative_blocks
 
     values, derivatives = _evaluate(
-        [row for row, _, _ in rows], temperature, counting, unequal
+        rows, temperature, counting, unequal, coherent=True,
     )
-    slot = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 1}
-    offsets = {diagrams.DIRECT: 0, diagrams.EXCHANGE: 0}
-    for topology in (diagrams.DIRECT, diagrams.EXCHANGE):
-        value_block = values[slot[topology]]
-        derivative_block = derivatives[slot[topology]]
-        for row, _, _ in (r for r in rows if r[0].family.topology == topology):
-            start = offsets[topology]
-            stop = start + row.size
-            offsets[topology] = stop
-            family = row.family
+    for row, value, derivative in _evaluated_rows(rows, values, derivatives):
+        family = row.family
+        row_ket = row.states[family.row_ket]
+        row_bra = row.states[family.row_bra]
+        column_ket = row.states[family.column_ket]
+        column_bra = row.states[family.column_bra]
 
-            row_ket = row.states[family.row_ket]
-            row_bra = row.states[family.row_bra]
-            column_ket = row.states[family.column_ket]
-            column_bra = row.states[family.column_bra]
+        # Drop the entries the population block already owns: a relaxed end
+        # whose two labels landed on the same state is a closed diagram.
+        keep = np.ones(row.size, dtype=bool)
+        if family.coherent_row:
+            keep &= row_ket != row_bra
+        if family.coherent_column:
+            keep &= column_ket != column_bra
+        if not keep.any():
+            continue
 
-            # Drop the entries the population block already owns: a relaxed end
-            # whose two labels landed on the same state is a closed diagram.
-            keep = np.ones(row.size, dtype=bool)
-            if family.coherent_row:
-                keep &= row_ket != row_bra
-            if family.coherent_column:
-                keep &= column_ket != column_bra
-            if not keep.any():
-                continue
+        positions = np.array([
+            lookup[(int(a), int(b))]
+            for a, b in zip(row_ket[keep], row_bra[keep])
+        ])
+        columns = np.array([
+            lookup[(int(a), int(b))]
+            for a, b in zip(column_ket[keep], column_bra[keep])
+        ])
 
-            positions = np.array([
-                lookup[(int(a), int(b))]
-                for a, b in zip(row_ket[keep], row_bra[keep])
-            ])
-            columns = np.array([
-                lookup[(int(a), int(b))]
-                for a, b in zip(column_ket[keep], column_bra[keep])
-            ])
-
-            transfer = [0] * system.n_channels
-            for line in range(len(family.matching)):
-                transfer[row.channels[line]] += family.line_transfer(
-                    line, (family.branch[0], family.branch[-1])
-                )
-            key = tuple(transfer)
-            sign = float(family.branch[-1])
-            _add_value(
-                target(blocks, key), positions, columns,
-                sign * value_block[start:stop][keep], mirror,
+        transfer = _transfer_key(
+            row, system.n_channels, (family.branch[0], family.branch[-1])
+        )
+        sign = float(family.branch[-1])
+        kept_value = sign * value[keep]
+        kept_derivative = sign * derivative[keep]
+        _add_value(
+            _block(blocks, transfer, size), positions, columns, kept_value,
+            mirror,
+        )
+        if lead_blocks is not None:
+            lead = row.channels[family.line_of_vertex[-1]]
+            _add_value(lead_blocks[lead], positions, columns, kept_value, mirror)
+        if counting:
+            _add_derivative(
+                _block(derivative_blocks, transfer, size), positions, columns,
+                kept_derivative, mirror,
             )
-            if lead_blocks is not None:
-                lead = row.channels[family.line_of_vertex[-1]]
-                _add_value(
-                    lead_blocks[lead], positions, columns,
-                    sign * value_block[start:stop][keep], mirror,
-                )
-            if counting:
-                _add_derivative(
-                    target(derivative_blocks, key), positions, columns,
-                    sign * derivative_block[start:stop][keep], mirror,
-                )
-            if energy_moments is not None:
-                _add_energy_moments(
-                    energy_moments, positions, columns,
-                    sign * value_block[start:stop][keep],
-                    sign * derivative_block[start:stop][keep],
-                    _energy_phases(row, system.energies, system.n_channels)[:, keep],
-                    transfer, mirror, counting,
-                )
+        if energy_moments is not None:
+            _add_energy_moments(
+                energy_moments, positions, columns, kept_value,
+                kept_derivative,
+                _energy_phases(row, system.energies, system.n_channels)[:, keep],
+                transfer, mirror, counting,
+            )
     return blocks, derivative_blocks
 
 
@@ -1039,6 +1034,11 @@ def second_order_kernel(
         Transfer-resolved blocks and their Laplace derivatives.
     """
     if basis is None:
+        if system.charges is None:
+            raise SystemError(
+                "the RTD kernels need charge sectors, and this system's "
+                "Hamiltonian does not conserve the particle number"
+            )
         basis = PairBasis.from_charges(system.charges)
     unequal = not system.equal_temperatures
     # The equal-temperature path's one scale. At a thermal bias it sets only

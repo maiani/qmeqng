@@ -93,8 +93,9 @@ four terms cancel in pairs under the trace at every ``z``
 [explainer:eq:tracepres].
 
 RTD1 assembled this way **is** the nonsecular Born--Markov (Redfield) generator:
-the arithmetic mean ``pi[f(u_1) + f(u_2)]`` is [explainer:eq:arith] and the
-``i dphi`` terms are ``-i[H_LS, rho]``. That is why this package has no separate
+the arithmetic mean ``pi[f(u_1) + f(u_2)]`` is [explainer:eq:arith], and the
+``i dphi`` terms are ``-i[H_LS, rho]`` together with the cross terms
+[explainer:eq:redfieldcross], which no GKLS closure carries. That is why this package has no separate
 Redfield approach -- it would be this function under another name.
 """
 from __future__ import annotations
@@ -169,7 +170,7 @@ def vertex_weight_dz(
     argument = electron_hole * scaled
     return (
         branch * PI * specfunc.diff_fermi(argument)
-        + 1j * specfunc.diff_phi(argument)
+        + 1j * specfunc.phi_derivative(argument, 1)
     ) / temperature
 
 
@@ -200,6 +201,23 @@ def _creation_energies(system: System) -> np.ndarray:
     amplitude is zero, so the weight built from this entry multiplies nothing.
     """
     return system.energies[:, None] - system.energies[None, :]
+
+
+def _channel_block(
+    blocks: dict[tuple[int, ...], np.ndarray], n_channels: int, channel: int,
+    transfer: int, shape: tuple[int, int],
+) -> np.ndarray:
+    """The block moving ``transfer`` electrons in ``channel`` alone.
+
+    Created as zeros of ``shape`` if absent. A two-vertex diagram has one line,
+    so its transfer vector is nonzero in one channel at most.
+    """
+    key = [0] * n_channels
+    key[channel] = transfer
+    vector = tuple(key)
+    if vector not in blocks:
+        blocks[vector] = np.zeros(shape, dtype=complex)
+    return blocks[vector]
 
 
 def _weight_function(derivative: bool, temperature: float):
@@ -271,12 +289,10 @@ def coherence_source(
     blocks: dict[tuple[int, ...], np.ndarray] = {}
 
     def target(channel: int, transfer: int) -> np.ndarray:
-        key = [0] * system.n_channels
-        key[channel] = transfer
-        key = tuple(key)
-        if key not in blocks:
-            blocks[key] = np.zeros((n_states, len(pairs)), dtype=complex)
-        return blocks[key]
+        return _channel_block(
+            blocks, system.n_channels, channel, transfer,
+            (n_states, len(pairs)),
+        )
 
     for channel in range(system.n_channels):
         # The creation matrix vanishes between states no creation connects, so
@@ -386,13 +402,8 @@ def coherence_block(
     everything, which is what an exact reduction (``bare_resolvent=False``)
     needs.
 
-    ``derivative`` returns ``dSigma/dzeta`` at ``zeta = 0`` instead. Each entry
-    is an amplitude product times a sum of weights and the amplitudes do not
-    move with the Laplace variable, so the derivative is the same expression
-    with :func:`vertex_weight_dz` in place of :func:`vertex_weight` -- at the
-    same branch and the same cut argument. It has to be built here too: taking
-    it from the operator expression would leave the block and its derivative in
-    two different conventions.
+    ``derivative`` returns ``dSigma/dzeta`` at ``zeta = 0`` instead, built as
+    in :func:`coherence_source`.
 
     Parameters
     ----------
@@ -463,14 +474,10 @@ def coherence_block(
     blocks: dict[tuple[int, ...], np.ndarray] = {}
 
     def target(channel: int, transfer: int) -> np.ndarray:
-        key = [0] * system.n_channels
-        key[channel] = transfer
-        key = tuple(key)
-        if key not in blocks:
-            blocks[key] = np.zeros(
-                (n_coherences, n_coherences), dtype=complex
-            )
-        return blocks[key]
+        return _channel_block(
+            blocks, system.n_channels, channel, transfer,
+            (n_coherences, n_coherences),
+        )
 
     for channel in range(system.n_channels):
         amplitude = system.scaled_amplitudes[channel]
@@ -686,7 +693,7 @@ def first_order_kernel(
     Kernel
         Transfer-resolved blocks on ``basis``, with ``blocks[q]`` the part
         moving charge ``q`` per channel and ``derivatives`` holding
-        ``dK_q/dz`` (empty when ``line_energy``).
+        ``dK_q/dzeta``, ``zeta = i z`` (empty when ``line_energy``).
 
     Raises
     ------
@@ -763,9 +770,8 @@ def first_order_kernel(
                 # Each sandwich term is paired with the anticommutator half
                 # built from the *same* two factors, M = R L. Trace
                 # preservation only constrains the sum M + N, so a mismatched
-                # pairing still conserves probability -- which is why this had
-                # to be settled against an exact reference rather than by a
-                # structural check.
+                # pairing still conserves probability: the pairing is fixed by
+                # an exact reference, not by a structural check.
                 if electron_hole == +1:
                     # Electron line: V = A raises the device charge and carries the
                     # transfer. The bra-side weight rides on the row factor.
@@ -806,28 +812,27 @@ def first_order_kernel(
             coherence_block(system, basis, retained, derivative=True),
         )
 
-    lead_blocks = None
-    if lead_resolved:
-        # The transfer-zero block contains same-side terms from every channel
-        # and cannot be split after assembly. Re-evaluating this inexpensive
-        # two-vertex kernel with one nonzero channel at a time keeps the
-        # specialised coherence builders single-purpose. It happens only for
-        # RTD2 with energy=True.
-        lead_blocks = np.zeros(
-            (system.n_channels, basis.size, basis.size), dtype=complex
-        )
+    # The transfer-zero block holds same-side terms from every channel and
+    # cannot be split after assembly, so the per-channel views re-evaluate
+    # this inexpensive kernel with one channel's amplitudes at a time, which
+    # keeps the coherence builders single-purpose.
+    per_channel = []
+    if lead_resolved or energy_counting:
         for channel in range(system.n_channels):
             amplitudes = np.zeros_like(system.amplitudes)
             amplitudes[channel] = system.amplitudes[channel]
-            isolated = replace(system, amplitudes=amplitudes)
-            lead_blocks[channel] = first_order_kernel(
-                isolated,
-                basis,
-                retained,
-                placement=placement,
-                line_energy=line_energy,
-                lead_resolved=False,
-            ).total
+            per_channel.append(first_order_kernel(
+                replace(system, amplitudes=amplitudes), basis, retained,
+                placement=placement, line_energy=line_energy,
+            ))
+
+    lead_blocks = None
+    if lead_resolved:
+        lead_blocks = np.zeros(
+            (system.n_channels, basis.size, basis.size), dtype=complex
+        )
+        for channel, isolated in enumerate(per_channel):
+            lead_blocks[channel] = isolated.total
 
     energy_moments = None
     if energy_counting:
@@ -836,13 +841,7 @@ def first_order_kernel(
             system.energies[basis.pairs[:, 0]] + system.energies[basis.pairs[:, 1]]
         )
         difference = pair[:, None] - pair[None, :]
-        for channel in range(system.n_channels):
-            amplitudes = np.zeros_like(system.amplitudes)
-            amplitudes[channel] = system.amplitudes[channel]
-            isolated = first_order_kernel(
-                replace(system, amplitudes=amplitudes), basis, retained,
-                placement=placement, line_energy=line_energy,
-            )
+        for channel, isolated in enumerate(per_channel):
             for transfer, block in isolated.blocks.items():
                 weighted = block * difference
                 energy_moments.first[channel] += weighted

@@ -32,8 +32,7 @@ Every limit is checked by *numerical continuity* in
 ``tests/test_rtd_integrals.py`` -- the generic form at ``|x - y| = 1e-3, 1e-4,
 ...`` must approach the limit branch -- because these expressions mix ``phi``,
 ``phi'``, ``phi''``, ``f`` and ``f'`` against a cancelling ``b(g) ~ 1/g`` and
-cannot be checked by inspection. That test contradicts the note's
-[explainer:eq:Ddeg3] by a sign; see ``docs/derivations.md``.
+cannot be checked by inspection.
 
 ## One copy of the algebra, two uses
 
@@ -41,8 +40,13 @@ Every expression below is written once and evaluated either on plain arrays or
 on :mod:`qmeqng.dual` numbers. Seeding the three cut arguments with a unit
 tangent gives the derivative of the diagram with respect to a **uniform shift of
 all three cut energies**, which is what the Laplace variable ``z`` does to it,
-and hence the ``dK/dz`` the noise formula needs -- exactly, with no step size and
-no second copy of four differentiated limit branches.
+and hence the ``dK/dz`` the noise formula needs -- exactly, with no step size.
+
+That holds only because every limit is an expansion about a symmetric point,
+correct to second order in every direction [explainer:eq:dualsafe]. A dual
+differentiates the expression that runs, not the function it stands for, and
+the uniform shift moves ``g`` off ``g = 0`` and ``g - x - y`` off zero: a limit
+valid only on the singular set would carry a wrong tangent there.
 
 ## A free structural check
 
@@ -57,12 +61,18 @@ import numpy as np
 
 from .. import dual as ad
 
-# Two cut arguments closer than this, in units of temperature, are treated as
-# coincident. It is the scale at which the generic form loses more digits to
-# cancellation than the limit form loses to truncation: the numerator of the
-# generic form vanishes linearly, so its relative error grows as eps/|x-y|
-# while the limit's own error grows as |x-y|^2.
-DEGENERACY_FLOOR = 1.0e-10
+# Below this, in units of temperature, every divided difference -- of phi, its
+# derivatives or the Fermi function, in ``x - y``, ``g`` or ``g - x - y`` -- is
+# summed as its Taylor series about the midpoint through the fourth order
+# [explainer:eq:dualsafe]. The series then errs by about reach^6/322560, and the
+# direct quotient by eps/reach times the cancellation in its numerator. Measured
+# against fifty-digit references either side of the reach, this choice balances
+# them: 1e-14 on the series side and 2e-13 on the direct side, where 1e-2 gives
+# 1.5e-12 on the direct side and 5e-2 gives 1.2e-12 on the series side. A floor
+# near machine precision leaves the direct quotient in charge where it has lost
+# every digit: at a distance of 1e-9 from both singular sets of ``X`` it errs by
+# 1e4.
+SERIES_REACH = 2.0e-2
 
 HALF = 0.5
 
@@ -77,115 +87,150 @@ def _safe(denominator, mask: np.ndarray):
     return ad.where(mask, np.ones_like(ad.primal(denominator)), denominator)
 
 
+def _gap_times_bose(g, small):
+    """``G(g) = g b(g)``, smooth through ``g = 0``: ``1 - g/2 + g^2/12 - g^4/720`` there."""
+    square = g * g
+    series = 1.0 - HALF * g + square / 12.0 - square * square / 720.0
+    return ad.where(small, series, g * ad.bose(_safe(g, small)))
+
+
+def divided_difference(function, derivative, u, step, small):
+    """``[h(u + step) - h(u)] / step``, accurate at any step.
+
+    Where ``small`` holds it is the midpoint series
+    ``h^(1)(m) + step^2/24 h^(3)(m) + step^4/1920 h^(5)(m)``, ``m = u + step/2``
+    [explainer:eq:dualsafe]; elsewhere the direct quotient. ``function(v)`` is
+    ``h(v)`` and ``derivative(v, n)`` is ``h^(n)(v)``, on arrays or duals.
+    """
+    middle = u + HALF * step
+    square = step * step
+    series = (
+        derivative(middle, 1)
+        + square / 24.0 * derivative(middle, 3)
+        + square * square / 1920.0 * derivative(middle, 5)
+    )
+    direct = (function(u + step) - function(u)) / _safe(step, small)
+    return ad.where(small, series, direct)
+
+
+def _divided(order, u, step, small):
+    """``[phi^(n)(u + step) - phi^(n)(u)] / step``."""
+    return divided_difference(
+        lambda v: ad.phi_derivative(v, order),
+        lambda v, k: ad.phi_derivative(v, order + k),
+        u, step, small,
+    )
+
+
+def _divided_fermi(u, step, small):
+    """``[f(u + step) - f(u)] / step``, with :func:`qmeqng.dual.fermi_derivative`."""
+    return divided_difference(
+        ad.fermi,
+        lambda v, k: ad.fermi_derivative(ad.fermi(v), k),
+        u, step, small,
+    )
+
+
 def _direct(branch, x, g, y):
-    """``D(s; x, g, y)`` on arrays or duals [explainer:eq:directclosed]."""
-    coincident = np.abs(ad.primal(x) - ad.primal(y)) < DEGENERACY_FLOOR
-    resonant = np.abs(ad.primal(g)) < DEGENERACY_FLOOR
+    """``D(s; x, g, y)`` on arrays or duals [explainer:eq:directclosed].
 
-    phi_x, phi_y = ad.phi(x), ad.phi(y)
-    delta_phi = phi_x - phi_y
-    diff_phi_x, diff_phi_y = ad.diff_phi(x), ad.diff_phi(y)
-    fermi_x, fermi_y = ad.fermi(x), ad.fermi(y)
-    spread = _safe(x - y, coincident)
+    ``D`` is a divided difference in its outer arguments,
 
-    gap = _safe(g, resonant)
-    bose_g = ad.bose(gap)
-    generic = (
-        branch * (
-            (fermi_x + bose_g) * ad.phi(gap - x)
-            - (fermi_y + bose_g) * ad.phi(gap - y)
-            - (bose_g + HALF) * delta_phi
-        )
-        + HALF * delta_phi
-    ) / spread
+        D = [F(x) - F(y)] / (x - y),
+        F(u) = s [f(u) phi(g - u) - phi(u)/2 + G(g) K(u)] + phi(u)/2,
 
-    # x = y, generic g: differentiate the numerator once [explainer:eq:Ddeg1].
-    same = (
-        branch * (
-            -(fermi_x + bose_g) * ad.diff_phi(gap - x)
-            + ad.diff_fermi(x) * ad.phi(gap - x)
-            - (bose_g + HALF) * diff_phi_x
-        )
-        + HALF * diff_phi_x
+    with ``G(g) = g b(g)`` and ``K(u) = [phi(g - u) - phi(u)] / g``. It is
+    evaluated term by term, so that no quotient cancels. With ``[h]`` the
+    divided difference of ``h`` between ``y`` and ``x``,
+
+        [f phi(g - .)] = [f] phi(g - x) + f(y) [phi(g - .)],
+        [K] = ([phi(g - .)] - [phi]) / g,  or near g = 0
+        [K] = [phi^(1)(g/2 - .)] + g^2/24 [phi^(3)(g/2 - .)]
+              + g^4/1920 [phi^(5)(g/2 - .)],
+
+    each a single-function divided difference with its own midpoint series
+    [explainer:eq:dualsafe]. ``x = y`` and ``g = 0`` are therefore limits of
+    those series rather than branches of ``D``: the value is accurate near the
+    singular sets and not only on them, and a dual tangent through it is the
+    tangent of ``D``. On the singular sets the values are those of
+    [explainer:eq:Ddeg1]--[explainer:eq:Ddeg3].
+    """
+    spread = x - y
+    small_spread = np.abs(ad.primal(spread)) < SERIES_REACH
+    small_gap = np.abs(ad.primal(g)) < SERIES_REACH
+
+    def descending(order, start):
+        """``[phi^(n)(start - (x - y)) - phi^(n)(start)] / (x - y)``."""
+        return -_divided(order, start, -spread, small_spread)
+
+    phi_outer = _divided(0, y, spread, small_spread)          # [phi]
+    phi_inner = descending(0, g - y)                           # [phi(g - .)]
+    fermi_outer = _divided_fermi(y, spread, small_spread)      # [f]
+    shifted = HALF * g - y
+    gap_square = g * g
+    kernel = ad.where(                                         # [K]
+        small_gap,
+        descending(1, shifted)
+        + gap_square / 24.0 * descending(3, shifted)
+        + gap_square * gap_square / 1920.0 * descending(5, shifted),
+        (phi_inner - phi_outer) / _safe(g, small_gap),
     )
-
-    # g = 0, generic x != y [explainer:eq:Ddeg2]. phi is even, so phi(-x) = phi(x).
-    on_resonance = (
+    product = fermi_outer * ad.phi(g - x) + ad.fermi(y) * phi_inner
+    return (
         branch * (
-            -(diff_phi_x - diff_phi_y)
-            + fermi_x * phi_x
-            - fermi_y * phi_y
-            - HALF * delta_phi
+            product - HALF * phi_outer + _gap_times_bose(g, small_gap) * kernel
         )
-        + HALF * delta_phi
-    ) / spread
-
-    # Both at once. Sending g -> 0 in the x = y limit cancels the two 1/g terms
-    # and leaves a +f(x) phi'(x); the note's [explainer:eq:Ddeg3] prints that
-    # term with the opposite sign, and the continuity test picks this one.
-    both = (
-        branch * (
-            -ad.diff2_phi(x)
-            + ad.diff_fermi(x) * phi_x
-            + fermi_x * diff_phi_x
-            - HALF * diff_phi_x
-        )
-        + HALF * diff_phi_x
-    )
-
-    return ad.where(
-        coincident,
-        ad.where(resonant, both, same),
-        ad.where(resonant, on_resonance, generic),
+        + HALF * phi_outer
     )
 
 
 def _exchange(branch, x, g, y):
-    """``X(s; x, g, y)`` on arrays or duals [explainer:eq:exchangeclosed]."""
-    pinched = np.abs(ad.primal(g) - ad.primal(x) - ad.primal(y)) < DEGENERACY_FLOOR
-    resonant = np.abs(ad.primal(g)) < DEGENERACY_FLOOR
+    """``X(s; x, g, y)`` on arrays or duals [explainer:eq:exchangeclosed].
 
-    phi_x, phi_y = ad.phi(x), ad.phi(y)
-    diff_phi_x, diff_phi_y = ad.diff_phi(x), ad.diff_phi(y)
-    fermi_x, fermi_y = ad.fermi(x), ad.fermi(y)
+    With ``p = g - x - y`` and ``Delta_u = [phi(u + p) - phi(u)] / p``,
 
-    gap = _safe(g, resonant)
-    bose_g = ad.bose(gap)
-    generic = (
-        (fermi_x + bose_g) * (ad.phi(gap - x) - phi_y)
-        + (fermi_y + bose_g) * (ad.phi(gap - y) - phi_x)
-    ) / _safe(g - x - y, pinched)
+        X = s [f(x) Delta_y + f(y) Delta_x + b(g) (Delta_x + Delta_y)],
 
-    # g = x + y, so g - x = y [explainer:eq:Xdeg1]. The Bose factor here is
-    # b(x + y), so it is guarded on *its own* argument vanishing and not on the
-    # resonance mask -- otherwise an unselected branch produces an infinity, and
-    # a library that warns about arithmetic nobody reads trains its users to
-    # ignore warnings.
-    vanishing_sum = np.abs(ad.primal(x) + ad.primal(y)) < DEGENERACY_FLOOR
-    bose_sum = ad.bose(_safe(x + y, vanishing_sum))
-    pinched_value = (
-        (fermi_x + bose_sum) * diff_phi_y + (fermi_y + bose_sum) * diff_phi_x
+    because ``g - x = y + p`` and ``g - y = x + p``. Near ``g = 0`` the last term
+    is ``G(g) Q`` with ``Q = [K(x) + K(y)] / p`` and ``K`` as in :func:`_direct`;
+    near ``g = 0`` and ``p = 0`` together it is the two-variable series
+
+        Q = phi^(2)(c) + (p^2 + g^2)/24 phi^(4)(c)
+            + [(p^4 + g^4)/1920 + p^2 g^2/576] phi^(6)(c),   c = g/2 - x - p/2.
+
+    Every expansion is about a symmetric point, so the value is accurate near
+    the singular sets and a dual tangent through it is right
+    [explainer:eq:dualsafe]. On the singular sets the values are those of
+    [explainer:eq:Xdeg1]--[explainer:eq:Xdeg2] and the triple limit.
+    """
+    pinch = g - x - y
+    small_pinch = np.abs(ad.primal(pinch)) < SERIES_REACH
+    small_gap = np.abs(ad.primal(g)) < SERIES_REACH
+    spread_x = _divided(0, x, pinch, small_pinch)
+    spread_y = _divided(0, y, pinch, small_pinch)
+
+    centre = HALF * g - x - HALF * pinch
+    pinch_square, gap_square = pinch * pinch, g * g
+    both = (
+        ad.phi_derivative(centre, 2)
+        + (pinch_square + gap_square) / 24.0 * ad.phi_derivative(centre, 4)
+        + (
+            (pinch_square * pinch_square + gap_square * gap_square) / 1920.0
+            + pinch_square * gap_square / 576.0
+        ) * ad.phi_derivative(centre, 6)
     )
-
-    # g = 0, generic x + y != 0 [explainer:eq:Xdeg2].
-    on_resonance = -(
-        fermi_x * (phi_x - phi_y)
-        + fermi_y * (phi_y - phi_x)
-        - (diff_phi_x + diff_phi_y)
-    ) / _safe(x + y, vanishing_sum)
-
-    # Both at once, i.e. g = 0 and y = -x. The note's appendix does not list
-    # this triple limit; it follows from the g -> 0 expansion of the pinched
-    # branch, where phi' odd turns f(x) phi'(-x) + f(-x) phi'(x) into
-    # (1 - 2 f(x)) phi'(x).
-    both = ad.diff2_phi(x) + (1.0 - 2.0 * fermi_x) * diff_phi_x
-
-    value = ad.where(
-        pinched,
-        ad.where(resonant, both, pinched_value),
-        ad.where(resonant, on_resonance, generic),
+    gap_only = (
+        _divided(0, -x, g, small_gap) + _divided(0, -y, g, small_gap)
+    ) / _safe(pinch, small_pinch)
+    near_resonance = _gap_times_bose(g, small_gap) * ad.where(
+        small_pinch, both, gap_only
     )
-    return branch * value
+    mixed = ad.where(
+        small_gap,
+        near_resonance,
+        ad.bose(_safe(g, small_gap)) * (spread_x + spread_y),
+    )
+    return branch * (ad.fermi(x) * spread_y + ad.fermi(y) * spread_x + mixed)
 
 
 def _prepare(branch, x, g, y):

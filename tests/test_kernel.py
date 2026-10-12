@@ -179,3 +179,25 @@ def test_zeros_has_no_blocks(basis):
     empty = Kernel.zeros(basis, 2)
     assert np.allclose(empty.total, 0.0)
     assert empty.transfers() == ()
+
+
+def test_rescaling_matches_adding_and_carries_the_lead_blocks(kernel):
+    """A coupling rescale multiplies every coupling-proportional field."""
+    lead_blocks = np.stack([kernel.total, -kernel.total])
+    with_leads = Kernel(
+        basis=kernel.basis, blocks=kernel.blocks,
+        derivatives=kernel.derivatives, n_channels=2, lead_blocks=lead_blocks,
+    )
+    doubled = with_leads.scaled(2.0)
+    assert np.allclose(doubled.total, (with_leads + with_leads).total)
+    assert np.allclose(doubled.total_derivative, 2.0 * kernel.total_derivative)
+    assert doubled.lead_blocks is not None
+    assert np.allclose(doubled.lead_blocks, 2.0 * lead_blocks)
+
+
+def test_unsigned_moment_ignores_the_direction(kernel):
+    weights = np.array([1.0, 0.0])
+    expected = sum(
+        abs(transfer[0]) * block for transfer, block in kernel.blocks.items()
+    )
+    assert np.allclose(kernel.unsigned_moment(weights), expected)

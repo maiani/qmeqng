@@ -83,20 +83,22 @@ class InteractingSystemError(ValueError):
     """Raised by :func:`single_particle_model` for a system it cannot solve."""
 
 
-def _space_of(system: System) -> FockSpace:
-    if system.eigenvectors is None:
+def _fock_basis(system: System) -> tuple[FockSpace, np.ndarray]:
+    """The unnamed Fock space of the system's modes, and its eigenvectors in it."""
+    vectors = system.eigenvectors
+    if vectors is None:
         raise InteractingSystemError(
             "NEGF reads the single-particle model off the Fock-basis "
             "eigenvectors, and this system was built from arrays; build it "
             "with System.from_hamiltonian"
         )
-    dimension = system.eigenvectors.shape[0]
+    dimension = vectors.shape[0]
     n_modes = dimension.bit_length() - 1
     if dimension != 1 << n_modes:
         raise InteractingSystemError(
             f"the Fock basis has dimension {dimension}, not a power of two"
         )
-    return FockSpace([str(mode) for mode in range(n_modes)])
+    return FockSpace([str(mode) for mode in range(n_modes)]), vectors
 
 
 def _relative(residual: np.ndarray, reference: np.ndarray) -> float:
@@ -112,8 +114,7 @@ def _quadratic_parts(
     ``Delta[j, k] = <0| d_k d_j H |0>`` for ``j < k``, the coefficient of
     ``d^dag_j d^dag_k``; ``None`` when the Hamiltonian conserves the charge.
     """
-    space = _space_of(system)
-    vectors = system.eigenvectors
+    space, vectors = _fock_basis(system)
     hamiltonian = (vectors * system.energies) @ vectors.conj().T
     creation = [space.cdag(mode).matrix for mode in space.modes]
     vacuum = space.basis_index([])
@@ -324,7 +325,7 @@ def density_matrix(system: System, correlation: np.ndarray) -> np.ndarray:
     numpy.ndarray
         Complex, ``(n_states, n_states)``, in the system's eigenbasis.
     """
-    space = _space_of(system)
+    space, vectors = _fock_basis(system)
     occupations, orbitals = np.linalg.eigh(correlation)
     occupations = np.clip(occupations, 0.0, 1.0)
     annihilation = [space.c(mode).matrix for mode in space.modes]
@@ -339,7 +340,6 @@ def density_matrix(system: System, correlation: np.ndarray) -> np.ndarray:
         state = state @ (
             (1.0 - occupation) * np.eye(space.dim) + (2.0 * occupation - 1.0) * number
         )
-    vectors = system.eigenvectors
     density = vectors.conj().T @ state @ vectors
     return 0.5 * (density + density.conj().T)
 
@@ -372,7 +372,7 @@ def gaussian_state(system: System, correlation: np.ndarray) -> np.ndarray:
     numpy.ndarray
         Complex, ``(n_states, n_states)``, in the system's eigenbasis.
     """
-    space = _space_of(system)
+    space, vectors = _fock_basis(system)
     form, orthogonal = schur(nambu.majorana_covariance(correlation), output="real")
     majorana = []
     for mode in space.modes:
@@ -392,13 +392,12 @@ def gaussian_state(system: System, correlation: np.ndarray) -> np.ndarray:
         )
         state = state @ (identity + 1.0j * strength * first @ second)
         index += 2
-    vectors = system.eigenvectors
     density = vectors.conj().T @ state @ vectors / 2**space.n_modes
     return 0.5 * (density + density.conj().T)
 
 
 def _paired_counters(
-    system: System, weights: np.ndarray,
+    system: System | Problem, weights: np.ndarray,
 ) -> np.ndarray:
     """Each counter as weights on the normal channels alone.
 
@@ -432,7 +431,7 @@ def _state(
 ) -> StationaryState:
     """The Gaussian state, with its density matrix formed on first read."""
 
-    def form(system: System) -> tuple[np.ndarray, np.ndarray]:
+    def form(system: System) -> tuple[np.ndarray, np.ndarray | None]:
         n = correlation.shape[0]
         if anomalous is None:
             density = density_matrix(system, correlation)
@@ -465,8 +464,14 @@ def _state(
     )
 
 
-def _coherence_count(n_modes: int) -> int:
-    """Same-charge coherences of ``n`` modes: ``binom(2n, n) - 2^n``."""
+def _coherence_count(n_modes: int, parity: bool) -> int:
+    """Coherences within the sectors of ``n`` modes, ordered pairs.
+
+    ``binom(2n, n) - 2^n`` within charge sectors, and ``2^(2n-1) - 2^n``
+    within the two parity sectors of ``2^(n-1)`` states each.
+    """
+    if parity:
+        return 2 ** (2 * n_modes - 1) - 2**n_modes
     return math.comb(2 * n_modes, n_modes) - 2**n_modes
 
 
@@ -486,6 +491,7 @@ def _solve_paired(
         )
     model = nambu_model(source)
     names, weights = counters
+    # Refused before the solve, which is the expensive part.
     normal_weights = (
         _paired_counters(source, weights)
         if counting or cumulant_order is not None else None
@@ -495,17 +501,17 @@ def _solve_paired(
     except negf.NonUniqueStateError as error:
         raise StationaryStateError(str(error)) from error
 
-    covariance = None
-    if counting:
-        channel_covariance = nambu.normal_covariance(model)
-        covariance = normal_weights @ channel_covariance @ normal_weights.T
-    cumulant_array = None
-    if cumulant_order is not None:
-        cumulant_array = np.array([
-            np.real(nambu.cumulants(model, row, order=cumulant_order)[1:])
-            if row.size else np.zeros(cumulant_order)
-            for row in normal_weights
-        ])
+    covariance = cumulant_array = None
+    if normal_weights is not None:
+        if counting:
+            channel_covariance = nambu.normal_covariance(model)
+            covariance = normal_weights @ channel_covariance @ normal_weights.T
+        if cumulant_order is not None:
+            cumulant_array = np.array([
+                np.real(nambu.cumulants(model, row, order=cumulant_order)[1:])
+                if row.size else np.zeros(cumulant_order)
+                for row in normal_weights
+            ])
     n = model.nstates
     return Result(
         cumulant_array=cumulant_array,
@@ -514,7 +520,8 @@ def _solve_paired(
         counters=names,
         current_array=weights @ channel_currents,
         noise_array=covariance,
-        retained_coherences=_coherence_count(n),
+        # The state is exact, so every same-parity coherence is in it.
+        retained_coherences=_coherence_count(n, parity=True),
         weak_coupling=False,
     )
 
@@ -614,7 +621,7 @@ def solve_negf(
         current_array=currents,
         noise_array=covariance,
         # The state is exact, so every same-charge coherence is in it.
-        retained_coherences=_coherence_count(model.nstates),
+        retained_coherences=_coherence_count(model.nstates, parity=False),
         energy_array=energies,
         heat_array=heats,
         weak_coupling=False,

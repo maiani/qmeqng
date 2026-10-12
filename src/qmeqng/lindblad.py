@@ -104,9 +104,8 @@ from .rtd.first_order import dropped_coherence_weight
 from .system import System
 
 if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
-    from .methods import Method
+    from .methods import ULE, Davies
 
-TWO_PI = 2.0 * math.pi
 
 # Quadrature breakpoints closer than this, relative to their size, are merged.
 # The breakpoints are |first| and |second|, which coincide to roundoff for a
@@ -122,20 +121,23 @@ BOHR_TOLERANCE = 1.0e-8
 
 @lru_cache(maxsize=4096)
 def ule_shift_correction(first: float, second: float) -> float:
-    """Fermi correction delta_f, with no particle/hole branch.
+    """The ULE's Fermi correction to the arithmetic Lamb-shift weight.
 
-    delta_f(x,y) = (1/2) P int dv [sqrt(f(x-v))-sqrt(f(y-v))]^2/v.
-    Nathan & Rudner, PRB 102, 115109 (2020), D7, with D8 corrected
-    by PRB 104, 119901 (2021), Eq. (6): p=E_k-E_b, q=E_b'-E_k.
-    For a lower intermediate use (E_a-E_b+mu)/T and (E_a-E_b'+mu)/T;
-    for an upper intermediate use (E_c-E_b-mu)/T and (E_c-E_b'-mu)/T.
-    Both corrections ADD to the arithmetic digamma mean. The lower path
-    emits into an empty lead state, giving +P int sqrt(h*h)/v; reversing
-    v turns its correction into delta_f(-x,-y). The upper path absorbs
-    an occupied lead electron, giving -P int sqrt(f*f)/v directly.
-    Equal arguments erase either correction and cannot validate this mapping.
-    The return is dimensionless; assembly supplies M*M.conj()/(2*pi).
-    See the direct principal-value tests; shared implementations are not proof.
+        delta_f(x, y) = (1/2) P int dv [sqrt(f(x - v)) - sqrt(f(y - v))]^2 / v
+
+    from Nathan & Rudner, PRB 102, 115109 (2020), D7, with D8 as corrected in
+    PRB 104, 119901 (2021), Eq. (6) [explainer:eq:lamuleclosed]. It is the
+    same function for both intermediate states; only the arguments differ:
+
+    * lower intermediate ``a``: ``((E_a - E_b + mu)/T, (E_a - E_b' + mu)/T)``.
+      The path emits into an empty lead state, ``+P int sqrt(h h) / v`` with
+      ``h = 1 - f``, and reversing ``v`` turns that into ``delta_f(-x, -y)``;
+    * upper intermediate ``c``: ``((E_c - E_b - mu)/T, (E_c - E_b' - mu)/T)``.
+      The path absorbs an occupied lead state, ``-P int sqrt(f f) / v``.
+
+    Both corrections add to the arithmetic mean of the digamma weights. They
+    vanish at equal arguments, so the diagonal cannot test this mapping; the
+    direct principal-value tests in ``tests/test_lindblad.py`` do.
 
     Parameters
     ----------
@@ -145,7 +147,8 @@ def ule_shift_correction(first: float, second: float) -> float:
     Returns
     -------
     float
-        Dimensionless; assembly supplies ``M M^dag / (2 pi)``.
+        Dimensionless; :func:`lamb_shift` supplies the two amplitudes and the
+        ``1 / (2 pi)``.
     """
     if first == second:
         return 0.0
@@ -348,9 +351,9 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
                             * amplitude[middle, column]
                             * combine(first, second, lower=False)
                         )
-                    shift[row, column] += value / TWO_PI
+                    shift[row, column] += value / specfunc.TWO_PI
                     if row != column:
-                        shift[column, row] += np.conj(value) / TWO_PI
+                        shift[column, row] += np.conj(value) / specfunc.TWO_PI
     return shift
 
 
@@ -418,7 +421,7 @@ def gkls_kernel(
 
 def solve_gkls(
     system: System,
-    method: Method,
+    method: Davies | ULE,
     counters: tuple[tuple[str, ...], np.ndarray],
     counting: bool,
     energy: bool = False,

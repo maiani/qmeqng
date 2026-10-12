@@ -315,3 +315,9 @@ def test_every_field_is_reachable_from_a_solve(clean):
     diagnostics = clean.diagnostics
     for name in Diagnostics.__dataclass_fields__:
         assert getattr(diagnostics, name) is not None, name
+
+
+def test_a_state_given_a_density_and_no_escape_rates_reports_none(clean):
+    state = StationaryState(clean.system, clean.density)
+    assert state.escape_rates is None
+    assert state.formed and np.array_equal(state.density, clean.density)

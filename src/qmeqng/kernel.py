@@ -37,7 +37,7 @@ analytic, never finite differences [explainer:eq:cohdz].
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -266,8 +266,7 @@ class PairBasis:
         Returns
         -------
         numpy.ndarray
-            Complex, ``(size,)`` -- the diagonal only, since ``L_0`` is diagonal
-            on this basis.
+            Complex, ``(size, size)``, diagonal on this basis.
         """
         energies = np.asarray(energies, dtype=float)
         gaps = energies[self.pairs[:, 0]] - energies[self.pairs[:, 1]]
@@ -567,10 +566,10 @@ class Kernel:
         blocks and their Laplace derivatives alike, because ``z`` is not a
         coupling and differentiating commutes with the rescaling.
 
-        Only the blocks and their derivatives are carried across. A field added
-        to this class that is also proportional to the coupling has to be
-        multiplied here too; a caller of the rescaled kernel will then find it
-        at its default rather than silently wrong.
+        Every field that is proportional to the coupling is carried across:
+        the blocks, their derivatives, the lead decomposition and the energy
+        moments. A field added to this class has to be listed here too, or the
+        rescaled kernel leaves it at its default.
 
         Parameters
         ----------
@@ -589,6 +588,9 @@ class Kernel:
                 q: factor * block for q, block in self.derivatives.items()
             },
             n_channels=self.n_channels,
+            lead_blocks=(
+                None if self.lead_blocks is None else factor * self.lead_blocks
+            ),
             energy_moments=(
                 None if self.energy_moments is None
                 else self.energy_moments.scaled(factor)
@@ -604,7 +606,7 @@ class Kernel:
         numpy.ndarray
             Complex, ``(size, size)``.
         """
-        return self._sum(self.blocks)
+        return self._weighted_sum(self.blocks, lambda transfer: 1.0)
 
     @cached_property
     def total_derivative(self) -> np.ndarray:
@@ -615,12 +617,19 @@ class Kernel:
         numpy.ndarray
             Complex, ``(size, size)``; all zero for a memoryless generator.
         """
-        return self._sum(self.derivatives)
+        return self._weighted_sum(self.derivatives, lambda transfer: 1.0)
 
-    def _sum(self, source: Mapping[TransferVector, np.ndarray]) -> np.ndarray:
+    def _weighted_sum(
+        self,
+        source: Mapping[TransferVector, np.ndarray],
+        weight: Callable[[TransferVector], complex],
+    ) -> np.ndarray:
+        """``sum_q weight(q) source[q]``, skipping the transfers weighted zero."""
         total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for block in source.values():
-            total += block
+        for transfer, block in source.items():
+            factor = weight(transfer)
+            if factor != 0.0:
+                total += factor * block
         return total
 
     def moment(
@@ -646,12 +655,9 @@ class Kernel:
             Complex, ``(size, size)``.
         """
         source = self.derivatives if derivative else self.blocks
-        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for transfer, block in source.items():
-            factor = float(np.dot(weights, transfer))
-            if factor != 0.0:
-                total += factor * block
-        return total
+        return self._weighted_sum(
+            source, lambda transfer: float(np.dot(weights, transfer))
+        )
 
     def unsigned_moment(self, weights: np.ndarray) -> np.ndarray:
         """``sum_q (weights . |q|) K_q``: the energy-counting selector.
@@ -674,14 +680,9 @@ class Kernel:
         numpy.ndarray
             Complex, ``(size, size)``.
         """
-        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for transfer, block in self.blocks.items():
-            factor = float(
-                np.dot(weights, np.abs(np.asarray(transfer, dtype=float)))
-            )
-            if factor != 0.0:
-                total += factor * block
-        return total
+        return self._weighted_sum(
+            self.blocks, lambda transfer: float(np.dot(weights, np.abs(transfer)))
+        )
 
     def second_moment(
         self, left_weights: np.ndarray, right_weights: np.ndarray
@@ -698,14 +699,11 @@ class Kernel:
         numpy.ndarray
             Complex, ``(size, size)``.
         """
-        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for transfer, block in self.blocks.items():
-            factor = float(np.dot(left_weights, transfer)) * float(
-                np.dot(right_weights, transfer)
-            )
-            if factor != 0.0:
-                total += factor * block
-        return total
+        return self._weighted_sum(
+            self.blocks,
+            lambda transfer: float(np.dot(left_weights, transfer))
+            * float(np.dot(right_weights, transfer)),
+        )
 
     def tilted(self, chi: np.ndarray, *, derivative: bool = False) -> np.ndarray:
         """``sum_q exp(i q . chi) K_q``: the tilted kernel at a counting field.
@@ -729,17 +727,17 @@ class Kernel:
         """
         source = self.derivatives if derivative else self.blocks
         chi = np.asarray(chi)
-        total = np.zeros((self.basis.size, self.basis.size), dtype=complex)
-        for transfer, block in source.items():
-            total += np.exp(1j * np.dot(chi, transfer)) * block
-        return total
+        return self._weighted_sum(
+            source, lambda transfer: complex(np.exp(1j * np.dot(chi, transfer)))
+        )
 
     def transfers(self) -> tuple[TransferVector, ...]:
-        """Every transfer vector that carries a nonzero block.
+        """Every transfer vector that carries a block, sorted.
 
         Returns
         -------
-        list
-            Every transfer vector with a nonzero block, as tuples of integers.
+        tuple
+            The keys of :attr:`blocks`, as tuples of integers. A block stored
+            under a key may still be zero.
         """
         return tuple(sorted(self.blocks))

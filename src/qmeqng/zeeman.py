@@ -33,9 +33,9 @@ def field_vector(value: FieldValue) -> np.ndarray:
     ValueError
         If ``value`` is neither a scalar nor three components.
     """
-    if np.isscalar(value):
-        return np.array([0.0, 0.0, float(value)])
     vector = np.asarray(value, dtype=float)
+    if vector.ndim == 0:
+        return np.array([0.0, 0.0, float(vector)])
     if vector.shape != (3,):
         raise ValueError(
             "a Zeeman field is a scalar (meaning Bz) or three components, "
@@ -77,7 +77,8 @@ def spin_frame(field: np.ndarray) -> tuple[np.ndarray, float]:
         return np.eye(2, dtype=complex), bz
     magnitude = math.sqrt(bx * bx + by * by + bz * bz)
     polar = math.acos(max(-1.0, min(1.0, bz / magnitude)))
-    phase = complex(math.cos(math.atan2(by, bx)), math.sin(math.atan2(by, bx)))
+    azimuth = math.atan2(by, bx)
+    phase = complex(math.cos(azimuth), math.sin(azimuth))
     cosine, sine = math.cos(0.5 * polar), math.sin(0.5 * polar)
     rotation = np.array(
         [[cosine, -phase.conjugate() * sine], [phase * sine, cosine]],

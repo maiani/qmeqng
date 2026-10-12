@@ -10,16 +10,14 @@ limits, differentiated.
 So the derivative is obtained by evaluating the *same* expressions on dual
 numbers. This is exact differentiation, not a finite difference: there is no
 step size, no truncation error, and no amplification of roundoff by a ``1/dE^2``
-prefactor. It satisfies the same requirement analytic derivatives were wanted
-for (AGENTS.md, "Derivatives are analytic, never finite differences") while
-keeping one copy of the formulas.
+prefactor. The derivative is analytic, as every Laplace derivative in this
+package is [explainer:eq:cohdz], and the formulas exist once.
 
 A :class:`Dual` carries ``value`` and ``tangent`` arrays of the same shape,
 representing ``value + eps * tangent`` with ``eps^2 = 0``. Seed an input with
 ``Dual.seed(x)`` for each variable that moves with the differentiation
-parameter, evaluate, and read ``result.tangent``. Real or complex: the pole
-expansion in ``rtd/pole_integrals.py`` differentiates itself the same way, with
-complex arguments throughout.
+parameter, evaluate, and read ``result.tangent``. Values and tangents may be
+real or complex.
 
 Branch selection is the one thing that needs care: masks must be computed from
 primal values, and :func:`where` selects on both components. Since the Laplace
@@ -292,8 +290,15 @@ def where(
 
 
 # -- the scalar functions the closed forms use, lifted to duals -------------
-# Each is the one-line pairing of a value with its derivative. Keeping them here
-# rather than inside `specfunc` leaves that module free of any dual awareness.
+# Each pairs a plain function with its derivative. Keeping them here rather
+# than inside `specfunc` leaves that module free of any dual awareness.
+
+def _lift(argument: Dual | np.ndarray, function, derivative) -> Dual | np.ndarray:
+    """``function(argument)``, carrying the tangent through ``derivative``."""
+    if not isinstance(argument, Dual):
+        return function(argument)
+    return argument.chain(function(argument.value), derivative(argument.value))
+
 
 def fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
     """``1 / (exp(x) + 1)``, lifted to duals.
@@ -308,32 +313,44 @@ def fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.fermi(argument)
-    return argument.chain(
-        specfunc.fermi(argument.value), specfunc.diff_fermi(argument.value)
-    )
+    return _lift(argument, specfunc.fermi, specfunc.diff_fermi)
 
 
-def diff_fermi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
-    """``d f / d x``, lifted to duals.
+def fermi_derivative(occupation, order: int):
+    """``f^(n)`` for odd ``n <= 5``, as a polynomial in the occupation ``f``.
+
+    ``f^(1) = f^2 - f``, and each further derivative is ``f^(1) d/df`` of the
+    previous one, so ``f^(3) = 6f^4 - 12f^3 + 7f^2 - f`` and
+    ``f^(5) = 120f^6 - 360f^5 + 390f^4 - 180f^3 + 31f^2 - f``. Being a
+    polynomial, it lifts to duals with no help.
 
     Parameters
     ----------
-    argument
-        A dual number or a plain array.
+    occupation
+        ``f(x)``: real, complex or dual.
+    order
+        1, 3 or 5.
 
     Returns
     -------
     Dual or numpy.ndarray
-        Dual when the argument is, plain otherwise.
+        ``f^(order)(x)``, of the type of ``occupation``.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.diff_fermi(argument)
-    occupation = specfunc.fermi(argument.value)
-    # d/dx [-f(1-f)] = -f'(1-2f) with f' = -f(1-f)
-    second = occupation * (1.0 - occupation) * (1.0 - 2.0 * occupation)
-    return argument.chain(specfunc.diff_fermi(argument.value), second)
+    coefficients = {
+        1: (1.0, -1.0),
+        3: (6.0, -12.0, 7.0, -1.0),
+        5: (120.0, -360.0, 390.0, -180.0, 31.0, -1.0),
+    }[order]
+    value = coefficients[0]
+    for coefficient in coefficients[1:]:
+        value = value * occupation + coefficient
+    return value * occupation
+
+
+def _bose_derivative(x: np.ndarray) -> np.ndarray:
+    """``d/dx 1/(exp(x) - 1) = -b (1 + b)``."""
+    occupation = specfunc.bose(x)
+    return -occupation * (1.0 + occupation)
 
 
 def bose(argument: Dual | np.ndarray) -> Dual | np.ndarray:
@@ -349,11 +366,7 @@ def bose(argument: Dual | np.ndarray) -> Dual | np.ndarray:
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.bose(argument)
-    occupation = specfunc.bose(argument.value)
-    # d/dx 1/(exp(x)-1) = -b(x)(1+b(x))
-    return argument.chain(occupation, -occupation * (1.0 + occupation))
+    return _lift(argument, specfunc.bose, _bose_derivative)
 
 
 def phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
@@ -369,58 +382,28 @@ def phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.phi(argument)
-    return argument.chain(
-        specfunc.phi(argument.value), specfunc.diff_phi(argument.value)
-    )
+    return phi_derivative(argument, 0)
 
 
-def diff_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
-    """``d phi / d x``, lifted to duals.
+def phi_derivative(argument: Dual | np.ndarray, order: int) -> Dual | np.ndarray:
+    """``d^n phi / d x^n``, lifted to duals: :func:`qmeqng.specfunc.phi_derivative`.
 
     Parameters
     ----------
     argument
         A dual number or a plain array.
+    order
+        The derivative order, at least zero.
 
     Returns
     -------
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.diff_phi(argument)
-    return argument.chain(
-        specfunc.diff_phi(argument.value), specfunc.diff2_phi(argument.value)
-    )
-
-
-def diff2_phi(argument: Dual | np.ndarray) -> Dual | np.ndarray:
-    """``d^2 phi / d x^2``, lifted to duals.
-
-    Parameters
-    ----------
-    argument
-        A dual number or a plain array.
-
-    Returns
-    -------
-    Dual or numpy.ndarray
-        Dual when the argument is, plain otherwise.
-    """
-    if not isinstance(argument, Dual):
-        return specfunc.diff2_phi(argument)
-    return argument.chain(
-        specfunc.diff2_phi(argument.value),
-        # phi'''(x) = -Im psi'''(1/2 + i x / 2pi) / (2 pi)^3, following the
-        # same alternation of real and imaginary parts as phi' and phi''.
-        -np.imag(
-            specfunc.polygamma_complex(
-                0.5 + 1j * argument.value / specfunc.TWO_PI, 3
-            )
-        )
-        / specfunc.TWO_PI**3,
+    return _lift(
+        argument,
+        lambda x: specfunc.phi_derivative(x, order),
+        lambda x: specfunc.phi_derivative(x, order + 1),
     )
 
 
@@ -437,12 +420,7 @@ def digamma(argument: Dual | np.ndarray) -> Dual | np.ndarray:
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return psi(argument)
-    return argument.chain(
-        psi(argument.value),
-        specfunc.polygamma_complex(argument.value, 1),
-    )
+    return _lift(argument, psi, lambda z: specfunc.polygamma_complex(z, 1))
 
 
 def polygamma(argument: Dual | np.ndarray, order: int) -> Dual | np.ndarray:
@@ -460,9 +438,8 @@ def polygamma(argument: Dual | np.ndarray, order: int) -> Dual | np.ndarray:
     Dual or numpy.ndarray
         Dual when the argument is, plain otherwise.
     """
-    if not isinstance(argument, Dual):
-        return specfunc.polygamma_complex(argument, order)
-    return argument.chain(
-        specfunc.polygamma_complex(argument.value, order),
-        specfunc.polygamma_complex(argument.value, order + 1),
+    return _lift(
+        argument,
+        lambda z: specfunc.polygamma_complex(z, order),
+        lambda z: specfunc.polygamma_complex(z, order + 1),
     )

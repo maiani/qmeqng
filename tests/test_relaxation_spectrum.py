@@ -92,8 +92,8 @@ def born_kernel(z, epsilon, interaction, bias, temperature):
             for left, y, sign in ((ad, (a @ rho) * q_minus, -1), (a, (ad @ rho) * p_plus, -1),
                                   (ad, (rho @ a) * p_minus, 1), (a, (rho @ ad) * q_plus, 1)):
                 out += sign * (left @ y - y @ left)
-        for row, (k, l) in enumerate(PHYSICAL):
-            matrix[row, column] = out[k, l]
+        for row, (bra, ket) in enumerate(PHYSICAL):
+            matrix[row, column] = out[bra, ket]
     return matrix
 
 

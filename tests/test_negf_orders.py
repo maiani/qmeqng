@@ -151,19 +151,14 @@ def test_first_order_noise_is_second_order_accurate():
 def test_the_second_cumulant_gains_an_order_too(phases):
     """The noise reaches ``O(Gamma^3)``, like the current.
 
-    For most of this package's life it did not -- it converged as roughly
-    ``Gamma^2`` while the current reached ``Gamma^3`` -- and the gap was
-    recorded here as a measured bound with a missing term behind it. There was
-    a missing term, and it was not in the second cumulant at all: ``Sigma_dn``
-    carried the wrong relative sign between its two principal values
-    (``docs/derivations.md`` §1.2). That error contributes *exactly zero* to
-    the current and ``O(Gamma^2)`` to the noise [explainer:sec:orderleak], so
-    it presented as a defect in the noise formula and was none.
-
-    Which is why this test is parametrised over the tunnel phase and asserted
-    on both reduction modes below: the cheapest way to catch a return of that
-    class of bug is to require the two cumulants to converge at the *same*
-    order, since a trace-preserving kernel error separates them.
+    A kernel error that preserves the trace, leaves the stationary state and
+    leaves the trace row of the first counting derivative unchanged contributes
+    exactly zero to the current and ``O(Gamma^2)`` to the noise
+    [explainer:sec:orderleak]; a wrong relative sign between the two principal
+    values of ``Sigma_dn`` is such an error (``docs/derivations.md`` §1.2). It
+    shows only as an order mismatch between the cumulants, so this test is
+    parametrised over the tunnel phase and asserted on both reduction modes
+    below, requiring the two cumulants to converge at the *same* order.
     """
     model = two_levels(phases=phases)
     first = residuals(model, ng.RTD(order=1), "noise")
@@ -175,7 +170,7 @@ def test_the_second_cumulant_gains_an_order_too(phases):
 
 @pytest.mark.parametrize("mode", ["auto", "keep", "eliminate"])
 def test_the_two_cumulants_converge_at_the_same_order(mode):
-    """A trace-preserving kernel error separates them; nothing else does."""
+    """A kernel error of the class of [explainer:sec:orderleak] separates them."""
     model = two_levels(phases=False)
     method = ng.RTD(order=2, coherences=mode)
     current = fitted_order(residuals(model, method, "current"))
@@ -290,7 +285,7 @@ def test_a_degenerate_subspace_may_be_rotated_freely(angle, phase):
     Rotating within a degenerate subspace leaves the Hamiltonian untouched, so
     it only relabels the modes and no current may move. That makes this a check
     against a *symmetry* rather than against an identity the kernel is built to
-    satisfy, which is the distinction Sec. 16 of the note is built on.
+    satisfy, which is the distinction [explainer:sec:limits] is built on.
 
     A kernel that discards ``Im v`` on the coherence blocks is not covariant
     under it and the current drifts by ~2%, against 4e-15 here and 2e-16 for

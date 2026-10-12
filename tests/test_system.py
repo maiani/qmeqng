@@ -277,6 +277,12 @@ def test_a_system_with_no_channels_is_refused():
         System.from_hamiltonian(space, 0.1 * space.n("a"), [])
 
 
+def test_a_channel_entry_that_is_not_a_channel_is_refused():
+    space = FockSpace(["a"])
+    with pytest.raises(SystemError, match="Channel or a SuperconductingChannel"):
+        System.from_hamiltonian(space, 0.1 * space.n("a"), [{"a": 0.1}])
+
+
 def test_the_documented_state_order_is_enforced_not_merely_documented():
     """Every kernel assumes it; ``from_hamiltonian`` produces it; arrays must
     be told, because a hand-built system is where it can be violated."""

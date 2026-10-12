@@ -24,10 +24,11 @@ Every four-vertex diagram is a specialisation of one double integral
 with ``E_1, E_2, E_3`` the three raw cut energies in vertex order, ``eta_j
 mu_j`` each line's chemical potential carrying its own electron--hole sign, and
 ``s`` the middle branch index. The second line is the cutoff-free closed form
-for ``J''`` that the equal-temperature path has to reach by an Ozaki expansion
-used as quadrature; it holds at equal temperatures too, and
-``tests/test_rtd_unequal.py`` asserts that this module reproduces the whole
-equal-temperature kernel.
+for ``J''``, which :mod:`qmeqng.rtd.integrals` has no counterpart for; it holds
+at equal temperatures too, so every kernel that wants ``J''`` takes it from
+here. :mod:`qmeqng.rtd.pole_integrals` evaluates ``J''`` independently, and
+``tests/test_rtd_unequal.py`` grades this module against it and asserts that
+this module reproduces the whole equal-temperature kernel.
 
 **All three cut constants sit below the real axis** [explainer:sec:branchplace].
 For ``a_1`` and ``a_3`` that is the retarded assignment; for ``a_2`` it is the
@@ -77,29 +78,27 @@ from functools import lru_cache
 import numpy as np
 
 from .. import dual as ad
+from . import integrals
 from ..specfunc import TWO_PI
 
 # Terms of ``Q`` summed explicitly before the tail integral takes over. The
-# terms fall as ``ln n / n^2`` and the tail carries the midpoint
-# Euler--Maclaurin error, which falls as roughly the cube of this, so the
-# accuracy is bought cheaply: measured against a converged reference, 32 terms
-# reach 2e-6, 128 reach 5e-8 and 256 reach 7e-9 in a diagram. 256 is chosen
-# because an order fit against the exact reference needs the diagram better
-# than ~1e-7 to stay clean at the weakest coupling it grades.
+# terms fall as ``ln n / n^2``; the tail is the integral from the midpoint plus
+# the first Euler--Maclaurin edge term [explainer:eq:Qtail], so the truncation
+# error falls as ``N^-5``. Measured against a converged reference over generic
+# arguments, 32 terms reach 1e-9, 128 reach 2e-12 and 256 reach 8e-14 in a
+# diagram.
 #
-# Since ``_ladder_digamma`` the *cost* of that margin is nearly free at one
-# shared temperature, because the head's transcendental work no longer scales
-# with this number -- only its reciprocals do. On the reference point, as
-# seconds for a fluxed current and the relative error of that current against a
-# converged 4096:
+# The error is nearly the same constant in every diagram. A kernel cancels it
+# between branch partners; a counted moment does not, because the partners carry
+# different weights, and heat noise, a small difference of large moments,
+# magnifies it. So this number is sized by the counted moments, not by the
+# kernel: without the edge term, 256 terms left a 1e-6 error in the heat noise
+# of a fluxed double dot.
 #
-#     terms      8     32     64    128    256    512
-#     seconds 0.65   0.64   0.65   0.68   0.87   1.11
-#     error   1e-6   4e-9   2e-10  6e-12  1e-12  4e-13
-#
-# Under a real thermal bias the recurrence does not apply and the old linear
-# cost returns, which is the one place this number is still worth thinking
-# about.
+# At one shared temperature :func:`_ladder_digamma` makes the head's
+# transcendental work independent of this number -- only its reciprocals scale
+# with it. Under a real thermal bias the recurrence does not apply and the cost
+# is linear in it.
 RESIDUE_TERMS = 256
 
 # Gauss--Legendre nodes for that tail, after ``n = edge * exp(t)`` turns it into
@@ -112,11 +111,12 @@ TAIL_REACH = 34.0
 # over when differentiating, so this bounds memory at a few hundred megabytes.
 CHUNK = 512
 
-# Cut constants closer than this, relative to the temperature, take the
-# removable-singularity branch. Same reasoning as ``integrals.DEGENERACY_FLOOR``:
-# it is where the generic form loses more digits to cancellation than the limit
-# form loses to truncation.
-COINCIDENCE_FLOOR = 1.0e-8
+# Cut constants closer than this, relative to the temperature, take the midpoint
+# series of ``L`` through the fourth order, as the closed forms' divided
+# differences do below ``integrals.SERIES_REACH`` and for the same reason: the
+# direct quotient loses eps/|a1 - a3| to cancellation, the series only
+# |a1 - a3|^6/322560, and the two balance near this reach [explainer:eq:dualsafe].
+COINCIDENCE_FLOOR = 2.0e-2
 
 _EXP_LIMIT = 500.0
 
@@ -170,14 +170,19 @@ def _lower_line(w, mu, temperature):
     )
 
 
-def _lower_line_derivative(w, mu, temperature):
-    """``d I_T / d w`` on the same branch [explainer:eq:dI]."""
+def _lower_line_order(w, mu, temperature, order):
+    """``d^n I_T / d w^n``, ``n >= 1``, on the lower branch.
+
+    ``(-i / 2 pi T)^n psi^(n)(1/2 - i s / 2 pi) - 2 pi i f^(n)(s) / T^n`` with
+    ``s = (w - mu) / T`` and ``f^(n)`` from :func:`qmeqng.dual.fermi_derivative`,
+    which holds at complex argument as well.
+    """
     scaled = (w - mu) * (1.0 / temperature)
-    occupation = _fermi(scaled)
     return (
-        -1j / (TWO_PI * temperature)
-        * ad.polygamma(0.5 - 1j * scaled / TWO_PI, 1)
-        + 2j * math.pi * occupation * (1.0 - occupation) / temperature
+        (-1j / (TWO_PI * temperature)) ** order
+        * ad.polygamma(0.5 - 1j * scaled / TWO_PI, order)
+        - 2j * math.pi * ad.fermi_derivative(_fermi(scaled), order)
+        / temperature**order
     )
 
 
@@ -190,12 +195,14 @@ def _resolvent_pair(a1, a3, mu, temperature):
     """
     spread = a1 - a3
     coincident = np.abs(ad.primal(spread)) < COINCIDENCE_FLOOR * temperature
-    safe = ad.where(coincident, np.ones_like(ad.primal(spread)), spread)
-    generic = (
-        _lower_line(a1, mu, temperature) - _lower_line(a3, mu, temperature)
-    ) / safe
-    return ad.where(
-        coincident, _lower_line_derivative(a1, mu, temperature), generic
+    # The midpoint series is accurate in every direction, so its tangent is right
+    # for any seed [explainer:eq:dTdegenderiv]. The crossed family seeds a1 alone,
+    # because a2 - a3 does not move under the Laplace shift; a limit written as
+    # I^(1)(a1) would carry twice the derivative.
+    return integrals.divided_difference(
+        lambda w: _lower_line(w, mu, temperature),
+        lambda w, order: _lower_line_order(w, mu, temperature, order),
+        a3, spread, coincident,
     )
 
 
@@ -223,14 +230,14 @@ def _ladder_digamma(gamma, ratio, inverse_t2, terms):
     The head sites are equally spaced by ``ratio = T_1 / T_2``. When the two
     lines of a diagram share a temperature that spacing is exactly one, and the
     recurrence ``psi(z + 1) = psi(z) + 1/z`` gives the whole ladder from a
-    single digamma plus a cumulative sum of reciprocals -- 256 transcendental
-    evaluations per row replaced by one.
+    single digamma plus a cumulative sum of reciprocals: one transcendental
+    evaluation per row instead of one per site.
 
     That is the common case rather than a corner, because
     ``second_order.py::_evaluate`` routes a *flux* and *counting* through this
     module at one shared temperature too. Under a real thermal bias the step is
     an arbitrary real number, there is no recurrence, and this returns ``None``
-    so the caller evaluates every site as before.
+    so the caller evaluates the digamma at every site.
 
     Exact enough to be free: measured against ``psi`` at every site the walk
     agrees to 3e-15 over 256 steps, two orders inside the truncation floor of
@@ -280,7 +287,15 @@ def _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, *, terms, nodes, reach):
     points, weights = _tail_rule(nodes, reach)
     order = edge * np.exp(points)[None, :]
     jacobian = (weights[None, :] * order)
-    return head + (contribution(order) * jacobian).sum(axis=1)
+    tail = (contribution(order) * jacobian).sum(axis=1)
+    # Midpoint Euler--Maclaurin: sum_{n >= N} f(n) = int_{N-1/2}^inf f
+    # + f'(N - 1/2)/24 + O(f'''), with f' at the edge from the two sites
+    # straddling it [explainer:eq:Qtail].
+    straddle = (
+        contribution(np.full((1, 1), float(terms)))
+        - contribution(np.full((1, 1), float(terms - 1)))
+    ).sum(axis=1)
+    return head + tail + straddle / 24.0
 
 
 def _nested(a1, a2, a3, mu1, t1, mu2, t2, **options):
@@ -311,11 +326,13 @@ def _crossed(a1, a2, a3, mu1, t1, mu2, t2, **options):
 
 
 def master_minus(
-    exchange: bool, a1: np.ndarray, a2: np.ndarray, a3: np.ndarray,
-    mu1: float, t1: float, mu2: float, t2: float, *,
+    exchange: bool,
+    a1: np.ndarray | ad.Dual, a2: np.ndarray | ad.Dual, a3: np.ndarray | ad.Dual,
+    mu1: float | np.ndarray, t1: float | np.ndarray,
+    mu2: float | np.ndarray, t2: float | np.ndarray, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
-) -> np.ndarray:
+) -> tuple[np.ndarray | ad.Dual, np.ndarray | ad.Dual]:
     """``(M^-, L)`` for either topology, at the cut constants as given.
 
     Exposed so that ``tests/test_rtd_unequal.py`` can check the pieces against
@@ -328,9 +345,10 @@ def master_minus(
     exchange
         ``True`` for the crossed topology, ``False`` for the nested one.
     a1, a2, a3
-        ``(n_rows,)`` each; the three cut constants.
+        ``(n_rows,)`` each; the three cut constants, complex, or duals.
     mu1, t1, mu2, t2
-        Chemical potential and temperature of the two lines' channels.
+        Chemical potential and temperature of the two lines' channels, scalar
+        or ``(n_rows,)``.
     terms
         Residue terms before the integral tail takes over.
     nodes, reach
@@ -338,8 +356,9 @@ def master_minus(
 
     Returns
     -------
-    numpy.ndarray
-        Complex, ``(n_rows,)``.
+    tuple
+        ``(M^-, L)``, each complex and ``(n_rows,)``, and dual when the cut
+        constants are. ``L`` is zero for the crossed topology.
     """
     family = _crossed if exchange else _nested
     return family(
@@ -348,46 +367,64 @@ def master_minus(
     )
 
 
-def _prepare(branch, energy1, energy2, energy3, mu1, t1, mu2, t2):
-    return np.broadcast_arrays(*[
+def _columns(
+    exchange, shift, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+    options,
+) -> tuple[np.ndarray, ...]:
+    """``J'`` and ``J''`` of every row, each followed by its ``d/dE`` if ``shift``.
+
+    Evaluated in chunks of :data:`CHUNK` rows. The Laplace variable shifts all
+    three cut energies equally, and the branch index reflects them, so the
+    tangent direction on every cut constant is ``s``. Seeding that once gives
+    ``d/dE`` of both halves exactly, with no step size and no second copy of
+    the algebra.
+    """
+    branch, energy1, energy2, energy3, mu1, t1, mu2, t2 = np.broadcast_arrays(*(
         np.asarray(value, dtype=float)
         for value in (branch, energy1, energy2, energy3, mu1, t1, mu2, t2)
-    ])
-
-
-def _evaluate_chunk(exchange, branch, energies, mu1, t1, mu2, t2, shift, options):
-    """``M^-`` for one chunk, as a dual when ``shift`` is asked for.
-
-    The Laplace variable shifts all three cut energies equally, and the branch
-    index reflects them, so the tangent direction on every cut constant is
-    ``s``. Seeding that once gives ``d/dE`` of both halves exactly, with no step
-    size and no second copy of the algebra.
-    """
-    constants = []
-    for energy in energies:
-        value = (branch * energy).astype(complex)
-        constants.append(
-            ad.Dual(value, branch.astype(complex)) if shift else value
+    ))
+    halves = 2 if shift else 1
+    real = [np.empty(branch.shape) for _ in range(halves)]
+    imaginary = [np.empty(branch.shape) for _ in range(halves)]
+    for start in range(0, branch.size, CHUNK):
+        window = slice(start, start + CHUNK)
+        sign = branch[window]
+        a1, a2, a3 = (
+            ad.Dual(constant, sign.astype(complex)) if shift else constant
+            for constant in (
+                (sign * energy[window]).astype(complex)
+                for energy in (energy1, energy2, energy3)
+            )
         )
-    value, _ = master_minus(
-        exchange, *constants, branch * mu1, t1, branch * mu2, t2, **options
-    )
-    return value
+        value, _ = master_minus(
+            exchange, a1, a2, a3, sign * mu1[window], t1[window],
+            sign * mu2[window], t2[window], **options,
+        )
+        parts = (
+            (value.value, value.tangent) if isinstance(value, ad.Dual)
+            else (value,)
+        )
+        for target, part in zip(real, parts):
+            target[window] = sign * np.imag(part)
+        for target, part in zip(imaginary, parts):
+            target[window] = -np.real(part)
+    return (*real, *imaginary)
 
 
 def diagram_integrals(
     exchange: bool, branch: np.ndarray, energy1: np.ndarray,
     energy2: np.ndarray, energy3: np.ndarray,
-    mu1: float, t1: float, mu2: float, t2: float, *,
+    mu1: float | np.ndarray, t1: float | np.ndarray,
+    mu2: float | np.ndarray, t2: float | np.ndarray, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(J', J'')`` for a column of diagrams at arbitrary lead temperatures.
 
-    ``J'`` is what the equal-temperature path computes as ``(pi/T) D``, and
-    ``J''`` what it computes by pole expansion -- but cutoff free, so the two
-    differ by the multiple of ``L`` the expansion carries and the kernel cancels
-    [explainer:eq:polecutoff].
+    ``J'`` is what the equal-temperature closed forms compute as ``(pi/T) D``,
+    and ``J''`` what :func:`qmeqng.rtd.pole_integrals.imaginary_part` computes
+    by pole expansion -- but cutoff free, so the two differ by the multiple of
+    ``L`` the expansion carries and a kernel cancels [explainer:eq:polecutoff].
 
     ``mu1`` and ``mu2`` are the two lines' chemical potentials already carrying
     their electron--hole signs, and ``t1``, ``t2`` their temperatures, matching
@@ -402,7 +439,8 @@ def diagram_integrals(
     energy1, energy2, energy3
         ``(n_rows,)`` each; the three cut energies.
     mu1, t1, mu2, t2
-        Chemical potential and temperature of the two lines' channels.
+        Chemical potential and temperature of the two lines' channels, scalar
+        or ``(n_rows,)``.
     terms
         Residue terms before the integral tail takes over.
     nodes, reach
@@ -413,28 +451,18 @@ def diagram_integrals(
     tuple of numpy.ndarray
         ``(J', J'')``, each real and ``(n_rows,)``.
     """
-    options = dict(terms=terms, nodes=nodes, reach=reach)
-    branch, *rest = _prepare(
-        branch, energy1, energy2, energy3, mu1, t1, mu2, t2
+    real, imaginary = _columns(
+        exchange, False, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+        dict(terms=terms, nodes=nodes, reach=reach),
     )
-    energies, mu1, t1, mu2, t2 = rest[:3], rest[3], rest[4], rest[5], rest[6]
-    real = np.empty(branch.shape, dtype=float)
-    imaginary = np.empty(branch.shape, dtype=float)
-    for start in range(0, branch.size, CHUNK):
-        window = slice(start, start + CHUNK)
-        value = _evaluate_chunk(
-            exchange, branch[window], [energy[window] for energy in energies],
-            mu1[window], t1[window], mu2[window], t2[window], False, options,
-        )
-        real[window] = branch[window] * np.imag(value)
-        imaginary[window] = -np.real(value)
     return real, imaginary
 
 
 def diagram_integrals_with_shift(
     exchange: bool, branch: np.ndarray, energy1: np.ndarray,
     energy2: np.ndarray, energy3: np.ndarray,
-    mu1: float, t1: float, mu2: float, t2: float, *,
+    mu1: float | np.ndarray, t1: float | np.ndarray,
+    mu2: float | np.ndarray, t2: float | np.ndarray, *,
     terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -442,38 +470,16 @@ def diagram_integrals_with_shift(
 
     Parameters
     ----------
-    exchange
-        ``True`` for the crossed topology, ``False`` for the nested one.
-    branch
-        ``(n_rows,)``; the middle branch index.
-    energy1, energy2, energy3
-        ``(n_rows,)`` each; the three cut energies.
-    mu1, t1, mu2, t2
-        Chemical potential and temperature of the two lines' channels.
-    terms
-        Residue terms before the integral tail takes over.
-    nodes, reach
-        Quadrature nodes and reach for that tail.
+    exchange, branch, energy1, energy2, energy3, mu1, t1, mu2, t2, terms, nodes, reach
+        As :func:`diagram_integrals`.
 
     Returns
     -------
     tuple of numpy.ndarray
         ``(J', dJ'/dE, J'', dJ''/dE)``, each real and ``(n_rows,)``.
     """
-    options = dict(terms=terms, nodes=nodes, reach=reach)
-    branch, *rest = _prepare(
-        branch, energy1, energy2, energy3, mu1, t1, mu2, t2
+    real, real_shift, imaginary, imaginary_shift = _columns(
+        exchange, True, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+        dict(terms=terms, nodes=nodes, reach=reach),
     )
-    energies, mu1, t1, mu2, t2 = rest[:3], rest[3], rest[4], rest[5], rest[6]
-    parts = [np.empty(branch.shape, dtype=float) for _ in range(4)]
-    for start in range(0, branch.size, CHUNK):
-        window = slice(start, start + CHUNK)
-        value = _evaluate_chunk(
-            exchange, branch[window], [energy[window] for energy in energies],
-            mu1[window], t1[window], mu2[window], t2[window], True, options,
-        )
-        parts[0][window] = branch[window] * np.imag(value.value)
-        parts[1][window] = branch[window] * np.imag(value.tangent)
-        parts[2][window] = -np.real(value.value)
-        parts[3][window] = -np.real(value.tangent)
-    return tuple(parts)
+    return real, real_shift, imaginary, imaginary_shift

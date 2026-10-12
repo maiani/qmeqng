@@ -1,11 +1,10 @@
 """Scalar functions the kernels are built from, evaluated over arrays.
 
 Everything here takes and returns NumPy arrays. That is not a micro-optimisation:
-the measured cost of a second-order point is ~80% pole sums and, inside one
-such call, 83% Python-side per-call overhead rather than the special functions
-themselves (AGENTS.md, "Performance matters in exactly one place"). Whole-column
-evaluation is what removes that overhead, and it is only possible if the scalar
-layer accepts columns.
+evaluated one scalar at a time, the Python-side overhead of each call costs
+several times the special function itself (AGENTS.md, "Keep the diagram set as
+data and evaluate over columns"). Whole-column evaluation is what removes that
+overhead, and it is only possible if the scalar layer accepts columns.
 
 The two named functions of the subject [explainer:eq:phifuncs]:
 
@@ -20,7 +19,7 @@ complete kernel [explainer:eq:identitycollapse].
 
 Two parities are used constantly and are asserted in ``tests/test_specfunc.py``:
 ``f(-x) = 1 - f(x)`` (the hole replacement, [explainer:eq:PVhole]) and ``phi`` is
-**even**, so ``diff_phi`` is odd. The second one is easy to get wrong by
+**even**, so its odd derivatives are odd. The second one is easy to get wrong by
 inspection and it is what makes the electron and hole vertex weights collapse
 into one formula in ``rtd/first_order.py``.
 """
@@ -126,38 +125,29 @@ def phi(x: np.ndarray | float) -> np.ndarray:
     return -np.real(psi(0.5 + 1j * np.asarray(x) / TWO_PI))
 
 
-def diff_phi(x: np.ndarray | float) -> np.ndarray:
-    """``d phi / d x``; odd, since ``phi`` is even.
+def phi_derivative(x: np.ndarray | float, order: int) -> np.ndarray:
+    """``d^n phi / d x^n``; even orders are even and odd orders odd.
+
+    ``phi(x) = -Re psi(1/2 + i x / 2 pi)``, so
+    ``phi^(n)(x) = -Re[(i / 2 pi)^n psi^(n)(1/2 + i x / 2 pi)]``; ``order = 0``
+    is :func:`phi`.
 
     Parameters
     ----------
     x
         Real, any shape.
+    order
+        The derivative order, at least zero.
 
     Returns
     -------
     numpy.ndarray
         Real, shaped like ``x``.
     """
-    return np.imag(polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 1)) / TWO_PI
-
-
-def diff2_phi(x: np.ndarray | float) -> np.ndarray:
-    """``d^2 phi / d x^2``; even.
-
-    Parameters
-    ----------
-    x
-        Real, any shape.
-
-    Returns
-    -------
-    numpy.ndarray
-        Real, shaped like ``x``.
-    """
-    return np.real(
-        polygamma_complex(0.5 + 1j * np.asarray(x) / TWO_PI, 2)
-    ) / (TWO_PI * TWO_PI)
+    if order == 0:
+        return phi(x)
+    z = 0.5 + 1j * np.asarray(x) / TWO_PI
+    return -np.real((1j / TWO_PI) ** order * polygamma_complex(z, order))
 
 
 @functools.lru_cache(maxsize=8)
@@ -175,16 +165,6 @@ def _series_coefficients(order: int) -> tuple[float, ...]:
         for index, bernoulli in enumerate(_BERNOULLI)
     ]
     return tuple(reversed([float(math.factorial(order - 1))] + terms))
-
-
-class _SeriesTable:
-    """``_SERIES_COEFFICIENTS[order]``, memoised, so a call builds nothing."""
-
-    def __getitem__(self, order: int) -> tuple[float, ...]:
-        return _series_coefficients(order)
-
-
-_SERIES_COEFFICIENTS = _SeriesTable()
 
 
 def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
@@ -216,10 +196,10 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
 
     **The shift loop runs on a compressed copy.** On the arguments a kernel
     produces only ~5% of elements have ``|z| < _SHIFT_THRESHOLD``; masking in
-    place still costs a full-array ``abs``, ``where`` and allocation per
-    iteration, so the loop used to move ~10 GB to do work on a twentieth of it.
-    Gathering the small elements once and looping over *those* leaves one full
-    pass and a cache-resident remainder.
+    place would cost a full-array ``abs``, ``where`` and allocation per
+    iteration, moving ~10 GB to do work on a twentieth of it. Gathering the
+    small elements once and looping over *those* leaves one full pass and a
+    cache-resident remainder.
 
     **The series is Horner in ``1/z^2``.** Written term by term it asks for
     ``z ** (2k + order)`` -- a complex power with a runtime exponent, which is
@@ -253,16 +233,16 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
     accumulated = np.zeros_like(argument)
     factorial = float(math.factorial(order))
 
-    # Shift the small arguments up, on a gathered copy of just those. The loop
-    # count is bounded by _SHIFT_THRESHOLD plus the largest starting modulus,
-    # and each iteration compresses again, so an element leaves the work as
-    # soon as it is large enough.
+    # Shift the small arguments up, on a gathered copy of just those. Each
+    # iteration raises Re z by one and compresses again, so an element leaves
+    # the work as soon as |z| reaches _SHIFT_THRESHOLD; starting from
+    # |z| < _SHIFT_THRESHOLD that takes at most 2 * _SHIFT_THRESHOLD + 1 steps.
     position = np.flatnonzero(np.abs(argument) < _SHIFT_THRESHOLD)
     if position.size:
         small = argument[position]
         gathered = np.zeros_like(small)
         active = np.arange(small.size)
-        for _ in range(int(_SHIFT_THRESHOLD) + 2):
+        while active.size:
             values = small[active]
             gathered[active] -= (
                 (-1.0) ** order * factorial / values ** (order + 1)
@@ -270,16 +250,15 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
             values = values + 1.0
             small[active] = values
             active = active[np.abs(values) < _SHIFT_THRESHOLD]
-            if not active.size:
-                break
         accumulated[position] = gathered
         argument[position] = small
 
     # The asymptotic series, as a polynomial in 1/z^2 evaluated by Horner.
     inverse = 1.0 / argument
     square = inverse * inverse
-    series = _SERIES_COEFFICIENTS[order][0]
-    for coefficient in _SERIES_COEFFICIENTS[order][1:]:
+    leading, *rest = _series_coefficients(order)
+    series = leading
+    for coefficient in rest:
         series = series * square + coefficient
     series *= inverse ** order
     series += factorial * 0.5 * inverse ** (order + 1)

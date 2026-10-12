@@ -104,8 +104,12 @@ from .specfunc import fermi
 # tail, 3e-11 at N = 128.
 MATSUBARA_EXACT = 128
 
-# Relative size, against the model's own scale, below which a decay rate or a
-# singular value counts as zero.
+# Relative size, against the model's own scale, below which a decay rate
+# counts as zero: a mode no channel damps.
+DECAY_TOLERANCE = 1.0e-12
+
+# Relative size, against the largest one, below which a singular value counts
+# as zero when the components the normal channels reach are spanned.
 DEGENERACY_TOLERANCE = 1.0e-10
 
 # How far above the real axis, relative to the gap, the BCS function is taken
@@ -222,6 +226,17 @@ class NambuModel:
         """Boolean ``(m,)``: which channels are paired."""
         return np.any(np.asarray(self.pairing) != 0.0, axis=1)
 
+    @property
+    def n_normal(self) -> int:
+        """The number of normal channels."""
+        return int(np.count_nonzero(~self.paired))
+
+    @property
+    def normal_components(self) -> np.ndarray:
+        """Lead Nambu indices of the normal channels: particles, then holes."""
+        unpaired = np.flatnonzero(~self.paired)
+        return np.concatenate([unpaired, unpaired + self.nchannels])
+
     def _sectors(self) -> list[tuple[int, int, complex, float]]:
         """``(e, h, Delta, shift)`` for each BCS block, in lead Nambu indices."""
         m = self.nchannels
@@ -295,8 +310,7 @@ class NambuModel:
         m = self.nchannels
         g = np.zeros((z.size, 2 * m, 2 * m), dtype=complex)
         if normal:
-            unpaired = np.flatnonzero(~self.paired)
-            for index in np.concatenate([unpaired, unpaired + m]):
+            for index in self.normal_components:
                 g[:, index, index] = -0.5j
         for e, h, delta, shift in self._sectors():
             shifted = z - shift
@@ -441,12 +455,11 @@ def _check_unique(model: NambuModel, nonequilibrium: bool) -> None:
     of them is the structural test. It misses only a pole that a special
     frequency decouples by coincidence.
     """
-    h = model.bdg_hamiltonian()
-    w = model.amplitude_matrix()
+    h, w = model._matrices
     effective = h - 0.5j * (w @ w.conj().T)
     scale = max(float(np.linalg.norm(effective, ord=2)), np.finfo(float).tiny)
     decay = -np.linalg.eigvals(effective).imag
-    if decay.min() <= 1e-12 * scale:
+    if decay.min() <= DECAY_TOLERANCE * scale:
         raise NonUniqueStateError(
             "a mode couples to no channel (H - i W W^dag/2 has the eigenvalue "
             f"decay {decay.min():.2e}), so the leads do not fix its occupation "
@@ -455,9 +468,7 @@ def _check_unique(model: NambuModel, nonequilibrium: bool) -> None:
     if not nonequilibrium:
         return
 
-    m = model.nchannels
-    unpaired = np.flatnonzero(~model.paired)
-    normal = w[:, np.concatenate([unpaired, unpaired + m])]
+    normal = w[:, model.normal_components]
     # Blocks with one gap and one shift share their scalar functions, so their
     # matrices enter summed; the phase of each gap stays in its matrix.
     diagonal: dict[tuple[float, float], np.ndarray] = {}
@@ -513,8 +524,7 @@ def _bound_states(model: NambuModel) -> list[float]:
         return []
     guard = 1e-9 * (window[1] - window[0])
     low, high = window[0] + guard, window[1] - guard
-    h = model.bdg_hamiltonian()
-    w = model.amplitude_matrix()
+    h, w = model._matrices
     identity = np.eye(h.shape[0])
 
     def spectrum(x: float) -> np.ndarray:
@@ -639,9 +649,8 @@ def _equilibrium(
         return np.hstack([k.imag, correlation.real, correlation.imag])
 
     total = _matsubara_sum(summand, temperature, model.scales(), epsabs, epsrel)
-    currents = total[:m]
-    flat = total[m:m + size * size] + 1.0j * total[m + size * size:]
-    return currents, 0.5 * np.eye(size) + flat.reshape(size, size)
+    currents, correlation = _unpack(total, m, size)
+    return currents, 0.5 * np.eye(size) + correlation
 
 
 def _correction(
@@ -673,9 +682,19 @@ def _correction(
         return np.concatenate([currents, flat.real, flat.imag]) / (2.0 * math.pi)
 
     value = _integrate_real(integrand, model, window, epsabs, epsrel)
-    size = 2 * model.nstates
-    flat = value[m:m + size * size] + 1.0j * value[m + size * size:]
-    return value[:m], flat.reshape(size, size)
+    return _unpack(value, m, 2 * model.nstates)
+
+
+def _unpack(values: np.ndarray, m: int, size: int) -> tuple[np.ndarray, np.ndarray]:
+    """``(currents, matrix)`` from ``[currents, Re matrix, Im matrix]``, flattened.
+
+    The real integrators take real rows, so :func:`_equilibrium` and
+    :func:`_correction` carry the ``(size, size)`` correlation as its real and
+    imaginary parts after the ``m`` currents.
+    """
+    square = size * size
+    flat = values[m:m + square] + 1.0j * values[m + square:]
+    return values[:m], flat.reshape(size, size)
 
 
 def _in_equilibrium(model: NambuModel, temperature: float) -> bool:
@@ -745,10 +764,8 @@ def _components(model: NambuModel) -> np.ndarray:
     The normal channels' particles, their holes, then the paired channels'
     particles and holes.
     """
-    m = model.nchannels
-    unpaired = np.flatnonzero(~model.paired)
     paired = np.flatnonzero(model.paired)
-    return np.concatenate([unpaired, unpaired + m, paired, paired + m])
+    return np.concatenate([model.normal_components, paired, paired + model.nchannels])
 
 
 def _spectral_root(model: NambuModel, lead: np.ndarray) -> np.ndarray:
@@ -767,9 +784,8 @@ def _spectral_root(model: NambuModel, lead: np.ndarray) -> np.ndarray:
     """
     spectral = 1.0j * (lead - lead.conj().T)
     root = np.zeros_like(spectral)
-    for index in np.flatnonzero(~model.paired):
-        for component in (index, index + model.nchannels):
-            root[component, component] = 1.0
+    for component in model.normal_components:
+        root[component, component] = 1.0
     for e, h, _, _ in model._sectors():
         block = np.ix_([e, h], [e, h])
         values, vectors = np.linalg.eigh(spectral[block])
@@ -823,7 +839,7 @@ def normal_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
         Complex, ``(2k, 2k)`` for ``k`` normal channels, particles first
         [explainer:eq:nambufcs].
     """
-    k = int(np.count_nonzero(~model.paired))
+    k = model.n_normal
     return channel_scattering_matrix(model, energy)[: 2 * k, : 2 * k]
 
 
@@ -856,7 +872,7 @@ def normal_covariance(
         ``d Var / dt`` convention.
     """
     index = _components(model)
-    k = int(np.count_nonzero(~model.paired))
+    k = model.n_normal
     if k == 0:
         return np.zeros((0, 0))
     # The sum over g, d runs over every component, the quasiparticle channels
@@ -938,7 +954,7 @@ def cumulants(
         noise.
     """
     index = _components(model)
-    k = int(np.count_nonzero(~model.paired))
+    k = model.n_normal
     weights = np.asarray(weights, dtype=float)
     if weights.shape != (k,):
         raise ValueError("weights must have one entry per normal channel.")

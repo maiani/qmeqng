@@ -1,5 +1,7 @@
 ### Python
 __pycache__/
+# Written by setuptools-scm at build time.
+src/qmeqng/_version.py
 *.py[cod]
 *.egg-info/
 build/

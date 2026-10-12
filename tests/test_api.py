@@ -156,6 +156,7 @@ def test_redfield_is_a_name_for_a_configuration_not_a_second_implementation(
         system, ng.RTD(order=1, coherences="keep"), counting=False
     )
     assert named.current["c0"] == pytest.approx(spelled.current["c0"], rel=1e-14)
+    assert (named.method, spelled.method) == ("Redfield", "RTD1")
 
 
 def test_a_non_unique_stationary_state_raises_rather_than_returning_junk():

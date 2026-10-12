@@ -5,11 +5,14 @@ Everything here is an exact moment of the blocks in
 counting field is ever given a value: because the tilted kernel is the finite sum
 ``W(chi) = sum_q exp(i q . chi) K_q``, its derivatives at ``chi = 0`` are
 
-    K_chi        = i sum_q q K_q                 = i * kernel.moment(u)
-    K_chi_chi    = - sum_q (q.u)(q.v) K_q        = - kernel.second_moment(u, v)
-    K_chi_z      = i sum_q q dK_q/dz             = i * kernel.moment(u, dz)
+    K_chi      = i sum_q (q.u) K_q          = i * kernel.moment(u)
+    K_chi_chi  = - sum_q (q.u)(q.v) K_q     = - kernel.second_moment(u, v)
+    K_chi_z    = i sum_q (q.u) dK_q/dz      = i * LAPLACE_ORIENTATION
+                                              * kernel.moment(u, derivative=True)
 
 so the cumulant formulas of [explainer:sec:poleexpansion] become one line each.
+Here and below ``d/dz`` is the true Laplace derivative; ``Kernel.derivatives``
+holds it divided by :data:`LAPLACE_ORIENTATION`.
 
 ## The two formulas
 
@@ -26,7 +29,10 @@ pseudo-inverse of the generator on the complement of ``rho``:
 where ``M_X`` is the first moment with weights ``X``, ``Q_AB`` the second moment,
 ``D = sum_q dK_q/dz``, and ``M'_X`` the first moment of the derivatives. The last
 two terms are the **non-Markovian correction**: present whenever the kernel
-depends on ``z``, which from RTD2 on is always.
+depends on ``z``, which every RTD kernel does from first order on, since each
+vertex weight reads its cut energy
+(:func:`~qmeqng.rtd.first_order.vertex_weight_dz`). A GKLS generator is
+memoryless and its correction vanishes.
 
 The current has no ``z``-derivative in it at all. That is not an approximation --
 it follows from trace preservation holding at *every* ``z``, which makes
@@ -44,6 +50,7 @@ nonzero singular values all scale with ``Gamma``.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import math
@@ -65,12 +72,13 @@ UNIQUENESS_TOLERANCE = 1.0e-9
 # generator's scale, before the solve is reported as failed.
 STATIONARY_TOLERANCE = 1.0e-8
 
-# The kernels store ``dK/dz`` in the convention in which each vertex carries its
-# Laplace shift as ``u -> u + p z / T``. That composes to **-i times** the true
-# derivative with respect to the Laplace variable, because the physical shift of
-# a cut energy is ``-i z`` (see rtd/second_order.py). So the true ``K_z`` is
-# ``LAPLACE_ORIENTATION`` times what ``Kernel.derivatives`` holds, and the memory
-# term of the noise formula carries that factor.
+# The kernels store the derivative in the energy-like variable ``zeta = i z``:
+# the Laplace variable shifts every cut energy by ``-i z = -zeta``
+# (rtd/second_order.py), so each vertex argument moves as ``u -> u + s zeta / T``
+# (rtd/first_order.vertex_weight_dz). Since ``d/dz = i d/dzeta``, what
+# ``Kernel.derivatives`` holds is **-i times** the true ``K_z``, the true ``K_z``
+# is ``LAPLACE_ORIENTATION`` times it, and the memory term of the noise formula
+# carries that factor.
 #
 # This is the single most consequential convention in the package: it is
 # invisible in every current (trace preservation kills the z-derivative there,
@@ -82,6 +90,13 @@ LAPLACE_ORIENTATION = 1j
 
 class StationaryStateError(RuntimeError):
     """Raised when the stationary state is not unique or not attainable."""
+
+
+def _population_row(kernel: Kernel, values: np.ndarray | float) -> np.ndarray:
+    """A row vector holding ``values`` on the populations and zero elsewhere."""
+    row = np.zeros(kernel.basis.size, dtype=complex)
+    row[kernel.basis.populations] = values
+    return row
 
 
 def trace_row(kernel: Kernel) -> np.ndarray:
@@ -97,9 +112,7 @@ def trace_row(kernel: Kernel) -> np.ndarray:
     numpy.ndarray
         Complex, ``(basis.size,)``, one on the populations and zero elsewhere.
     """
-    row = np.zeros(kernel.basis.size, dtype=complex)
-    row[kernel.basis.populations] = 1.0
-    return row
+    return _population_row(kernel, 1.0)
 
 
 def stationary_state(generator: np.ndarray, trace: np.ndarray) -> np.ndarray:
@@ -277,8 +290,7 @@ def energy_current(
     epsilon = pair_energies(kernel, energies)
     trace = trace_row(kernel)
     selector = kernel.unsigned_moment(np.asarray(weights, dtype=float))
-    energy_row = np.zeros(kernel.basis.size, dtype=complex)
-    energy_row[kernel.basis.populations] = epsilon[kernel.basis.populations]
+    energy_row = _population_row(kernel, epsilon[kernel.basis.populations])
     return float(np.real(
         energy_row @ selector @ state - trace @ selector @ (epsilon * state)
     ))
@@ -397,15 +409,12 @@ def rtd2_energy_currents(
             "RTD2 energy current needs the single-particle channel couplings; "
             "build the System with System.from_hamiltonian or supply couplings"
         )
-    energy_row = np.zeros(kernel.basis.size, dtype=complex)
-    energy_row[kernel.basis.populations] = system.energies
+    energy_row = _population_row(kernel, system.energies)
     device_term = np.array([
         float(np.real(energy_row @ block @ state))
         for block in kernel.lead_blocks
     ])
-    density = np.zeros((system.n_states, system.n_states), dtype=complex)
-    for position, (ket, bra) in enumerate(kernel.basis.pairs):
-        density[int(ket), int(bra)] = state[position]
+    density = kernel.basis.unpack(state, system.n_states)
     return device_term + _contact_energy_currents(density, system)
 
 
@@ -446,9 +455,9 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
 
     with ``l_ab`` the part of ``r_ab`` whose ``rho`` sits on the upper state,
     from ``G^<``. For populations only, ``r = (P_l + P_u) conj(C^a_ul) C^b_ul``
-    and ``l = P_u conj(C^a_ul) C^b_ul``, with ``C`` the creation amplitudes. A real tunnel product makes the
-    ``f`` and ``l`` terms purely real in ``<X>`` and they drop out of
-    ``Im <X>``; with a flux they do not, and the occupation ratio
+    and ``l = P_u conj(C^a_ul) C^b_ul``, with ``C`` the creation amplitudes.
+    A real tunnel product makes the ``f`` and ``l`` terms purely real in
+    ``<X>`` and they drop out of ``Im <X>``; with a flux they do not, and the occupation ratio
     ``2 P_u / (P_l + P_u)`` they carry is what a boundary-value term written
     with ``tanh`` misses.
 
@@ -596,49 +605,69 @@ def cumulants(
         ``(n_counters,)`` and ``(n_counters, n_counters)``, both real.
     """
     weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
+    firsts = [
+        (kernel.moment(row), kernel.moment(row, derivative=True))
+        for row in weight_set
+    ]
+    return _means_and_covariance(
+        kernel, generator, state, firsts,
+        lambda a, b: kernel.second_moment(weight_set[a], weight_set[b]),
+    )
+
+
+def _means_and_covariance(
+    kernel: Kernel,
+    generator: np.ndarray,
+    state: np.ndarray,
+    firsts: list[tuple[np.ndarray, np.ndarray]],
+    joint: Callable[[int, int], np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """``I_A`` and ``S_AB`` of the module docstring, from the moments.
+
+    Parameters
+    ----------
+    kernel
+        Supplies the basis and ``D``, the summed stored derivatives.
+    generator, state
+        The generator and its stationary state.
+    firsts
+        ``(M_A, M'_A)`` per counter: the first moment of the blocks and of
+        their stored derivatives.
+    joint
+        ``(A, B) -> Q_AB``, the second moment.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(means, covariance)``, real.
+    """
     trace = trace_row(kernel)
     resolvent = pseudo_inverse(generator, state, trace)
     derivative = kernel.total_derivative
-
-    moments = [kernel.moment(row) for row in weight_set]
-    moment_derivatives = [
-        kernel.moment(row, derivative=True) for row in weight_set
-    ]
-
-    currents = np.array(
-        [float(np.real(trace @ moment @ state)) for moment in moments]
+    means = np.array(
+        [float(np.real(trace @ moment @ state)) for moment, _ in firsts]
     )
-    # B_X: the non-Markovian correction factor, one per counted quantity.
+    # B_X in the stored orientation, one per counter.
     memory = np.array([
-        complex(
-            trace
-            @ (moment_dz - moment @ resolvent @ derivative)
-            @ state
-        )
-        for moment, moment_dz in zip(moments, moment_derivatives)
+        complex(trace @ (moment_dz - moment @ resolvent @ derivative) @ state)
+        for moment, moment_dz in firsts
     ])
-
-    n_counters = weight_set.shape[0]
+    n_counters = len(firsts)
     covariance = np.zeros((n_counters, n_counters), dtype=float)
-    for first in range(n_counters):
-        for second in range(first, n_counters):
-            joint = kernel.second_moment(weight_set[first], weight_set[second])
+    for a in range(n_counters):
+        for b in range(a, n_counters):
+            moment_a, moment_b = firsts[a][0], firsts[b][0]
             value = complex(
-                trace @ joint @ state
+                trace @ joint(a, b) @ state
                 - trace
-                @ (
-                    moments[first] @ resolvent @ moments[second]
-                    + moments[second] @ resolvent @ moments[first]
-                )
+                @ (moment_a @ resolvent @ moment_b + moment_b @ resolvent @ moment_a)
                 @ state
             )
             value += LAPLACE_ORIENTATION * (
-                currents[first] * memory[second]
-                + currents[second] * memory[first]
+                means[a] * memory[b] + means[b] * memory[a]
             )
-            covariance[first, second] = value.real
-            covariance[second, first] = value.real
-    return currents, covariance
+            covariance[a, b] = covariance[b, a] = value.real
+    return means, covariance
 
 
 def _leading_eigenvalue(
@@ -666,8 +695,11 @@ def _leading_eigenvalue(
     )
 
 
+Tilt = Callable[[complex], tuple[np.ndarray, np.ndarray]]
+
+
 def counting_cumulants(
-    tilt, order: int, *, radius: float = 0.3, nodes: int = 32,
+    tilt: Tilt, order: int, *, radius: float = 0.3, nodes: int = 32,
 ) -> np.ndarray:
     """Stationary cumulants ``C_1 .. C_order`` along one counting direction.
 
@@ -702,13 +734,15 @@ def counting_cumulants(
     values = np.empty(nodes, dtype=complex)
     # Walk out along the real axis first so the branch is the one at s = 0,
     # then around the circle.
+    def follow(s: complex, estimate: complex) -> complex:
+        tilted, tilted_dz = tilt(s)
+        return _leading_eigenvalue(tilted, tilted_dz, estimate)
+
     estimate = 0.0j
     for fraction in np.linspace(0.0, 1.0, 9)[1:]:
-        estimate = _leading_eigenvalue(*tilt(fraction * radius), estimate)
+        estimate = follow(fraction * radius, estimate)
     for index, angle in enumerate(angles):
-        estimate = _leading_eigenvalue(
-            *tilt(radius * np.exp(1j * angle)), estimate
-        )
+        estimate = follow(complex(radius * np.exp(1j * angle)), estimate)
         values[index] = estimate
     modes = np.fft.fft(values) / nodes
     orders = np.arange(1, order + 1)
@@ -742,7 +776,7 @@ def higher_cumulants(
     ])
 
 
-def charge_tilt(kernel: Kernel, weights: np.ndarray):
+def charge_tilt(kernel: Kernel, weights: np.ndarray) -> Tilt:
     """``s -> (K(s w), K_z(s w))`` for charge-type counting with weights ``w``.
 
     ``K_z`` is the true Laplace derivative, ``LAPLACE_ORIENTATION`` times the
@@ -762,7 +796,7 @@ def charge_tilt(kernel: Kernel, weights: np.ndarray):
     """
     weights = np.asarray(weights, dtype=float)
 
-    def tilt(s):
+    def tilt(s: complex) -> tuple[np.ndarray, np.ndarray]:
         chi = s * weights
         return (
             kernel.tilted(chi),
@@ -871,56 +905,36 @@ def device_energy_covariance(
         ``(means, covariance)``, real.
     """
     moments = kernel.energy_moments
-    trace = trace_row(kernel)
-    resolvent = pseudo_inverse(generator, state, trace)
-    derivative = kernel.total_derivative
+    if moments is None:
+        raise ValueError("device-energy counting needs a kernel with energy_moments")
+    energy_first, energy_first_dz = moments.first, moments.first_dz
+    charge_energy, energy_second = moments.charge_energy, moments.second
+    channels = range(kernel.n_channels)
     identity = np.eye(kernel.n_channels)
-    charge = [kernel.moment(identity[c]) for c in range(kernel.n_channels)]
-    charge_dz = [
-        kernel.moment(identity[c], derivative=True)
-        for c in range(kernel.n_channels)
-    ]
+    charge = [kernel.moment(identity[c]) for c in channels]
+    charge_dz = [kernel.moment(identity[c], derivative=True) for c in channels]
 
     def first(a, b):
         return (
-            sum(a[c] * charge[c] + b[c] * moments.first[c]
-                for c in range(kernel.n_channels)),
-            sum(a[c] * charge_dz[c] + b[c] * moments.first_dz[c]
-                for c in range(kernel.n_channels)),
+            sum(a[c] * charge[c] + b[c] * energy_first[c] for c in channels),
+            sum(a[c] * charge_dz[c] + b[c] * energy_first_dz[c] for c in channels),
         )
 
     def second(x, y):
         (a, b), (a2, b2) = x, y
         total = 0.0
-        for c in range(kernel.n_channels):
-            for d in range(kernel.n_channels):
+        for c in channels:
+            for d in channels:
                 total = total + (
                     a[c] * a2[d] * kernel.second_moment(identity[c], identity[d])
-                    + a[c] * b2[d] * moments.charge_energy[c, d]
-                    + b[c] * a2[d] * moments.charge_energy[d, c]
-                    + b[c] * b2[d] * moments.second[c, d]
+                    + a[c] * b2[d] * charge_energy[c, d]
+                    + b[c] * a2[d] * charge_energy[d, c]
+                    + b[c] * b2[d] * energy_second[c, d]
                 )
         return total
 
-    firsts = [first(*counter) for counter in counters]
-    means = np.array([float(np.real(trace @ m @ state)) for m, _ in firsts])
-    memory = np.array([
-        complex(trace @ (mz - m @ resolvent @ derivative) @ state)
-        for m, mz in firsts
-    ])
-    n = len(counters)
-    covariance = np.zeros((n, n))
-    for i in range(n):
-        for j in range(i, n):
-            value = complex(
-                trace @ second(counters[i], counters[j]) @ state
-                - trace @ (
-                    firsts[i][0] @ resolvent @ firsts[j][0]
-                    + firsts[j][0] @ resolvent @ firsts[i][0]
-                ) @ state
-            )
-            value += LAPLACE_ORIENTATION * (
-                means[i] * memory[j] + means[j] * memory[i]
-            )
-            covariance[i, j] = covariance[j, i] = value.real
-    return means, covariance
+    return _means_and_covariance(
+        kernel, generator, state,
+        [first(*counter) for counter in counters],
+        lambda i, j: second(counters[i], counters[j]),
+    )

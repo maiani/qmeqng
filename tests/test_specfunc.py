@@ -32,19 +32,27 @@ def test_fermi_saturates_without_overflowing():
 
 def test_phi_is_even_and_its_derivatives_alternate():
     assert np.allclose(specfunc.phi(-SAMPLE), specfunc.phi(SAMPLE))
-    assert np.allclose(specfunc.diff_phi(-SAMPLE), -specfunc.diff_phi(SAMPLE))
-    assert np.allclose(specfunc.diff2_phi(-SAMPLE), specfunc.diff2_phi(SAMPLE))
+    for order in range(1, 5):
+        parity = (-1.0) ** order
+        assert np.allclose(
+            specfunc.phi_derivative(-SAMPLE, order),
+            parity * specfunc.phi_derivative(SAMPLE, order),
+        )
 
 
 @pytest.mark.parametrize(
-    ("name", "derivative"),
-    [("fermi", "diff_fermi"), ("phi", "diff_phi"), ("diff_phi", "diff2_phi")],
+    ("value", "derivative"),
+    [
+        (specfunc.fermi, specfunc.diff_fermi),
+        (specfunc.phi, lambda x: specfunc.phi_derivative(x, 1)),
+        (lambda x: specfunc.phi_derivative(x, 1), lambda x: specfunc.phi_derivative(x, 2)),
+    ],
+    ids=["fermi", "phi", "phi'"],
 )
-def test_derivatives_match_a_central_difference(name, derivative):
+def test_derivatives_match_a_central_difference(value, derivative):
     x = np.array([-3.1, -0.7, 0.4, 2.9])
     step = 1e-6
-    value = getattr(specfunc, name)
-    got = getattr(specfunc, derivative)(x)
+    got = derivative(x)
     expected = (value(x + step) - value(x - step)) / (2.0 * step)
     assert np.allclose(got, expected, rtol=1e-7, atol=1e-9)
 
@@ -71,6 +79,17 @@ def test_scipy_still_has_no_complex_polygamma():
 def test_complex_polygamma_matches_scipy_on_the_real_axis(order):
     """scipy has no complex polygamma, which is why this exists at all."""
     x = np.array([0.6, 1.7, 4.2, 19.0])
+    assert np.allclose(
+        specfunc.polygamma_complex(x, order), polygamma(order, x), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("order", [1, 2, 3])
+def test_complex_polygamma_shifts_far_negative_arguments_into_the_series(order):
+    """An argument with ``Re z`` near ``-_SHIFT_THRESHOLD`` needs about twice
+    as many recurrence steps as one near the origin before the asymptotic
+    series is accurate; stopping early costs digits without raising."""
+    x = np.array([-15.5, -9.3, -2.7, -0.4])
     assert np.allclose(
         specfunc.polygamma_complex(x, order), polygamma(order, x), rtol=1e-12
     )

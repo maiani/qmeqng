@@ -1,9 +1,9 @@
 """What one solve produced: :class:`Result`, and its :class:`StationaryState`.
 
-Its own module rather than a class inside ``methods`` because two solve paths
-build one -- the diagrammatic kernels and the GKLS closures -- and a shared type
-imported by both is clearer than passing the class in as an argument to dodge a
-circular import, which is what this used to do.
+Its own module rather than a class inside ``methods`` because several solve
+paths build one -- the diagrammatic kernels, the GKLS closures and the exact
+solver -- and a shared type imported by all of them needs no class passed in as
+an argument to dodge a circular import.
 """
 from __future__ import annotations
 
@@ -39,7 +39,9 @@ class StationaryState:
     ----------
     system, density, escape_rates
         The many-body eigensystem, the density matrix in its eigenbasis, and
-        the first-order escape rate of each state, when already built.
+        the first-order escape rate of each state, when already built. A
+        given density is read with the escape rates given beside it, ``None``
+        included; ``form`` is used only without a density.
     problem
         The problem the state belongs to, when it was solved as one.
     correlation
@@ -67,7 +69,9 @@ class StationaryState:
         if system is None and problem is None:
             raise ValueError("a stationary state needs its system or its problem")
         self._system = system
-        self._given = None if density is None else (density, escape_rates)
+        self._given: tuple[np.ndarray, np.ndarray | None] | None = (
+            None if density is None else (density, escape_rates)
+        )
         self.problem = problem
         self.correlation = correlation
         self.anomalous = anomalous
@@ -84,27 +88,36 @@ class StationaryState:
             return True
         from .problem import MAX_FOCK_BYTES
 
-        return self.problem.fock_bytes() <= MAX_FOCK_BYTES
+        return self._problem().fock_bytes() <= MAX_FOCK_BYTES
 
     @cached_property
     def system(self) -> System:
         """The many-body eigensystem, built from the problem if not given."""
-        return self._system if self._system is not None else self.problem.system()
+        return self._system if self._system is not None else self._problem().system()
+
+    def _problem(self) -> Problem:
+        """``problem``, never ``None`` when no system was given: the
+        constructor refuses a state with neither."""
+        assert self.problem is not None
+        return self.problem
 
     @cached_property
-    def _formed(self) -> tuple[np.ndarray, np.ndarray]:
+    def _formed(self) -> tuple[np.ndarray, np.ndarray | None]:
+        """``(density, escape_rates)`` from ``form``, which the constructor
+        requires when no density is given."""
+        if self._given is not None:
+            return self._given
+        assert self._form is not None
         return self._form(self.system)
 
     @property
     def density(self) -> np.ndarray:
         """The many-body density matrix, in the eigenbasis of :attr:`system`."""
-        return self._given[0] if self._given is not None else self._formed[0]
+        return self._formed[0]
 
     @property
     def escape_rates(self) -> np.ndarray | None:
         """The first-order escape rate of each eigenstate, when it exists."""
-        if self._given is not None and self._given[1] is not None:
-            return self._given[1]
         return self._formed[1]
 
 

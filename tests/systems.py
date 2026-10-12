@@ -145,10 +145,13 @@ def degenerate_pair(
     convergence exponent can resolve -- so this is the model that grades them.
 
     ``phases`` makes the off-diagonal couplings complex. It is not decoration:
-    with real ones the vertex product is real, ``Im v`` vanishes, and a kernel
-    that pairs a diagram with its index-inverted partner wrongly
+    with real ones the vertex product is real, ``Im v`` is ``s A J''`` alone,
+    and in this noninteracting model that part cancels, so a kernel that pairs
+    a diagram with its index-inverted partner wrongly
     [explainer:eq:inversionpartner] still gives the right answer. The phase is
-    what makes that error observable.
+    what makes that error observable. Dropping ``J''`` itself is graded by
+    ``test_a_real_gauge_keeps_the_second_order_shift_of_the_coherences``, on an
+    interacting doublet.
 
     ``gate`` moves the degenerate pair off the particle-hole symmetric point.
     At ``gate = 0`` the *current* is insensitive to the pairing error above --

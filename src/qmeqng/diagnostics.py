@@ -6,9 +6,7 @@ population, or a current that silently depends on a parameter the answer should
 not depend on. The numbers stay plausible. This module computes the quantities
 that *do* announce it, so a caller can ask rather than assume.
 
-The screens below were assembled while generating a reference answer key, where
-a point that could not be graded had to raise rather than be cached, and they
-divide into two kinds that should not be confused:
+The screens divide into two kinds that should not be confused:
 
 **Identities.** Trace one, Hermiticity, a real non-negative spectrum, current
 conservation, a symmetric positive-semidefinite covariance whose rows sum to
@@ -36,7 +34,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - imported for annotations only
+    from .problem import Problem
     from .result import Result
+    from .system import System
 
 # Identity tolerances, relative to the natural scale of each quantity. A few
 # hundred eps: the stationary solve is an SVD plus one inverse iteration, and
@@ -369,7 +369,7 @@ def _doubled(correlation: np.ndarray, anomalous: np.ndarray | None) -> np.ndarra
     ])
 
 
-def _width_matrix(source) -> np.ndarray:
+def _width_matrix(source: Problem | System) -> np.ndarray:
     """``sum_c Gamma_c = g^T conj(g)`` over the modes, from the channel couplings."""
     couplings = np.asarray(source.couplings, dtype=complex)
     return couplings.T @ couplings.conj()

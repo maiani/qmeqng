@@ -157,13 +157,13 @@ class NoninteractingModel:
         level-width matrix is the tunnelling amplitude itself: ``g`` is already
         the coefficient of ``d^dagger``.
 
-        Neither this choice nor its conjugate is non-covariant -- both rephase
+        This choice and its conjugate are both covariant: both rephase
         consistently under a gauge transformation of the device modes. They
         differ by conjugating every amplitude, which is the **time reversed**
         model: same spectrum, same ``|g|^2``, same golden-rule rates, opposite
         plaquette flux. So a gauge-invariance check cannot separate them, and
-        neither can any observable even in the flux -- the two-terminal
-        non-interacting current included, at first order.
+        neither can an observable that is even in the flux, such as the
+        two-terminal non-interacting current.
         ``test_gauge_invariance_of_observables`` pins covariance;
         ``tests/test_negf_orders.py`` pins the orientation, by requiring the
         approximate kernels to converge to this solver on a fluxed model.
@@ -521,26 +521,36 @@ def _digamma(argument: np.ndarray) -> np.ndarray:
     return total + logm(shifted) - 0.5 * inverse
 
 
-def _fermi_resolvent(model: NoninteractingModel, channel: int) -> np.ndarray:
+def _fermi_resolvent(h: np.ndarray, mu: float, temperature: float) -> np.ndarray:
     """``K_c(H) = int dE f_c(E) (E - H)^{-1} + ln D`` [explainer:eq:fermiresolvent].
 
     ``K_c(z) = psi(1/2 + i (z - mu_c) / (2 pi T_c)) + ln(2 pi T_c) - i pi / 2``
     for ``Im z < 0``, as a function of ``H = h - i Gamma / 2``, whose whole
     spectrum is there. ``ln D`` is the band edge, the same for every channel.
     """
-    h = model.effective_hamiltonian()
-    mu = float(model.mu[channel])
-    temperature = float(model.temperature[channel])
-    identity = np.eye(model.nstates)
+    identity = np.eye(h.shape[0])
     argument = 0.5 * identity + 1.0j * (h - mu * identity) / (2.0 * np.pi * temperature)
     constant = math.log(2.0 * math.pi * temperature) - 0.5j * math.pi
     return _digamma(argument) + constant * identity
 
 
+def _fermi_resolvents(model: NoninteractingModel) -> tuple[np.ndarray, list[np.ndarray]]:
+    """``H = h - i Gamma / 2`` and every channel's ``K_c(H)``, computed once."""
+    h = model.effective_hamiltonian()
+    resolvents = [
+        _fermi_resolvent(h, float(mu), float(temperature))
+        for mu, temperature in zip(model.mu, model.temperature, strict=True)
+    ]
+    return h, resolvents
+
+
 def _occupation_moments(
-    model: NoninteractingModel, power: int,
+    model: NoninteractingModel, h: np.ndarray, resolvents: list[np.ndarray],
+    power: int,
 ) -> tuple[np.ndarray, list[np.ndarray]]:
     """``N^(p)`` and the ``A_c^(p)`` of the currents, for ``p = 0`` or ``1``.
+
+    ``h`` and ``resolvents`` are :func:`_fermi_resolvents` of ``model``.
 
     ``N^(p) = sum_c int dE/(2 pi) E^p f_c G^r Gamma_c G^a`` and
     ``A_c^(p) = int dE/(2 pi) E^p f_c G^r Gamma G^a``. Each ``G^r Y G^a`` term
@@ -552,13 +562,11 @@ def _occupation_moments(
     because ``G^r Gamma G^a = i (G^r - G^a)``. At ``p = 1`` both lack the same
     ``-(ln D / 2 pi) Gamma``, which cancels from every current.
     """
-    h = model.effective_hamiltonian()
     lift = h if power else np.eye(model.nstates)
     a = model.amplitude_matrix()
     total = np.zeros((model.nstates, model.nstates), dtype=complex)
     occupied = []
-    for channel in range(model.nchannels):
-        k = _fermi_resolvent(model, channel)
+    for channel, k in enumerate(resolvents):
         partial = np.outer(a[:, channel], a[:, channel].conj())
         source = (lift @ k @ partial - partial @ k.conj().T @ lift.conj().T)
         total += solve_sylvester(h, -h.conj().T, source / (2.0 * np.pi))
@@ -593,7 +601,7 @@ def correlation_matrix(model: NoninteractingModel) -> np.ndarray:
     numpy.ndarray
         Complex Hermitian, ``(n, n)``.
     """
-    matrix, _ = _occupation_moments(model, 0)
+    matrix, _ = _occupation_moments(model, *_fermi_resolvents(model), power=0)
     return 0.5 * (matrix + matrix.conj().T)
 
 
@@ -617,9 +625,10 @@ def channel_currents(model: NoninteractingModel) -> tuple[np.ndarray, np.ndarray
         ``(particle, energy)``, real ``(n_channels,)`` each, positive inward.
     """
     a = model.amplitude_matrix()
+    h, resolvents = _fermi_resolvents(model)
     currents = []
     for power in (0, 1):
-        total, occupied = _occupation_moments(model, power)
+        total, occupied = _occupation_moments(model, h, resolvents, power)
         currents.append(np.array([
             np.real(a[:, c].conj() @ (occupied[c] - total) @ a[:, c])
             for c in range(model.nchannels)

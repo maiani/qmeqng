@@ -30,6 +30,7 @@ from .fockspace import SPIN_LABELS, Site, mode_name
 from .system import Channel, SuperconductingChannel
 from .zeeman import FieldValue, field_vector, spin_frame
 
+
 @dataclass(frozen=True)
 class Lead:
     """A reservoir: one channel per spin when spinful, one channel when not.
@@ -97,6 +98,8 @@ class Lead:
                 f"lead {self.name!r} has a gap but is spinless; a singlet "
                 "pairs the two spins, and one spin cannot pair with itself"
             )
+        # The channels check mu, temperature and the coupling.
+        self.channels()
 
     @property
     def superconducting(self) -> bool:
@@ -108,6 +111,11 @@ class Lead:
             ``True`` when ``delta`` is nonzero.
         """
         return self.delta != 0.0
+
+    @property
+    def _spins(self) -> tuple[str, ...] | tuple[None]:
+        """The spin labels of this lead's channels; ``None`` spells none."""
+        return SPIN_LABELS if self.spinful else (None,)
 
     def channels(self) -> list[Channel | SuperconductingChannel]:
         """One :class:`~qmeqng.system.Channel` per spin label.
@@ -124,21 +132,9 @@ class Lead:
         """
         if self.superconducting:
             return [self._superconducting_channel()]
-        if not self.spinful:
-            return [
-                Channel(
-                    name=self.name,
-                    mu=self.mu,
-                    temperature=self.temperature,
-                    coupling={
-                        mode_name(site): amplitude
-                        for site, amplitude in self.coupling.items()
-                    },
-                )
-            ]
         return [
             Channel(
-                name=f"{self.name}.{spin}",
+                name=mode_name(self.name, spin),
                 mu=self.mu,
                 temperature=self.temperature,
                 coupling={
@@ -146,7 +142,7 @@ class Lead:
                     for site, amplitude in self.coupling.items()
                 },
             )
-            for spin in SPIN_LABELS
+            for spin in self._spins
         ]
 
     def _superconducting_channel(self) -> SuperconductingChannel:
@@ -158,20 +154,21 @@ class Lead:
         identity for a field along z.
         """
         rotation, splitting = spin_frame(field_vector(self.zeeman))
-        couplings = tuple(
-            {
+
+        def component(column: int) -> dict[str, complex]:
+            return {
                 mode_name(site, spin): amplitude * rotation[row, column]
                 for site, amplitude in self.coupling.items()
                 for row, spin in enumerate(SPIN_LABELS)
                 if rotation[row, column] != 0.0
             }
-            for column in range(2)
-        )
+
+        up, down = self.channel_names
         return SuperconductingChannel(
-            names=tuple(f"{self.name}.{spin}" for spin in SPIN_LABELS),
+            names=(up, down),
             mu=self.mu,
             temperature=self.temperature,
-            coupling=couplings,
+            coupling=(component(0), component(1)),
             delta=complex(self.delta),
             zeeman=splitting,
         )
@@ -183,11 +180,10 @@ class Lead:
         Returns
         -------
         tuple of str
-            ``"<lead>.<spin>"`` for each spin label.
+            ``"<lead>.<spin>"`` for each spin label, or the lead's name for a
+            spinless lead.
         """
-        if self.superconducting:
-            return self._superconducting_channel().names
-        return tuple(channel.name for channel in self.channels())
+        return tuple(mode_name(self.name, spin) for spin in self._spins)
 
     def charge_counter(self) -> dict[str, float]:
         """Weights that count every electron crossing this lead.
@@ -203,9 +199,9 @@ class Lead:
         """Weights that count spin, with the ``1/2`` that makes it a spin.
 
         Meaningful only for a spinful lead; a spinless one has no spin current
-        to speak of, and saying so beats returning zeros. The spin is along z, except in a superconducting lead
-        with a field off the z axis, whose components are the projections
-        along that field.
+        to speak of, and saying so beats returning zeros. The spin is along z,
+        except in a superconducting lead with a field off the z axis, whose
+        components are the projections along that field.
 
         Returns
         -------

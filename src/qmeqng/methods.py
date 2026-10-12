@@ -4,8 +4,7 @@ The module is called ``methods`` rather than ``solve`` on purpose: a package
 that exports a function ``solve`` must not also have a submodule named
 ``solve``, or ``from qmeqng import solve`` and ``import qmeqng.solve`` give
 different objects and monkeypatching one silently sets an attribute on the
-other. That trap cost an afternoon of debugging while this package was being
-built.
+other.
 
 One function, one call, no hidden state. ``solve`` is a function of a
 :class:`~qmeqng.system.System` and a method; it mutates neither and returns a
@@ -13,8 +12,7 @@ frozen :class:`Result`. Running a second method on the same system is another
 call.
 
 The design decisions are in ``docs/api.md``. In one line each: methods are
-objects so no option
-can be silently irrelevant; an unknown method raises rather than falling back to
+objects so no option can be silently irrelevant; an unknown method raises rather than falling back to
 another one; results are keyed by channel *name*; and the density matrix is a
 density matrix, not a packed real vector with a layout documented elsewhere.
 """
@@ -126,9 +124,8 @@ class ULE:
 
     ``lamb_shift="ule"`` is the weight that belongs with this dissipator.
     ``"arithmetic"`` pairs the same jump operators with the Bloch--Redfield
-    shift, which is a legitimate second-order generator differing only inside
-    the ``Gamma tau`` error bar -- and is the combination the inherited
-    reference implementation used, so it is what reproduces those numbers.
+    shift, which is also of GKLS form and differs only in nonsecular entries,
+    inside the ``Gamma tau`` error bar [explainer:sec:threelamb].
     """
 
     lamb_shift: str = "ule"
@@ -244,7 +241,7 @@ def resolve_method(method: Method | str) -> Method:
         ) from None
 
 
-def refuse_pairing(system: System, method: Method) -> None:
+def refuse_pairing(system: Problem | System, method: Method) -> None:
     """Raise unless ``method`` reads the pairing of ``system``.
 
     Two things pair electrons. A paired channel, which only ``NEGF`` reads:
@@ -299,16 +296,15 @@ def refuse_pairing(system: System, method: Method) -> None:
     )
 
 
-def _default_counters(system: System) -> tuple[tuple[str, ...], np.ndarray]:
-    """One counter per channel, named after it."""
-    return system.channel_names, np.eye(system.n_channels)
-
-
 def _counter_arrays(
-    system: System, counters: Mapping[str, Mapping[str, float]] | None
+    system: Problem | System, counters: Mapping[str, Mapping[str, float]] | None
 ) -> tuple[tuple[str, ...], np.ndarray]:
+    """``(names, weights)``, weights ``(n_counters, n_channels)``.
+
+    ``None`` is one counter per channel, named after it.
+    """
     if counters is None:
-        return _default_counters(system)
+        return system.channel_names, np.eye(system.n_channels)
     names = tuple(counters)
     weights = np.zeros((len(names), system.n_channels))
     for row, name in enumerate(names):
@@ -385,9 +381,7 @@ def _rtd_layout(system: System, method: RTD) -> RTDLayout:
     # The partition comes first. Retention compares a splitting against a
     # broadening and the broadening is the escape rates, which are the diagonal
     # of the population block, so nothing about which coherences survive needs
-    # a coherence block. Assembling them all and masking afterwards is what made
-    # a seven-mode device spend ten seconds answering a question that the
-    # population block answers in nine hundredths of one.
+    # a coherence block, and none is assembled to decide it.
     populations_only = PairBasis(
         pairs=basis.pairs[:n_populations], n_populations=n_populations
     )
@@ -411,8 +405,8 @@ def _rtd_layout(system: System, method: RTD) -> RTDLayout:
     )
     # The kernel is built to match the reduction, not the other way round:
     # only the coherences the reduction keeps need their coherence-indexed
-    # blocks, and building them for the rest is what makes a four-mode device
-    # slow. At first order that goes further than skipping ``ff``: the coupling
+    # blocks, which dominate the cost of a device with several modes. At
+    # first order that goes further than skipping ``ff``: the coupling
     # term is Gamma^2, so with nothing retained no coherence is read at all and
     # the whole solve belongs on the population basis.
     positions = np.flatnonzero(keep)
@@ -500,7 +494,12 @@ def _rtd_generator(
     )
 
 
-def _explain_if_degenerate(error, system, rates, partition):
+def _explain_if_degenerate(
+    error: observables.StationaryStateError,
+    system: System,
+    rates: np.ndarray,
+    partition: reduction_module.Reduction,
+) -> observables.StationaryStateError:
     """Add the two things that make a stationary state non-unique, and the fix.
 
     A near-degenerate same-sector subspace does it in two quite different ways,
@@ -546,6 +545,7 @@ def _solve_rtd(
     placement: str = "cut",
     cumulant_order: int | None = None,
 ) -> Result:
+    """Build the kernel the request needs on its layout, then solve it."""
     layout = _rtd_layout(system, method)
     lead_resolved = energy and method.order >= 2
     # The second-order energy noise needs the device-energy counting field at both
@@ -564,6 +564,68 @@ def _solve_rtd(
         system, method, counters, counting, energy, placement,
         layout, first, second, cumulant_order=cumulant_order,
     )
+
+
+def _rtd_energy(
+    system: System,
+    method: RTD,
+    placement: str,
+    layout: RTDLayout,
+    kernel: Kernel,
+    reduced: Kernel,
+    state: np.ndarray,
+    weights: np.ndarray,
+    counting: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """Energy and heat currents per counter, and with ``counting`` their covariance.
+
+    ``kernel`` is the unreduced generator and ``reduced`` its reduction; the
+    first-order currents read the first, the second-order ones the second.
+    """
+    second_order = method.order >= 2
+    # The vertex placement reads its energy weight at each vertex rather than
+    # at the cut, so it needs a second kernel rather than a second contraction
+    # of the first, built on the same basis and retention.
+    line_kernel = (
+        first_order_kernel(
+            system, layout.basis, layout.retained_coherences,
+            placement=placement, line_energy=True,
+        )
+        if placement == "vertex" else None
+    )
+    energies, heats = observables.energy_and_heat(
+        reduced if second_order else kernel,
+        state,
+        weights,
+        system,
+        line_kernel=line_kernel,
+        second_order=second_order,
+    )
+    if not counting:
+        return energies, heats, None
+    if second_order:
+        # The lead energy is the device energy each channel delivers, counted
+        # at the vertices [explainer:eq:deviceenergytilt], plus the contact
+        # term, whose moments the second-order kernel carries
+        # [explainer:eq:contactmoments].
+        moments = reduced
+    elif placement == "cut":
+        # The energy counting field needs the line energy pinned, which the
+        # cut placement does at one line.
+        moments = replace(reduced, energy_moments=observables.pinned_energy_moments(
+            reduced, system.energies,
+        ))
+    else:
+        # The vertex placement reads the line energy at each vertex, so it has
+        # no energy counting field.
+        return energies, heats, None
+    _, covariance = observables.device_energy_covariance(
+        moments, reduced.total, state,
+        observables.energy_counters(weights, system.mu),
+    )
+    return energies, heats, covariance
+
+
 def _rtd_result(
     system: System,
     method: RTD,
@@ -577,24 +639,12 @@ def _rtd_result(
     cumulant_order: int | None = None,
 ) -> Result:
     """Reduce, solve and report. Everything here is cheap beside the build."""
-    basis, keep, rates = layout.basis, layout.keep, layout.rates
-    # The vertex placement reads its energy weight at each vertex rather than
-    # at the cut, so it needs a second kernel rather than a second contraction
-    # of the first. Built on the settled basis and retention, so it matches
-    # whichever of the two ``layout.first`` is.
-    line_kernel = (
-        first_order_kernel(
-            system, basis, layout.retained_coherences,
-            placement=placement, line_energy=True,
-        )
-        if energy and placement == "vertex" else None
-    )
     kernel = _rtd_generator(system, layout, first, second)
     # The coupling term is Gamma^2. At order 1 it is beyond the truncation, so
     # eliminating a coherence there means dropping it, not Schur-complementing
     # it [explainer:eq:K2].
     reduced, partition = reduction_module.reduce_kernel(
-        kernel, system.energies, keep, include_coupling=method.order >= 2
+        kernel, system.energies, layout.keep, include_coupling=method.order >= 2
     )
 
     trace = observables.trace_row(reduced)
@@ -602,7 +652,9 @@ def _rtd_result(
     try:
         state = observables.stationary_state(generator, trace)
     except observables.StationaryStateError as error:
-        raise _explain_if_degenerate(error, system, rates, partition) from error
+        raise _explain_if_degenerate(
+            error, system, layout.rates, partition
+        ) from error
 
     names, weights = counters
     if counting:
@@ -616,41 +668,17 @@ def _rtd_result(
         ])
         covariance = None
 
-    energy_kernel = reduced if method.order >= 2 else kernel
-    energies, heats = observables.energy_and_heat(
-        energy_kernel,
-        state,
-        weights,
-        system,
-        line_kernel=line_kernel,
-        second_order=method.order >= 2,
-    ) if energy else (None, None)
-
+    energies, heats, energy_covariance = (
+        _rtd_energy(
+            system, method, placement, layout, kernel, reduced, state,
+            weights, counting,
+        )
+        if energy else (None, None, None)
+    )
     density = reduction_module.density_matrix(
         partition, kernel.total, state, system.energies, system.n_states,
         reconstruct=method.order >= 2,
     )
-    # The energy counting field needs the line energy pinned, which the cut
-    # placement does at one line. The vertex placement reads it at each
-    # vertex, and at second order it is integrated.
-    energy_covariance = None
-    if energy and counting and method.order == 1 and placement == "cut":
-        pinned = replace(reduced, energy_moments=observables.pinned_energy_moments(
-            reduced, system.energies,
-        ))
-        _, energy_covariance = observables.device_energy_covariance(
-            pinned, generator, state,
-            observables.energy_counters(weights, system.mu),
-        )
-    if energy and counting and method.order >= 2:
-        # The lead energy is the device energy each channel delivers, counted
-        # at the vertices [explainer:eq:deviceenergytilt], plus the contact
-        # term, whose moments the second-order kernel carries
-        # [explainer:eq:contactmoments].
-        _, energy_covariance = observables.device_energy_covariance(
-            reduced, generator, state,
-            observables.energy_counters(weights, system.mu),
-        )
     cumulant_array = (
         None if cumulant_order is None
         else observables.higher_cumulants(reduced, weights, cumulant_order)
@@ -658,7 +686,7 @@ def _rtd_result(
     # At order 1 a coherence that is not retained is dropped, not eliminated;
     # at order 2 it is eliminated, which the gap screen covers instead.
     dropped, dropped_weight = (
-        dropped_coherence_weight(system, rates, layout.retained_coherences)
+        dropped_coherence_weight(system, layout.rates, layout.retained_coherences)
         if method.order < 2 else (0, 0.0)
     )
     return Result(
@@ -669,7 +697,7 @@ def _rtd_result(
         energy_array=energies,
         heat_array=heats,
         method=method.name,
-        state=StationaryState(system, density, rates),
+        state=StationaryState(system, density, layout.rates),
         counters=names,
         current_array=currents,
         noise_array=covariance,
@@ -678,7 +706,7 @@ def _rtd_result(
         # than Schur-complementing them, so it never divides by a splitting and
         # the gap condition does not apply to it.
         eliminated_coherences=(
-            basis.n_coherences - partition.n_retained_coherences
+            layout.basis.n_coherences - partition.n_retained_coherences
             if method.order >= 2 else 0
         ),
     )
@@ -749,8 +777,9 @@ def solve(
     MethodError
         If the method name is unknown, if ``"NEGF"`` is asked of an
         interacting system, if ``RTD2`` is asked for ``energy`` on a system
-        without single-particle couplings, or if the system has
-        superconducting pairing, which only ``"NEGF"`` reads. With pairing,
+        without single-particle couplings, if a channel is paired, which only
+        ``"NEGF"`` reads, or if the Hamiltonian pairs electrons and the method
+        is ``RTD2`` (:func:`refuse_pairing`). With pairing,
         ``"NEGF"`` itself refuses superconductors at different chemical
         potentials, energy currents, and counting that tells the
         superconducting channels apart.
@@ -802,7 +831,9 @@ def solve(
             cumulant_order=cumulant_order,
         )
     if isinstance(resolved, Redfield):
-        return _solve_rtd(
+        # The first-order kernel with every coherence kept, at the vertex
+        # placement; the result carries the name it was asked for.
+        result = _solve_rtd(
             system,
             RTD(order=1, coherences=reduction_module.KEEP),
             counter_arrays,
@@ -811,6 +842,7 @@ def solve(
             placement="vertex",
             cumulant_order=cumulant_order,
         )
+        return replace(result, method=resolved.name)
     if isinstance(resolved, (Davies, ULE)):
         return lindblad.solve_gkls(
             system, resolved, counter_arrays, counting, energy,
@@ -909,8 +941,8 @@ def relaxation_spectrum(
     Raises
     ------
     MethodError
-        If ``method`` is not a real-time kernel, or the system has
-        superconducting pairing.
+        If ``method`` is not a real-time kernel, or :func:`refuse_pairing`
+        refuses the system.
     """
     resolved = resolve_method(method)
     if not isinstance(resolved, RTD):

@@ -55,7 +55,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .kernel import Kernel, PairBasis
+from .kernel import EnergyMoments, Kernel, PairBasis
 
 ELIMINATE = "eliminate"
 AUTO = "auto"
@@ -86,13 +86,16 @@ class Reduction:
     Attributes
     ----------
     generator
-        The Schur complement, square on the retained set.
+        The Schur complement, square on the retained set, from
+        :func:`reduce_generator`. :func:`reduce_kernel` leaves it at zero: its
+        result is the reduced :class:`~qmeqng.kernel.Kernel`, and this object
+        records only the partition.
     retained
         Positions in the pair basis that survive, populations first.
-    basis
-        The full pair basis the reduction came from.
     eliminated
         The positions that were removed.
+    basis
+        The full pair basis the reduction came from.
     """
 
     generator: np.ndarray
@@ -226,9 +229,8 @@ def reduce_generator(
 
     Returns
     -------
-    tuple
-        ``(reduced_generator, reduction)``; the generator is complex and
-        ``(n_retained, n_retained)``.
+    Reduction
+        Its ``generator`` is complex and ``(n_retained, n_retained)``.
     """
     retained = np.flatnonzero(keep)
     eliminated = np.flatnonzero(~keep)
@@ -318,7 +320,14 @@ def bare_resolvent_diagonal(
     return -1j / splitting
 
 
-def _reduce_energy_moments(moments, kernel, resolvent, resolvent_dz, out, back):
+def _reduce_energy_moments(
+    moments: EnergyMoments,
+    kernel: Kernel,
+    resolvent: np.ndarray,
+    resolvent_dz: np.ndarray,
+    out: tuple[np.ndarray, ...],
+    back: tuple[np.ndarray, ...],
+) -> None:
     """Fold the eliminated block into the device-energy moments, in place.
 
     A path that leaves the retained set with phase ``phi_1`` and returns with
@@ -329,13 +338,13 @@ def _reduce_energy_moments(moments, kernel, resolvent, resolvent_dz, out, back):
     squares plus the cross term, twice, between one half's weight and the
     other's.
     """
+    full = kernel.energy_moments
+    if full is None:
+        raise ValueError("the kernel carries no energy moments to reduce")
     total = kernel.total
     total_dz = kernel.total_derivative
-    charge = [
-        sum(transfer[c] * block for transfer, block in kernel.blocks.items())
-        for c in range(kernel.n_channels)
-    ]
-    full = kernel.energy_moments
+    identity = np.eye(kernel.n_channels)
+    charge = [kernel.moment(identity[c]) for c in range(kernel.n_channels)]
 
     def fold(left, right):
         return (left[out] * resolvent) @ right[back]
@@ -421,9 +430,10 @@ def reduce_kernel(
         transfer: block[inner].copy()
         for transfer, block in kernel.derivatives.items()
     }
+    source_lead_blocks = kernel.lead_blocks
     lead_blocks = (
-        None if kernel.lead_blocks is None
-        else kernel.lead_blocks[:, retained][:, :, retained].copy()
+        None if source_lead_blocks is None
+        else source_lead_blocks[:, retained][:, :, retained].copy()
     )
     moments = (
         None if kernel.energy_moments is None
@@ -432,37 +442,41 @@ def reduce_kernel(
 
     if include_coupling and eliminated.size:
         resolvent = bare_resolvent_diagonal(basis, energies, eliminated)
-        # d/dz of [z - L_0]^-1 is -[z - L_0]^-2, since L_0 carries no z.
-        resolvent_dz = -resolvent**2
+        # d/dz of [z - L_0]^-1 is -[z - L_0]^-2, since L_0 carries no z. The
+        # blocks store dK/dz divided by LAPLACE_ORIENTATION (= 1j), and the
+        # resolvent's derivative is stored the same way, -resolvent^2 / 1j, so
+        # that the three terms of the product rule share one orientation.
+        resolvent_dz = 1j * resolvent**2
         out = np.ix_(retained, eliminated)
         back = np.ix_(eliminated, retained)
+        # Each path R <- E <- R is K_left[out] [z - L_0]^-1 K_right[back], and
+        # its z-derivative follows the product rule over the three factors.
         for left_transfer, left in kernel.blocks.items():
-            left_out = left[out]
-            left_out_dz = kernel.derivatives.get(left_transfer)
+            left_resolved = left[out] * resolvent
+            left_resolved_dz = left[out] * resolvent_dz
+            left_dz = kernel.derivatives.get(left_transfer)
+            if left_dz is not None:
+                left_resolved_dz = left_resolved_dz + left_dz[out] * resolvent
             for right_transfer, right in kernel.blocks.items():
                 key = tuple(
                     a + b for a, b in zip(left_transfer, right_transfer)
                 )
                 right_back = right[back]
-                blocks[key] = blocks.get(key, 0.0) + (
-                    left_out * resolvent
-                ) @ right_back
-                term = (left_out * resolvent_dz) @ right_back
-                if left_out_dz is not None:
-                    term = term + (left_out_dz[out] * resolvent) @ right_back
-                right_back_dz = kernel.derivatives.get(right_transfer)
-                if right_back_dz is not None:
-                    term = term + (left_out * resolvent) @ right_back_dz[back]
+                blocks[key] = blocks.get(key, 0.0) + left_resolved @ right_back
+                term = left_resolved_dz @ right_back
+                right_dz = kernel.derivatives.get(right_transfer)
+                if right_dz is not None:
+                    term = term + left_resolved @ right_dz[back]
                 derivatives[key] = derivatives.get(key, 0.0) + term
 
-        if lead_blocks is not None:
+        if source_lead_blocks is not None and lead_blocks is not None:
             # W_alpha is assigned by the leftmost vertex. In the Schur path
             # that is the retained<-eliminated block; the returning block is
             # summed over all reservoirs. Thus this is the same reduction as
             # the stationary kernel, not a separate current approximation.
             right_total = kernel.total[back]
             for channel in range(kernel.n_channels):
-                left = kernel.lead_blocks[channel][out]
+                left = source_lead_blocks[channel][out]
                 lead_blocks[channel] += (left * resolvent) @ right_total
 
         if moments is not None:
@@ -569,7 +583,8 @@ def density_matrix(
     Returns
     -------
     numpy.ndarray
-        Complex, ``(n_states, n_states)``, Hermitised.
+        Complex, ``(n_states, n_states)``. Nothing symmetrises it: it is
+        Hermitian to the extent that the generator preserves Hermiticity.
     """
     full = reduction.expand(retained_state)
     if reconstruct:

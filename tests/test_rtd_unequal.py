@@ -35,6 +35,7 @@ import numpy as np
 import pytest
 
 import qmeqng as ng
+from qmeqng.kernel import PairBasis
 from qmeqng.rtd import integrals, pole_integrals, unequal_integrals
 from qmeqng.rtd import unequal_temperature as scalar
 from qmeqng.rtd.second_order import second_order_kernel
@@ -143,18 +144,20 @@ def test_the_vectorised_ladder_sum_reproduces_the_scalar_one():
         assert abs(reference - vectorised) < 1e-7 * max(abs(reference), 1.0)
 
 
-# What the ladder sum has to be worth. Not what one would guess: the kernel is
-# almost blind to it, because the leading truncation error of `Q` is
-# asymptotically independent of the cut energies and therefore enters a diagram
-# as `s x constant` -- branch-odd, and so cancelled by the branch partner,
-# exactly as the bandwidth logarithm is [explainer:sec:dTsafe]. Measured, a
-# kernel built with 8 terms and one built with 4096 agree to 2e-15.
+# What the ladder sum has to be worth. The kernel is almost blind to it, because
+# the leading truncation error of `Q` is asymptotically independent of the cut
+# energies and therefore enters a diagram as `s x constant` -- branch-odd, and
+# so cancelled by the branch partner, exactly as the bandwidth logarithm is
+# [explainer:sec:dTsafe]. Measured, a kernel built with 8 terms and one built
+# with 4096 agree to 2e-15.
 #
-# The accuracy is wanted anyway, for two reasons. It is what the map tests below
-# compare *diagram against diagram*, where nothing cancels; and the cancellation
-# is a measured property of the models tried rather than a theorem, so spending
-# a factor of two on margin is the cheap side of that bet.
-LADDER_ACCURACY = 1.0e-7
+# A counted moment is not blind to it: a diagram and its branch partner carry
+# different transfer and energy weights, so the constant survives in every
+# second moment [explainer:eq:Qtail]. Heat noise, a small difference of large
+# moments, magnifies it most. The accuracy is therefore set by the counted
+# moments, and is checked on them below; the diagram-against-diagram map tests
+# need it as well, since nothing cancels there.
+LADDER_ACCURACY = 1.0e-12
 
 
 def test_the_defaults_resolve_the_ladder_sum():
@@ -213,10 +216,11 @@ def test_the_truncation_error_is_branch_odd_and_cancels():
     )
     truncated = unequal_integrals.diagram_integrals(False, *columns, terms=8)
     error = truncated[0] - converged[0]
-    # One constant, up to a few per cent, and it flips with the branch.
+    # One constant, to within ten per cent once the edge term has removed the
+    # leading part, and it flips with the branch.
     scaled = error / branch
-    assert np.ptp(scaled) < 0.05 * abs(scaled.mean())
-    assert abs(scaled.mean()) > 1e-6, "too small to be testing anything"
+    assert np.ptp(scaled) < 0.10 * abs(scaled.mean())
+    assert abs(scaled.mean()) > 1e-7, "too small to be testing anything"
 
     # And the kernel does not see it.
     from unittest.mock import patch
@@ -231,6 +235,83 @@ def test_the_truncation_error_is_branch_odd_and_cancels():
         coarse = second_order_kernel(system, counting=False).total
     moved = np.max(np.abs(coarse - reference)) / np.max(np.abs(reference))
     assert moved < 1e-12, moved
+
+
+@pytest.mark.parametrize("branch", [1.0, -1.0])
+def test_the_crossed_coincidence_carries_the_derivative_of_the_smooth_function(branch):
+    """At ``a_1 = a_2 - a_3`` the crossed family sits on ``L``'s removable
+    singularity [explainer:eq:dTdegen], and the Laplace shift moves ``a_1`` but
+    not ``a_2 - a_3``. The limit must therefore carry ``I''/2`` per unit shift,
+    as the smooth function does; a limit evaluated at ``a_1`` alone carries
+    ``I''``. In a double dot the coincidence is structural, whenever
+    ``E(one) + E(three) = E(initial) + E(two)``, so a finite difference across
+    it is the reference.
+    """
+    generator = np.random.default_rng(23)
+    size = 16
+    first, second = generator.uniform(-1.5, 1.5, (2, size))
+    energies = np.array([first, second, second - first])
+    lines = (np.full(size, 0.3), np.full(size, 0.5), np.full(size, -0.2), np.full(size, 0.5))
+    branches = np.full(size, branch)
+    _, d_real, _, d_imag = unequal_integrals.diagram_integrals_with_shift(
+        True, branches, *energies, *lines
+    )
+    # Small enough for the O(step^2) error, large enough that the generic
+    # branch of L does not lose digits to cancellation.
+    step = 1e-4
+    upper = unequal_integrals.diagram_integrals(True, branches, *(energies + step), *lines)
+    lower = unequal_integrals.diagram_integrals(True, branches, *(energies - step), *lines)
+    for got, high, low in ((d_real, upper[0], lower[0]), (d_imag, upper[1], lower[1])):
+        reference = (high - low) / (2 * step)
+        assert np.abs(got - reference).max() < 1e-6 * np.abs(reference).max()
+
+
+@pytest.mark.parametrize("temperature", [0.5, (0.5, 0.8)], ids=["equal", "biased"])
+def test_counted_moments_see_the_truncation_and_the_defaults_resolve_it(temperature):
+    """The branch-odd cancellation is a property of the kernel alone.
+
+    The truncation constant of [explainer:eq:Qsum] cancels between branch
+    partners in ``K``, but the partners carry different charge and energy
+    weights, so it survives in the counted second moments. With 8 terms the
+    kernel stays put while those moments move; the shipped parameters, which
+    carry the Euler--Maclaurin edge term [explainer:eq:Qtail], match a
+    reference converged in all three to roundoff. At one temperature this is
+    the counting path of a fluxed system, which takes ``J'`` from ``M^-``.
+    """
+    from unittest.mock import patch
+
+    system = two_levels(phases=True, temperature=temperature).at(0.04)
+    basis = PairBasis.from_charges(system.charges)
+    identity = np.eye(system.n_channels)
+
+    def build(**options):
+        integral = functools.partial(
+            unequal_integrals.diagram_integrals_with_shift, **options
+        )
+        with patch(
+            "qmeqng.rtd.second_order.unequal_integrals.diagram_integrals_with_shift",
+            integral,
+        ):
+            kernel = second_order_kernel(
+                system, basis, counting=True, energy_counting=True
+            )
+        charge = np.array([
+            [kernel.second_moment(u, v) for v in identity] for u in identity
+        ])
+        return kernel.total, charge, kernel.energy_moments.second
+
+    reference = build(terms=4096, nodes=192, reach=44.0)
+    shipped = build()
+    coarse = build(terms=8)
+
+    def moved(got, wanted):
+        return np.abs(got - wanted).max() / np.abs(wanted).max()
+
+    assert moved(coarse[0], reference[0]) < 1e-12
+    for got, wanted in zip(coarse[1:], reference[1:]):
+        assert moved(got, wanted) > 1e-8, "too small to be testing anything"
+    for got, wanted in zip(shipped, reference):
+        assert moved(got, wanted) < 1e-12
 
 
 @pytest.mark.parametrize(
@@ -681,8 +762,8 @@ def test_three_temperatures_grade_the_ordered_line_pairs():
 def test_the_noise_gains_an_order_at_a_thermal_bias_too(label, model):
     """The counting path differentiates the same closed form, so it has to
     inherit the order. It is asserted separately because a kernel error that
-    preserves the trace separates the two cumulants
-    [explainer:sec:orderleak]."""
+    preserves the trace, the stationary state and the trace row of the first
+    counting derivative separates the two cumulants [explainer:sec:orderleak]."""
     errors = _residuals(model, ng.RTD(order=2), "noise")
     order = _fitted_order(errors)
     assert 2.70 < order < 3.30, f"{label}: order {order:.2f} from {errors}"

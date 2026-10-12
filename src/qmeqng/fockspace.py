@@ -230,7 +230,7 @@ class Operator:
         return Operator(self.space, -self.matrix)
 
     def __sub__(self, other: Operator | complex) -> Operator:
-        return self + (-other if isinstance(other, Operator) else -other)   
+        return self + (-other)
 
     def __rsub__(self, other: Operator | complex) -> Operator:
         return (-self) + other
@@ -576,7 +576,7 @@ class FockSpace:
         Parameters
         ----------
         terms
-            ``(to_mode, from_mode)`` to ``h_pq``. Only the entries given are used.
+            ``(to_mode, from_mode)`` to ``h_pq``.
 
         Returns
         -------

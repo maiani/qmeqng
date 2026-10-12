@@ -1,9 +1,9 @@
 # qmeq-ng
 
 Quantum master equations for transport through an interacting nanostructure,
-with full counting statistics. The device is any finite fermionic model whose
-Hamiltonian conserves particle number; the leads are non-interacting reservoirs,
-each at its own chemical potential and temperature. One call,
+with full counting statistics. The device is any finite fermionic model, with
+or without a pairing term; the leads are non-interacting reservoirs, normal or
+superconducting, each at its own chemical potential and temperature. One call,
 `ng.solve(system, method)`, returns the stationary state, the charge, spin,
 energy and heat currents, and the counting statistics of charge and spin.
 

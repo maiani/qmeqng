@@ -139,7 +139,11 @@ def _product_principal_value(
 def _cached_product(
     system: System, x: int, y: int, energy: np.ndarray, products: dict,
 ) -> np.ndarray:
-    key = (x, y, energy.tobytes())
+    # Equivalent spin channels share the same thermodynamic quadrature.
+    key = (
+        float(system.mu[x]), float(system.temperature[x]),
+        float(system.mu[y]), float(system.temperature[y]), energy.tobytes(),
+    )
     if key not in products:
         products[key] = _product_principal_value(system, x, y, energy)
     return products[key]
@@ -155,7 +159,7 @@ def _half_line(
     later: ``F(-E)/2 - (i/2pi) P int F/(w + E)``. Otherwise ``G(-tau)``:
     ``F(E)/2 + (i/2pi) P int F/(w - E)``. The spikes add their mass on that
     side. ``products`` caches the product principal value, which every
-    component shares, by channel pair and energies.
+    component shares, by the two channels' ``(mu, T)`` and the energies.
     """
     (c_x, c_y, c_xy), (spike_after, spike_before) = _COMPOSITE[branch]
     point = -energy if after else energy
