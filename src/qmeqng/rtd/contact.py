@@ -55,9 +55,10 @@ component at its transition energy [explainer:eq:contactmarkov]. That is
 ``M_C``, the contact current's first moment. The same terms weighted by each
 vertex's charge or device-energy change are ``Q_NC`` and ``Q_DC``
 [explainer:eq:contactmoments], and ``S_CC`` is the free-lead correlation of
-``C`` with itself [explainer:eq:freecontactnoise]. The Laplace derivative of
-``M_C`` enters the covariance only through a memory term of ``O(Gamma^3)``, so
-none is stored.
+``C`` with itself [explainer:eq:freecontactnoise]. The traced Laplace derivative
+of ``M_C`` is stored separately [explainer:eq:contactmemory]. It is
+``O(Gamma^2)`` in the kernel and contributes at ``O(Gamma^3)`` to noise; the
+pole prescription retains it without re-expanding the final cumulant.
 
 The band edge enters every principal value of a single occupation as the same
 ``ln D``, and cancels between the two vertex orderings; it is dropped here.
@@ -65,6 +66,7 @@ The band edge enters every principal value of a single occupation as the same
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 from scipy.integrate import quad, quad_vec
@@ -75,7 +77,10 @@ from ..kernel import EnergyMoments, PairBasis
 from ..system import System
 
 # Thermal widths of an occupation product's support that a quadrature spans.
+# Refinement coverage and the derivation snapshot: docs/contact-validation.md.
 _REACH = 60.0
+_EPSABS = 1.0e-15
+_EPSREL = 1.0e-12
 
 # (g_x o g_y)^{ab} per unit kappa/2, by branch pair ``ab``: the coefficients of
 # f_x, f_y and f_x f_y, then the spike mass on tau > 0 and on tau < 0.
@@ -132,7 +137,7 @@ def _product_principal_value(
         _REACH * scale + float(np.max(np.abs(energy)))
         + abs(float(system.mu[x])) + abs(float(system.mu[y]))
     )
-    tail, _ = quad_vec(integrand, 0.0, reach, epsabs=1e-15, epsrel=1e-12)
+    tail, _ = quad_vec(integrand, 0.0, reach, epsabs=_EPSABS, epsrel=_EPSREL)
     return _principal_value(system, y, energy) - tail
 
 
@@ -272,7 +277,7 @@ def _free_contact_noise(system: System) -> np.ndarray:
                         _occupation(system, x, np.array(w))
                         * (1.0 - _occupation(system, y, np.array(w)))
                     ),
-                    low, high, epsabs=1e-15, epsrel=1e-12, limit=400,
+                    low, high, epsabs=_EPSABS, epsrel=_EPSREL, limit=400,
                 )[0] / (2.0 * math.pi)
     correlation = np.einsum("axy,byx,xy->ab", kappa, kappa, occupied_empty)
     return np.real(0.5 * (correlation + correlation.T))
@@ -311,7 +316,9 @@ def contact_moments(
         Zero when no two channels share a level.
     """
     n_channels = system.n_channels
-    moments = EnergyMoments.zeros(n_channels, basis.size)
+    derivative_trace = _contact_derivative_trace(system, basis)
+    moments = replace(EnergyMoments.zeros(n_channels, basis.size),
+                      contact_dz_trace=derivative_trace)
     energies = np.asarray(system.energies, dtype=float)
     charges = np.asarray(system.charges, dtype=float)
     products: dict = {}
@@ -363,4 +370,51 @@ def contact_moments(
         outside = ~(kept[:, None] & kept[None, :])
         for moment in (moments.first, moments.charge_energy, moments.second):
             moment[..., outside] = 0.0
+        derivative_trace[:, ~kept] = 0.0
     return moments
+
+
+def _contact_derivative_trace(system: System, basis: PairBasis) -> np.ndarray:
+    """Traced contact derivative, stored as ``-i d/dz`` [explainer:eq:contactmemory].
+
+    After tracing the output, the source is the last vertex. Integrating the
+    other lead's free resolvent gives 1/2. The remaining retarded/advanced
+    integrals have derivatives ``P'_c(E)/(2 pi) -/+ i f'_c(E)/2``. The
+    derivative of the constant in the empty-state integral is zero.
+
+    The two energies in a coherent input column remain distinct. Only a row
+    is constructed: the covariance needs ``Tr M'_C rho``, not a full counted
+    derivative superoperator or an arbitrary matrix with the same trace.
+    """
+    energies = system.energies
+    a, b = basis.pairs.T
+    middle = energies[:, None]
+    # Upper intermediate state for a lower-sector input; the converse below.
+    lower_x, lower_y = middle - energies[b], middle - energies[a]
+    upper_x, upper_y = energies[a] - middle, energies[b] - middle
+
+    def derivative(channel, energy):
+        temperature = float(system.temperature[channel])
+        argument = (energy - system.mu[channel]) / temperature
+        fprime = specfunc.diff_fermi(argument) / temperature
+        pprime = -specfunc.polygamma_complex(
+            0.5 + 1j * argument / (2 * math.pi), 1
+        ).imag / (2 * math.pi * temperature)
+        return pprime / (2 * math.pi) - 0.5j * fprime
+
+    lower_minus = [derivative(c, lower_x) for c in range(system.n_channels)]
+    lower_plus = [derivative(c, lower_y).conj() for c in range(system.n_channels)]
+    upper_minus = [derivative(c, upper_x) for c in range(system.n_channels)]
+    upper_plus = [derivative(c, upper_y).conj() for c in range(system.n_channels)]
+    result = np.zeros((system.n_channels, basis.size), dtype=complex)
+    for counted in range(system.n_channels):
+        for x, y, kappa in _coefficients(system, counted):
+            rx, ry = system.amplitudes[x], system.amplitudes[y]
+            lower = rx[:, a] * ry[:, b].conj()
+            upper = rx[b, :].T * ry[a, :].conj().T
+            # -1/2 from the two tunnel commutators; -i for stored orientation.
+            result[counted] += 0.5j * kappa * np.sum(
+                lower * (lower_minus[x] + lower_plus[y])
+                + upper * (upper_minus[x] + upper_plus[y]), axis=0,
+            )
+    return result

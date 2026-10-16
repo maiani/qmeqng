@@ -621,6 +621,7 @@ def _means_and_covariance(
     state: np.ndarray,
     firsts: list[tuple[np.ndarray, np.ndarray]],
     joint: Callable[[int, int], np.ndarray],
+    extra_memory: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``I_A`` and ``S_AB`` of the module docstring, from the moments.
 
@@ -635,6 +636,9 @@ def _means_and_covariance(
         their stored derivatives.
     joint
         ``(A, B) -> Q_AB``, the second moment.
+    extra_memory
+        Additional traced first-moment derivatives on the stationary state,
+        in the stored Laplace orientation, one per counter.
 
     Returns
     -------
@@ -652,6 +656,8 @@ def _means_and_covariance(
         complex(trace @ (moment_dz - moment @ resolvent @ derivative) @ state)
         for moment, moment_dz in firsts
     ])
+    if extra_memory is not None:
+        memory += extra_memory
     n_counters = len(firsts)
     covariance = np.zeros((n_counters, n_counters), dtype=float)
     for a in range(n_counters):
@@ -937,4 +943,7 @@ def device_energy_covariance(
         kernel, generator, state,
         [first(*counter) for counter in counters],
         lambda i, j: second(counters[i], counters[j]),
+        None if moments.contact_dz_trace is None else np.array([
+            b @ moments.contact_dz_trace @ state for _, b in counters
+        ]),
     )

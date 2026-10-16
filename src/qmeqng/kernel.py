@@ -409,12 +409,17 @@ class EnergyMoments:
         ``(n_channels, n_channels, size, size)``: ``[c, c'] = sum q_c phi_c' K``.
     second
         ``(n_channels, n_channels, size, size)``: ``sum phi_c phi_c' K``.
+    contact_dz_trace
+        Optional ``(n_channels, size)`` traced contact first-moment derivative,
+        in the same stored orientation as ``first_dz``. Only its trace is
+        needed for the second cumulant; it is not a full superoperator.
     """
 
     first: np.ndarray
     first_dz: np.ndarray
     charge_energy: np.ndarray
     second: np.ndarray
+    contact_dz_trace: np.ndarray | None = None
 
     @classmethod
     def zeros(cls, n_channels: int, size: int) -> EnergyMoments:
@@ -435,11 +440,18 @@ class EnergyMoments:
         return cls(first, first.copy(), second, second.copy())
 
     def __add__(self, other: EnergyMoments) -> EnergyMoments:
+        contact = self.contact_dz_trace
+        if other.contact_dz_trace is not None:
+            contact = (other.contact_dz_trace.copy() if contact is None
+                       else contact + other.contact_dz_trace)
+        elif contact is not None:
+            contact = contact.copy()
         return EnergyMoments(
             self.first + other.first,
             self.first_dz + other.first_dz,
             self.charge_energy + other.charge_energy,
             self.second + other.second,
+            contact,
         )
 
     def scaled(self, factor: float) -> EnergyMoments:
@@ -458,6 +470,7 @@ class EnergyMoments:
         return EnergyMoments(
             factor * self.first, factor * self.first_dz,
             factor * self.charge_energy, factor * self.second,
+            None if self.contact_dz_trace is None else factor * self.contact_dz_trace,
         )
 
     def restricted(self, positions: np.ndarray) -> EnergyMoments:
@@ -479,6 +492,7 @@ class EnergyMoments:
             self.first_dz[:, inner[0], inner[1]],
             self.charge_energy[:, :, inner[0], inner[1]],
             self.second[:, :, inner[0], inner[1]],
+            None if self.contact_dz_trace is None else self.contact_dz_trace[:, positions].copy(),
         )
 
 

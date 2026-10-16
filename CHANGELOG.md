@@ -8,6 +8,30 @@ setuptools-scm: `X.Y.devN+g<hash>` between releases, `X.Y.Z` on a commit tagged
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-10-16
+
+### Fixed
+
+- RTD2 energy and heat covariances include the traced contact-current Laplace
+  derivative for shared levels, including interacting models, complex tunnel
+  amplitudes and retained coherences. This term is second order in the kernel
+  and third order in noise; extracting unexpanded cumulants retains it.
+  Stationary currents and particle-current noise are unchanged.
+
+### Added
+
+- Contact energy validation documentation, quadrature refinement checks and
+  weak-coupling error-magnitude bounds alongside the scattering convergence tests.
+- Independent finite-Laplace contact-memory checks and a single-level analytic
+  regression, with the two-resolvent derivation verified symbolically in the
+  companion qmeq-explainer repository.
+
+Derivation: qmeq-explainer commit
+`f8b9dae3ed7857a8716e81a795256399be57b3a9`, `sections/14_heat.tex`,
+Eqs. `contactmemoryresolvents`--`contactmemorysingle`. Validation covers 112
+targeted tests across contact memory, energy noise/transport, kernel operations,
+coherence reduction and citations; the full suite is not part of this run.
+
 ## [0.1.0] - 2026-10-12
 
 The first release.

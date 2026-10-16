@@ -1,6 +1,6 @@
 # Documentation
 
-Four pages, and which one you want depends on what you are doing.
+Choose a page for the question you are working on.
 
 | page | for |
 |---|---|
@@ -8,6 +8,7 @@ Four pages, and which one you want depends on what you are doing.
 | [methods.md](methods.md) | Which method to use, what it is derived for, and where it stops being right. |
 | [derivations.md](derivations.md) | What building the kernels established that the derivation note did not say, what it said wrongly, and what is still open. |
 | [references.md](references.md) | The literature, with stable keys, and the LaTeX-label citation convention. |
+| [contact-validation.md](contact-validation.md) | Contact energy validation, refinement controls and the scope of the evidence. |
 
 Two more things are documentation and do not live here.
 

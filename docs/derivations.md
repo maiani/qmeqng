@@ -658,6 +658,31 @@ agreement with QmeQ.
 
 ---
 
+### 4.10 Contact memory in unexpanded energy cumulants
+
+The traced contact derivative is nonzero at `Gamma^2` in the kernel.
+For one shared level it is
+`-Gamma_L Gamma_R (f'_L(epsilon) - f'_R(epsilon)) / 2` in the real Laplace
+orientation [explainer:eq:contactmemorysingle]. Its contribution to noise
+starts at `Gamma^3`, but retaining a kernel through `Gamma^2` at fixed Laplace
+variable and extracting its cumulants without re-expansion requires that
+derivative. A convergence-exponent test alone cannot detect its omission.
+
+`contact_moments` supplies the traced row in `contact_dz_trace`, in the same
+stored orientation as `first_dz`. The covariance consumes the row directly;
+it is not treated as a complete derivative superoperator. Both the two
+energies of a coherent input and the complex coupling products are retained
+[explainer:eq:contactmemory]. Restriction drops eliminated input columns:
+feeding this second-order row through an eliminated coherence is third order
+in the kernel. Higher energy cumulants still require additional objects.
+
+`tests/test_contact_memory.py` checks the single-level coefficient, finite-z
+Fermi integrals for an interacting model, degenerate basis covariance, and the
+memory sign in charge-heat noise after assembly and reduction. The explainer's
+`verification/check_contact_memory.py` derives its two-resolvent denominators
+symbolically from fermionic matrices. The stationary means and charge noise
+are unaffected.
+
 ## 5. What published closed forms settled that nothing here could
 
 `qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a

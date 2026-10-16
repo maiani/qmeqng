@@ -270,7 +270,13 @@ def test_second_order_energy_and_heat_noise_is_third_order_accurate(build):
         approximate = ng.solve(system, "RTD2", energy=True)
         exact = ng.solve(system, "NEGF", energy=True)
         name = system.channel_names[0]
-        errors.append(np.abs(covariances(approximate, name) - covariances(exact, name)))
+        reference = covariances(exact, name)
+        error = np.abs(covariances(approximate, name) - reference)
+        errors.append(error)
+        if scale == SCALES[-1]:
+            # A convergence exponent does not bound its coefficient. Require a
+            # useful weak-coupling approximation, including the mixed moments.
+            np.testing.assert_array_less(error, 0.01 * np.abs(reference) + 1e-14)
     errors = np.array(errors)
     for column, pair in enumerate(PAIRS):
         order = np.polyfit(np.log(SCALES), np.log(errors[:, column]), 1)[0]
@@ -332,6 +338,7 @@ def test_the_contact_moment_traces_to_the_contact_current():
     unshared = _unshared_chain(0.1)
     empty = contact_moments(unshared, PairBasis.from_charges(unshared.charges))
     assert not np.any(empty.first) and not np.any(empty.second)
+    assert not np.any(empty.contact_dz_trace)
 
 
 def test_the_contact_moments_carry_no_band_edge(monkeypatch):
@@ -356,6 +363,30 @@ def test_the_contact_moments_carry_no_band_edge(monkeypatch):
     for field in ("first", "charge_energy", "second"):
         difference = getattr(shifted, field) - getattr(reference, field)
         assert np.abs(difference).max() < 1e-14 * np.abs(getattr(reference, field)).max()
+
+
+@pytest.mark.parametrize(
+    "setting,value", [("_REACH", 90.0), ("_EPSABS", 1e-16), ("_EPSREL", 1e-13)]
+)
+def test_contact_quadrature_refinement_preserves_each_moment(setting, value, monkeypatch):
+    """Refining the product integral and free-contact noise preserves the blocks.
+
+    The interacting, complex-amplitude fixture has unequal lead temperatures.
+    Each call builds fresh caches; the comparison covers the first moment and
+    both mixed and energy second moments, not only their stationary traces.
+    """
+    from qmeqng.kernel import PairBasis
+    from qmeqng.rtd import contact
+
+    system = replace(_interacting_double_dot(0.05), temperature=np.array([0.3, 0.2]),
+                     mu=np.array([0.4, -0.4]))
+    basis = PairBasis.from_charges(system.charges)
+    reference = contact.contact_moments(system, basis)
+    monkeypatch.setattr(contact, setting, value)
+    refined = contact.contact_moments(system, basis)
+    for field in ("first", "charge_energy", "second"):
+        np.testing.assert_allclose(getattr(refined, field), getattr(reference, field),
+                                   rtol=1e-9, atol=1e-14, err_msg=f"{setting}: {field}")
 
 
 @pytest.mark.parametrize("method", ["RTD1", ng.Davies(lamb_shift="none")],
