@@ -5,10 +5,9 @@ Two ideas, and the whole package rests on them.
 **One basis for populations and coherences.** :class:`PairBasis` enumerates the
 same-sector index pairs ``(a, b)``, populations first. A kernel is then one
 square matrix on that basis, and the population-only kernel is a *slice* of it,
-not a different object. Indexing populations first and bolting coherences on
-later is what forced the migration this layout avoids: order 3 and partial
-elimination both need the coherence-to-coherence block, and with this layout
-they need no new type [explainer:eq:K2].
+not a different object. Order 3 and partial elimination both need the
+coherence-to-coherence block, and on this layout it is one more slice rather
+than a new type [explainer:eq:K2].
 
 Superselection is built in: pairs from two sectors are absent, because the
 generator cannot populate them and carrying them costs accuracy in the
@@ -33,7 +32,9 @@ so the two cannot drift apart.
 
 ``z`` enters only through ``dK_q/dz`` at ``z = 0``, which is all the pole
 expansion of Sec. [explainer:sec:poleexpansion] needs; the derivatives are
-analytic, never finite differences [explainer:eq:cohdz].
+analytic, never finite differences [explainer:eq:cohdz]. They are stored as
+``dK_q/dzeta = -i dK_q/dz`` with ``zeta = i z``; the true ``dK_q/dz`` is
+:data:`~qmeqng.observables.LAPLACE_ORIENTATION` times the stored array.
 """
 from __future__ import annotations
 
@@ -404,7 +405,8 @@ class EnergyMoments:
     first
         ``(n_channels, size, size)``: ``sum phi_c K``.
     first_dz
-        ``(n_channels, size, size)``: ``sum phi_c dK/dz``, stored orientation.
+        ``(n_channels, size, size)``: ``sum phi_c dK/dzeta``, the stored
+        orientation ``-i d/dz``.
     charge_energy
         ``(n_channels, n_channels, size, size)``: ``[c, c'] = sum q_c phi_c' K``.
     second
@@ -509,7 +511,8 @@ class Kernel:
         Absent keys are zero blocks. ``q = (0, 0, ...)`` holds everything that
         transfers nothing, which is where the anticommutator halves live.
     derivatives
-        ``{q: dK_q/dz}`` at ``z = 0``, same keys.
+        ``{q: dK_q/dzeta}`` at ``z = 0``, same keys: the stored orientation
+        ``-i dK_q/dz``, ``zeta = i z``.
     n_channels
         Length of every transfer vector.
     lead_blocks
@@ -624,7 +627,7 @@ class Kernel:
 
     @cached_property
     def total_derivative(self) -> np.ndarray:
-        """``sum_q dK_q/dz``.
+        """``sum_q dK_q/dzeta``, in the stored orientation ``-i d/dz``.
 
         Returns
         -------
@@ -661,7 +664,7 @@ class Kernel:
         weights
             ``(n_channels,)``; the channel weighting of the counted quantity.
         derivative
-            Take the moment of ``dK_q/dz`` instead of of ``K_q``.
+            Take the moment of the stored ``dK_q/dzeta`` instead of of ``K_q``.
 
         Returns
         -------
@@ -732,7 +735,7 @@ class Kernel:
             ``(n_channels,)``; the counting field. Complex values are
             allowed, which is what a Cauchy extraction needs.
         derivative
-            Tilt ``dK_q/dz`` instead, in the stored orientation.
+            Tilt the stored ``dK_q/dzeta = -i dK_q/dz`` instead.
 
         Returns
         -------

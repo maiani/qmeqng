@@ -74,12 +74,15 @@ With ``A`` the creation matrix in the diagram normalisation,
 the same matrix dressed elementwise with a vertex weight, each family
 contributes
 
-    D(V, Xi) rho = V rho Xi' + Xi rho V' - (Xi' V) rho - rho (V' Xi)
+    D(V, Xi) rho = V rho Xi' + Xi rho V' - (V' Xi) rho - rho (Xi' V)
 
-where ``V = A`` on the electron line and ``V = A^dag`` on the hole line, and the
-primed factors carry the bra-side weight rather than the conjugate of the
-ket-side one -- at ``z = 0`` those coincide, away from it they differ by the sign
-of the Laplace shift, which is exactly the ``dK/dz`` the noise formula needs.
+where ``V = A`` on the electron line and ``V = A^dag`` on the hole line,
+``Xi = V o Phi(-1, eta)`` and ``Xi' = V' o Phi(+1, eta)`` elementwise. Each
+sandwich term is paired with the anticommutator half built from the same two
+factors. The primed factors carry the bra-side weight rather than the conjugate
+of the ket-side one -- at ``z = 0`` those coincide, away from it they differ by
+the sign of the Laplace shift, which is exactly the ``dK/dzeta`` the noise
+formula needs.
 
 The first two terms move weight between sectors and each transfers one
 electron; the last two are the anticommutator halves and transfer nothing. That
@@ -88,7 +91,7 @@ split is the whole counting structure at this order, and it is why
 a counting field.
 
 Trace preservation is then an identity, not a normalisation step:
-``tr(V rho Xi') = tr(Xi' V rho)`` and ``tr(Xi rho V') = tr(rho V' Xi)``, so the
+``tr(V rho Xi') = tr(rho Xi' V)`` and ``tr(Xi rho V') = tr(V' Xi rho)``, so the
 four terms cancel in pairs under the trace at every ``z``
 [explainer:eq:tracepres].
 

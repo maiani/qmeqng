@@ -39,8 +39,10 @@ cannot be checked by inspection.
 Every expression below is written once and evaluated either on plain arrays or
 on :mod:`qmeqng.dual` numbers. Seeding the three cut arguments with a unit
 tangent gives the derivative of the diagram with respect to a **uniform shift of
-all three cut energies**, which is what the Laplace variable ``z`` does to it,
-and hence the ``dK/dz`` the noise formula needs -- exactly, with no step size.
+all three cut energies**, which is what the Laplace variable does to it
+(``zeta = i z`` shifts each cut energy by ``-zeta``, so ``dJ/dzeta = -dJ/dE``),
+and hence the stored ``dK/dzeta`` the noise formula needs -- exactly, with no
+step size.
 
 That holds only because every limit is an expansion about a symmetric point,
 correct to second order in every direction [explainer:eq:dualsafe]. A dual

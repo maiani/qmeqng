@@ -384,8 +384,8 @@ def _evaluate(
     index-inverted partner. Pairing is :func:`_add_with_inverse`'s job, because
     where the partner lands depends on the entry and only the caller knows it.
 
-        value      = s (Re A + i Im A) (J' + i J'')
-        dvalue/dz  = -s (Re A + i Im A) (dJ'/dE + i dJ''/dE)
+        value         = s (Re A + i Im A) (J' + i J'')
+        dvalue/dzeta  = -s (Re A + i Im A) (dJ'/dE + i dJ''/dE)
 
     Summed with its partner at a population entry these reduce to the familiar
     ``2 s [Re(A) J' - Im(A) J'']`` and ``-2i s [Re(A) dJ''/dE + Im(A) dJ'/dE]``.
@@ -513,9 +513,9 @@ def _add_with_inverse(
     pair collapses to a single real or imaginary number
     [explainer:eq:inversioncollapse]. At a **coherence** entry the two are
     different elements: writing the collapsed value to each of them instead
-    puts the partner's value in the wrong element and discards ``Im v``, which
-    is the error that stopped the kernel from commuting with the conjugation
-    involution and left the stationary state non-Hermitian.
+    puts the partner's value in the wrong element and discards ``Im v``; the
+    kernel then fails to commute with the conjugation involution and the
+    stationary state is not Hermitian.
 
     Callers use :func:`_add_value` or :func:`_add_derivative`, which name the
     two values ``partner`` takes.
