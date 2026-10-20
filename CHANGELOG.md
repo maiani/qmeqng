@@ -8,6 +8,11 @@ setuptools-scm: `X.Y.devN+g<hash>` between releases, `X.Y.Z` on a commit tagged
 
 ## [Unreleased]
 
+### Changed
+
+- Python 3.14 or later is required.
+- The `dev` extra takes the current ty release instead of an exact pin.
+
 ## [0.1.1] - 2026-10-16
 
 ### Fixed

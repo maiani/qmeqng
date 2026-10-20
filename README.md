@@ -52,7 +52,7 @@ as an operator expression. [docs/api.md](docs/api.md) describes both layers.
 
 ## Installation
 
-Python 3.13 or later. Install from a checkout:
+Python 3.14 or later. Install from a checkout:
 
     pip install -e .                 # NumPy and SciPy only
     pip install -e ".[notebooks]"    # to run the tutorials
