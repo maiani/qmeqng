@@ -206,7 +206,10 @@ def jump_operators(
 
     ``secular=False`` gives the ULE's one operator per channel and direction;
     ``secular=True`` splits each of those by Bohr frequency, which is the
-    Davies generator.
+    Davies generator. Over the transitions ``b <- a`` of one selection,
+
+        transfer +1:  L = sum sqrt(f_c(E_b - E_a))     C^c_ba  |b><a|
+        transfer -1:  L = sum sqrt(1 - f_c(E_b - E_a)) conj(C^c_ba) |a><b|
 
     Parameters
     ----------
@@ -261,6 +264,13 @@ def jump_operators(
 
 def lamb_shift(system: System, weight: str) -> np.ndarray:
     """The lead-induced Hamiltonian, in one of the three closures.
+
+        H_LS[r, s] = (1/2 pi) sum_c [ sum_(m below) C_rm conj(C_sm) w(x_rm, x_sm)
+                                    + sum_(m above) conj(C_mr) C_ms w(x_mr, x_ms) ],
+
+    ``x_ba = (E_b - E_a - mu_c) / T_c`` and ``w`` the weight of the module
+    table, with the ULE's ``delta_f(-x1, -x2)`` below and ``delta_f(x1, x2)``
+    above.
 
     ``weight`` is ``"none"``, ``"secular"``, ``"arithmetic"`` or ``"ule"``.
     Hermitian and block diagonal in the sectors of the pair basis by
@@ -365,6 +375,9 @@ def gkls_kernel(
     lamb_shift_weight: str,
 ) -> Kernel:
     """The GKLS generator as a transfer-resolved kernel.
+
+    ``K_q = sum_(k: q_k = q) L_k . L_k^dag``, and ``K_0`` also holds
+    ``-i[H_D + H_LS, .] - (1/2) sum_k {L_k^dag L_k, .}``.
 
     ``derivatives`` is left empty: a memoryless generator has no ``z``
     dependence, so the non-Markovian term of the noise formula vanishes

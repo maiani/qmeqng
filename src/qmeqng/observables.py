@@ -660,6 +660,8 @@ def _means_and_covariance(
         memory += extra_memory
     n_counters = len(firsts)
     covariance = np.zeros((n_counters, n_counters), dtype=float)
+    # S_AB = <1| Q_AB - M_A R M_B - M_B R M_A |rho> + I_A B_B + I_B B_A, the
+    # true B being LAPLACE_ORIENTATION times the stored one.
     for a in range(n_counters):
         for b in range(a, n_counters):
             moment_a, moment_b = firsts[a][0], firsts[b][0]
@@ -750,6 +752,8 @@ def counting_cumulants(
     for index, angle in enumerate(angles):
         estimate = follow(complex(radius * np.exp(1j * angle)), estimate)
         values[index] = estimate
+    # lambda(s) = sum_m a_m s^m: a_m is DFT mode m over radius^m, and
+    # C_m = (-i)^m m! a_m.
     modes = np.fft.fft(values) / nodes
     orders = np.arange(1, order + 1)
     factorials = np.array([math.factorial(int(m)) for m in orders], dtype=float)

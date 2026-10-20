@@ -335,6 +335,9 @@ def contact_moments(
                     _ARRANGEMENTS.items()
                 ):
                     component = branches if after else branches[::-1]
+                    # Y~_rc = Y_rc (+-i) epsilon (kappa/2) int_0^inf dtau
+                    # e^{-i E tau} G(+-tau) at E = E_r - E_c, the upper signs
+                    # for ``after``; M_C gains i times each arrangement.
                     factor = (1j if after else -1j) * epsilon * 0.5 * kappa
 
                     def weight(energy, component=component, factor=factor,
@@ -410,6 +413,10 @@ def _contact_derivative_trace(system: System, basis: PairBasis) -> np.ndarray:
     for counted in range(system.n_channels):
         for x, y, kappa in _coefficients(system, counted):
             rx, ry = system.amplitudes[x], system.amplitudes[y]
+            # Entry (a, b) gains (i/2) kappa times, summed over the
+            # intermediate m, with P^-+_c(E) = P'_c(E)/(2 pi) -+ i f'_c(E)/2:
+            #   C^x_ma conj(C^y_mb) [P^-_x(E_m - E_b) + P^+_y(E_m - E_a)]
+            # + C^x_bm conj(C^y_am) [P^-_x(E_a - E_m) + P^+_y(E_b - E_m)].
             lower = rx[:, a] * ry[:, b].conj()
             upper = rx[b, :].T * ry[a, :].conj().T
             # -1/2 from the two tunnel commutators; -i for stored orientation.

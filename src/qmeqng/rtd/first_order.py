@@ -317,7 +317,12 @@ def coherence_source(
 
         # Sandwich terms [explainer:eq:Wdn_e], [eq:Wdn_h]: the arithmetic mean
         # of the two Fermi functions and the difference of the two principal
-        # values, which is what the two branch signs produce.
+        # values, which is what the two branch signs produce. Row ``r``,
+        # column ``(k, b)``, ``u_xy = (E_x - E_y - mu) / T`` and ``Phi(s, eta; u)``
+        # the vertex weight (its ``d/dzeta`` with ``derivative``):
+        #
+        #   electron  A[r, k] conj(A[r, b]) [Phi(+1, +1; u_rk) + Phi(-1, +1; u_rb)]
+        #   hole      A[b, r] conj(A[k, r]) [Phi(-1, -1; u_br) + Phi(+1, -1; u_kr)]
         electron = (
             amplitude[:, ket_of] * np.conj(amplitude[:, bra_of])
             * (ket_electron[:, ket_of] + bra_electron[:, bra_of])
@@ -500,7 +505,13 @@ def coherence_block(
         # creation apart, so the loop is over those sector pairs and every
         # entry it writes is one the sector test would have kept. The ket
         # vertex moves a' -> a against the untouched bra b', the bra vertex
-        # b' -> b against the untouched ket a'.
+        # b' -> b against the untouched ket a'. With ``(a, b)`` one creation
+        # above ``(a', b')`` and ``u_xy``, ``Phi`` as in coherence_source:
+        #
+        #   electron  [(a b), (a' b')] += A[a, a'] conj(A[b, b'])
+        #                                 [Phi(-1, +1; u_ab') + Phi(+1, +1; u_ba')]
+        #   hole      [(a' b'), (a b)] += conj(A[a, a']) A[b, b']
+        #                                 [Phi(-1, -1; u_ba') + Phi(+1, -1; u_ab')]
         def sandwich(rows: np.ndarray, columns: np.ndarray) -> None:
             """Write the one entry pattern both families share on this pair."""
             if rows.size == 0 or columns.size == 0:
@@ -774,7 +785,9 @@ def first_order_kernel(
                 # built from the *same* two factors, M = R L. Trace
                 # preservation only constrains the sum M + N, so a mismatched
                 # pairing still conserves probability: the pairing is fixed by
-                # an exact reference, not by a structural check.
+                # an exact reference, not by a structural check. With
+                # Xi = row_factor (s = -1) and Xi' = column_factor (s = +1):
+                # moving = Xi rho V' + V rho Xi', decaying = -(V' Xi rho + rho Xi' V).
                 if electron_hole == +1:
                     # Electron line: V = A raises the device charge and carries the
                     # transfer. The bra-side weight rides on the row factor.
@@ -844,6 +857,9 @@ def first_order_kernel(
             system.energies[basis.pairs[:, 0]] + system.energies[basis.pairs[:, 1]]
         )
         difference = pair[:, None] - pair[None, :]
+        # phi_c = eps_i - eps_j on entry i <- j of channel c's own kernel K^c:
+        # first += phi K^c_q, charge_energy[c, c] += q_c phi K^c_q,
+        # second[c, c] += phi^2 K^c_q, first_dz += phi dK^c_q/dzeta.
         for channel, isolated in enumerate(per_channel):
             for transfer, block in isolated.blocks.items():
                 weighted = block * difference

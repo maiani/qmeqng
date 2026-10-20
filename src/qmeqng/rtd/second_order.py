@@ -480,6 +480,8 @@ def _evaluate(
             ) + 0.0j
             integral_shift = None
 
+        # v = s A J, and dv/dzeta = -s A dJ/dE because zeta shifts every cut
+        # energy by -zeta.
         amplitude = signs * (real + 1.0j * imaginary)
         values.append(amplitude * integral)
         if counting:
@@ -746,6 +748,9 @@ def population_block(
     mirror = basis.conjugate_permutation
     for row, value, derivative in _evaluated_rows(rows, values, derivatives):
         family = row.family
+        # Four-partner insertion: [lambda_(p_last), i if p_1 = +1 else nu_1]
+        # gains p_last (v + conj v) = p_last 2 Re v in block q(p_1, p_last),
+        # and its derivative p_last (d - conj d) = p_last 2i Im d.
         for outer in OUTER_BRANCHES:
             first_branch, last_branch = outer
             column_label = 0 if first_branch > 0 else 1
