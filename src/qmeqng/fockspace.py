@@ -11,8 +11,8 @@ This is the only place in the package that knows how a many-body basis state is
 laid out in memory, and the only place a Jordan--Wigner string is written. Every
 layer above it sees an eigensystem, not a Fock space.
 
-Modes are **named**, not numbered. Every silent error in this lineage has been a
-convention error (see AGENTS.md), and an index whose meaning lives in the
+Modes are **named**, not numbered. The silent errors of this subject are
+convention errors (see AGENTS.md), and an index whose meaning lives in the
 caller's head is the cheapest way to make one. ``space.n("1up")`` cannot be
 confused with ``space.n("2up")``; ``NUM[1]`` and ``NUM[2]`` can.
 

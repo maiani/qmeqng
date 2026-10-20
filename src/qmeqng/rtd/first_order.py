@@ -790,7 +790,8 @@ def first_order_kernel(
                 # moving = Xi rho V' + V rho Xi', decaying = -(V' Xi rho + rho Xi' V).
                 if electron_hole == +1:
                     # Electron line: V = A raises the device charge and carries the
-                    # transfer. The bra-side weight rides on the row factor.
+                    # transfer. The s = -1 branch weight (``bra``, a branch label
+                    # here, not an index side) rides on the row factor.
                     row_factor = _dressed(amplitude, bra)
                     column_factor = _dressed_dagger(amplitude, ket)
                     moving = (

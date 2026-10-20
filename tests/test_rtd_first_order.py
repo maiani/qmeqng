@@ -1,8 +1,7 @@
 """The two-vertex kernel, on the whole density matrix.
 
-Four structural identities plus the golden rule. Each has caught something real
-in this lineage, and the coherence-diagonal rule is the one that says the
-``nn`` block -- which older assemblies never built -- is right.
+Four structural identities plus the golden rule. The coherence-diagonal rule is
+the one that checks the ``nn`` block.
 """
 from __future__ import annotations
 

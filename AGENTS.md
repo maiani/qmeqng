@@ -109,16 +109,15 @@ there is **one** hole and three wins: the cheap quadrant is ~24x slower (on
 compiled QmeQ. Where the two differ by *language* the compiler wins; where they
 differ by *algorithm* the algorithm wins by more than the compiler is worth.
 
-Two structural changes got here, and neither was a compiler. The diagram set
-became a table evaluated over columns, which recovered the per-call overhead
-that used to be 83% of a pole-sum call. And `Im J` acquired a closed form
-[explainer:eq:imagpart], which replaced the Ozaki expansion on every path that
-wants it; `rtd/pole_integrals.py` is now kept only as the independent
+Two structural choices account for this, and neither is a compiler. The diagram
+set is a table evaluated over columns, which removes a per-call overhead worth
+83% of a pole-sum call when diagrams are evaluated one by one. And `Im J` has a
+closed form [explainer:eq:imagpart] on every path that wants it;
+`rtd/pole_integrals.py`, the Ozaki expansion, is kept only as the independent
 evaluation that grades that closed form.
 
-The marginal cost of counting is no longer near 1.0, and that is the fix
-rather than a regression: the current-only path used to compute the counting
-integrals and discard them.
+The marginal cost of counting is well above 1.0 by design: the current-only
+path does not compute the counting integrals.
 
 | | current only | with counting | factor |
 |---|---|---|---|
@@ -126,7 +125,7 @@ integrals and discard them.
 | qmeq-ng, real amplitudes | 0.15 s | 0.99 s | 6.6x |
 | qmeq-ng, with a flux | 0.51 s | 1.09 s | 2.1x |
 
-**Where the time goes now, and what the floor is.** Regenerate with
+**Where the time goes, and what the floor is.** Regenerate with
 `scripts/benchmark.py --stages`; the wall below carries the profiler's own
 overhead and only the shares are comparable with a plain timing run:
 
@@ -137,15 +136,15 @@ overhead and only the shares are comparable with a plain timing run:
 | real, with counting | 1.48 s | 93% | 5% | 1% |
 | flux, with counting | 1.99 s | 92% | 6% | 1% |
 
-The floor used to be `psi` throughput, and the way through a floor is fewer
-evaluations rather than faster ones. Two changes took it, both pure NumPy, both
+`psi` throughput sets the floor, and the way through a floor is fewer
+evaluations rather than faster ones. Two pure-NumPy measures reduce them, each
 leaving the answer bit-identical or inside the sum's own truncation:
 
 * **`polygamma_complex` shifts on a gathered subset and Horners its series.**
-  Only ~5% of a kernel's arguments have `|z| < 16`, but masking in place still
-  costs a full `abs`, `where` and allocation per iteration -- ~10 GB of traffic
-  to do work on a twentieth of the data. And the series asked for `z ** (2k+n)`,
-  a complex power with a runtime exponent, reaching `1e289` at the largest
+  Only ~5% of a kernel's arguments have `|z| < 16`, and masking in place would
+  cost a full `abs`, `where` and allocation per iteration -- ~10 GB of traffic
+  to do work on a twentieth of the data. A series written as `z ** (2k+n)`, a
+  complex power with a runtime exponent, reaches `1e289` at the largest
   arguments a kernel produces. 2.4x on its own, output unchanged to 1e-17.
 * **The ladder head uses the digamma recurrence.** Its sites are spaced by
   `T_1 / T_2`, which is exactly 1 whenever the two lines share a temperature --
@@ -153,22 +152,21 @@ leaving the answer bit-identical or inside the sum's own truncation:
   one temperature too. `psi(z+1) = psi(z) + 1/z` then gives 256 sites from one
   digamma and a cumulative sum of reciprocals.
 
-Together: **`psi` calls fell from 7.80 M to 2.19 M and `polygamma` from 7.85 M
-to 2.24 M**, and the three expensive quadrants got 2.1-2.2x faster. The cheap
-one did not move, because it barely touches either function -- it is 64% row
-building and 27% `reduce_kernel`, and that is where the remaining work is.
+Together they take **`psi` calls from 7.80 M to 2.19 M and `polygamma` from
+7.85 M to 2.24 M**, a 2.1-2.2x speed-up on the three expensive quadrants. The
+cheap one barely touches either function -- it is 64% row building and 27%
+`reduce_kernel`, and that is where the remaining work is.
 
 The one convergence parameter in that path, the ladder length
-`RESIDUE_TERMS`, is now nearly free up to ~128 terms because the head's
-transcendental work no longer scales with it; the cost and accuracy curve is
-recorded next to the constant. It is still a real convergence parameter -- the
-unequal-temperature work recorded it as buying "almost nothing in a kernel",
-measured on one model, and
-on the reference point a cut to 8 terms moves the current by 1.4e-6. Choose it
-by measurement, and note the recurrence does not apply under a real thermal
-bias, where the old linear cost returns.
+`RESIDUE_TERMS`, is nearly free up to ~128 terms because the head's
+transcendental work does not scale with it; the cost and accuracy curve is
+recorded next to the constant. It is still a real convergence parameter: "almost
+nothing in a kernel" holds on one model only, and on the reference point a cut
+to 8 terms moves the current by 1.4e-6. Choose it by measurement, and note the
+recurrence does not apply under a real thermal bias, where the cost is linear in
+the ladder length.
 
-What is left in the special functions is now ~1.1 s of `psi` per counting
+What remains in the special functions is ~1.1 s of `psi` per counting
 point, still `scipy`'s compiled Cephes. Measured alternatives, on 7.85 M
 complex arguments, all agreeing with their reference to 4-7e-16:
 
@@ -234,7 +232,7 @@ rewrite:
   that parity can replace charge [explainer:eq:paritysectors] and the
   `Delta N = 2` coherences can be kept rather than discarded.
 - *A line knows what it is.* Lead physics enters where a line is evaluated,
-  from a description of that line, as `second_order.line_integrals` now takes
+  from a description of that line, as `second_order.line_integrals` takes
   each line's `eta`, opening branch, `mu` and `T`. Do not bake "a line joins
   opposite `eta` in one channel", or a scalar Fermi occupation, into the
   enumeration or the assembly. An anomalous line, and more generally a lead
@@ -310,11 +308,11 @@ records what the code does; it is not evidence that the code is right.
 **Document conventions where they are used.** The amplitude normalisation
 `t = M/sqrt(2 pi)`, the eigenbasis phase convention, the sign and orientation of
 the Laplace derivative, and the cut-energy rule are the documented failure modes
-of this subject — all four have now produced silent errors in this lineage,
-the cut-energy rule twice: once in `Sigma_dn`, and once in `Sigma_nn` and every
-Laplace derivative, which kept the operator form's placement while the kernel
-itself had moved to the cut's. A convention that is not written next to the
-code that depends on it will be violated.
+of this subject, each a source of silent errors. The cut-energy rule binds
+`Sigma_dn`, `Sigma_nn` and every Laplace derivative alike: a block that keeps the
+operator form's placement while the kernel uses the cut's is wrong without
+failing any structural check. A convention that is not written next to the code
+that depends on it will be violated.
 
 **Cite sources for non-obvious formulas**, with the equation or section, and
 explain any local sign or index adaptation instead of implying a verbatim
@@ -338,7 +336,7 @@ This code began as the answer key for a live benchmark task
   record what the benchmark's own reference implementation computed, across
   three kernels and ten devices, which is coverage nothing else here provides.
   They are not evidence of physical correctness — two of those rows' families
-  are now known to be wrong, and `tests/test_dqd_reference.py` says which and
+  are known to be wrong, and `tests/test_dqd_reference.py` says which and
   why. Vendoring them sharpens the first point above: publishing this
   repository makes the task solvable by lookup.
 
@@ -683,13 +681,13 @@ a silent error here. What would let them be *relied on less*:
 1. **The fluctuation theorem.** The one exact constraint on the counting
    statistics that no structural identity implies, and the only candidate
    certificate for points nothing external can grade. Its third-order
-   consequences at finite flux are now graded
+   consequences at finite flux are graded
    ([SaitoUtsumi2008, Eqs. (24)-(26)], exact at first order, violated at
-   `Gamma^3` by `RTD2`); what is still open is the same list as before — the
+   `Gamma^3` by `RTD2`); still open are the
    affinity convention for counting at one lead of a multi-channel device,
    whether a *truncated* kernel obeys the full symmetry exactly or only to its
    own order, and a spectrum comparison that survives near-degenerate
-   eigenvalues — plus [SaitoUtsumi2008, Eq. (27)], which needs the equilibrium
+   eigenvalues, plus [SaitoUtsumi2008, Eq. (27)], which needs the equilibrium
    **third cumulant** that `observables.cumulants` does not compute.
 2. **Keep the corner-coverage test green** as blocks are added
    (`test_the_ungradeable_corner_runs_nothing_new`). It is what converts
