@@ -465,7 +465,7 @@ def anderson_dot(
 
 
 def valley_doublet(
-    *, level: float, splitting: float, scale: float = 1.0
+    *, level: float, splitting: float, scale: float = 1.0, basis_angle: float = 0.0
 ) -> System:
     """A singly occupied, nearly degenerate doublet in a Coulomb valley.
 
@@ -476,6 +476,9 @@ def valley_doublet(
     order ``Gamma``, and at the particle--hole point ``level = -1/2``, where
     that field vanishes, cotunneling does. Splittings below either scale are
     where eliminating the coherence fails while the escape rates call it safe.
+
+    ``basis_angle`` rotates the amplitudes inside the doublet. At ``splitting =
+    0`` that only relabels the degenerate states, so no current may move.
     """
     space = FockSpace(["a", "b"])
     hamiltonian = (
@@ -485,12 +488,14 @@ def valley_doublet(
     )
     amplitude = np.sqrt(scale)
     bias = 0.004
+    cos, sin = np.cos(basis_angle), np.sin(basis_angle)
     channels = [
         Channel(
             f"{lead}{index}",
             mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
             temperature=0.05,
-            coupling={"a": amplitude * a, "b": sign * amplitude * b},
+            coupling={"a": amplitude * (cos * a - sin * sign * b),
+                      "b": amplitude * (sin * a + cos * sign * b)},
         )
         for lead, sign in (("L", 1.0), ("R", -1.0))
         for index, (a, b) in enumerate(((0.09, 0.035), (0.02, 0.05)))

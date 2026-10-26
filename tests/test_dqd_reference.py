@@ -67,7 +67,9 @@ from systems import REFERENCE_COUNTERS, from_reference_row, observables_of
 # it, so the choice is part of the definition rather than an approximation
 # either way.
 METHODS = {
-    "RTD1": ng.RTD(order=1),
+    # The benchmark's first-order kernel drops every coherence; since 0.1.3
+    # that closure has to be asked for (docs/derivations.md §4.12).
+    "RTD1": ng.RTD(order=1, coherences="eliminate"),
     "RTD2": ng.RTD(order=2),
     "Lindblad": ng.ULE(lamb_shift="ule"),
 }

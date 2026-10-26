@@ -16,7 +16,7 @@ depends on what you are doing with the answer.
 
 | method | order in `Gamma` | coherences | positivity | unequal `T` | measured convergence |
 |---|---|---|---|---|---|
-| `RTD1` | 1 | none retained | not guaranteed | **yes**, exactly | current `Gamma^2`, noise `Gamma^2` |
+| `RTD1` | 1 | quasi-degenerate retained | not guaranteed | **yes**, exactly | current `Gamma^2`, noise `Gamma^2` |
 | `Redfield` | 1 | all retained | not guaranteed | **yes**, exactly | same order as `RTD1` |
 | `RTD2` | 2 | retained or eliminated, selectable | not guaranteed | **yes**, by a second integral path | current `Gamma^3`, noise `Gamma^3` |
 | `Davies` | 1 | secular only | **guaranteed** | yes | not graded against the exact reference |
@@ -49,10 +49,15 @@ not a tolerance someone chose.
 
 Sequential tunnelling. Each lead line is contracted on its own, so nothing
 couples two channels and **a thermal bias costs nothing**: each vertex reads its
-own reservoir's Fermi function. Coherences are not retained, because at this
-order the truncation does not populate them at all
-[explainer:eq:K2] — retaining them anyway would quietly make it `Redfield`,
-which is a different approximation available by asking for it.
+own reservoir's Fermi function. A coherence between split states is dropped:
+the truncation populates it only at `O(Gamma / dE)` [explainer:eq:K2], and
+retaining every one would make it `Redfield`, a different approximation
+available by asking for it. A quasi-degenerate pair is retained, by the same
+rule and the same first-order scales as in `RTD2`: dropping a driven,
+degenerate pair is wrong by order one, and makes the answer depend on the basis
+chosen inside the degenerate subspace [derivations.md §4.12]. This is the
+first-order spin-valve physics of a degenerate doublet between non-collinear
+contacts [KonigMartinek2003, BraunKonigMartinek2004].
 
 *Valid* when `Gamma` is small against both temperature and every level spacing.
 *Fails* inside a Coulomb-blockade valley, where the sequential current is

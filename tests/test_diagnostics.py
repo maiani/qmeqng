@@ -186,6 +186,12 @@ def test_first_order_never_reports_the_gap_condition():
     )
 
 
+# The first-order closure that drops every coherence. Since 0.1.3 the default
+# RTD1 retains a quasi-degenerate, driven pair (docs/derivations.md §4.12), so
+# the diagnostics of dropping are exercised on this one.
+DROPPING_RTD1 = RTD(order=1, coherences="eliminate")
+
+
 def _dropped_complaints(result):
     return [line for line in result.diagnostics.problems() if "dropped" in line]
 
@@ -195,12 +201,12 @@ def test_a_driven_coherence_that_is_dropped_is_reported():
     splitting, but the coherence a first-order or secular closure throws away
     would have been as large as the populations."""
     system = systems.quasi_degenerate(splitting=1.0e-5, scale=0.05)
-    for method in ("RTD1", "Davies"):
+    for method in (DROPPING_RTD1, "Davies"):
         result = solve(system, method, counting=False)
         assert result.dropped_coherences > 0, method
         assert result.dropped_coherence_weight > 0.2, method
         assert _dropped_complaints(result), method
-    for method in ("Redfield", "ULE", RTD(order=2, coherences="auto")):
+    for method in ("RTD1", "Redfield", "ULE", RTD(order=2, coherences="auto")):
         result = solve(system, method, counting=False)
         assert result.dropped_coherences == 0
         assert not _dropped_complaints(result)
@@ -212,7 +218,7 @@ def test_an_undriven_degenerate_pair_is_not_reported():
     loses nothing -- and the most ordinary model there is must not be flagged."""
     system = systems.anderson_dot(level=-0.5, splitting=0.0, charging=4.0,
                                   bias=0.4, temperature=0.1, gamma=0.02)
-    result = solve(system, "RTD1", counting=False)
+    result = solve(system, DROPPING_RTD1, counting=False)
     assert result.dropped_coherences > 0
     assert result.dropped_coherence_weight == 0.0
     assert not _dropped_complaints(result)
@@ -221,8 +227,9 @@ def test_an_undriven_degenerate_pair_is_not_reported():
 def test_a_conserved_quantity_hidden_by_dropping_coherences_is_reported():
     """A four-site ring at zero flux has a combination of two corners that no
     lead reaches, so its occupation is conserved and the stationary state is
-    not unique. The coherent methods refuse; RTD1 picks an arbitrary basis in
-    the degenerate pair, never sees the conserved quantity, and returns a
+    not unique. The coherent methods refuse, and so does the default RTD1,
+    which retains the degenerate pair; the population-only closure picks an
+    arbitrary basis in it, never sees the conserved quantity, and returns a
     current -- which only its diagnostics can then flag."""
     import qmeqng as ng
 
@@ -233,9 +240,10 @@ def test_a_conserved_quantity_hidden_by_dropping_coherences_is_reported():
         ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.06}, spinful=False),
     ], bias=0.4)
     system = ring.wire(leads)
-    with pytest.raises(ng.StationaryStateError):
-        solve(system, "Redfield", counting=False)
-    result = solve(system, "RTD1", counting=False)
+    for method in ("Redfield", "RTD1"):
+        with pytest.raises(ng.StationaryStateError):
+            solve(system, method, counting=False)
+    result = solve(system, DROPPING_RTD1, counting=False)
     assert result.dropped_coherence_weight == np.inf
     assert any("non-unique" in line for line in _dropped_complaints(result))
 
@@ -245,7 +253,7 @@ def test_the_dropped_weight_falls_as_the_splitting_opens():
     populations, which is what lets it share the gap condition's threshold."""
     weights = [
         solve(systems.quasi_degenerate(splitting=splitting, scale=0.05),
-              "RTD1", counting=False).dropped_coherence_weight
+              DROPPING_RTD1, counting=False).dropped_coherence_weight
         for splitting in (1.0e-4, 1.0e-2, 1.0e-1)
     ]
     assert weights[0] > weights[1] > weights[2]

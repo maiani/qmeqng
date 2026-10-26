@@ -8,6 +8,35 @@ setuptools-scm: `X.Y.devN+g<hash>` between releases, `X.Y.Z` on a commit tagged
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-10-26
+
+### Fixed
+
+- `RTD1` with `coherences="auto"` (the default) retains quasi-degenerate,
+  driven coherences by the same rule as `RTD2`, instead of dropping every
+  coherence. Dropping a degenerate pair made the answer depend on the basis
+  chosen inside the degenerate subspace and missed the first-order spin-valve
+  physics of a doublet between non-collinear contacts; on the valley-doublet
+  fixture the current was 40% high at resonance and 85% high at the
+  particle--hole point. Split pairs are still dropped. Results change only
+  where a driven pair is quasi-degenerate. See `docs/derivations.md` §4.12.
+  First-order `"auto"` now builds the first-order coherence blocks to read the
+  coupling scale: about twice its previous cost (0.02 to 0.04 s on the
+  16-state reference point, 0.6 to 1.2 s on the three-site ring), still below
+  `"keep"`.
+- The first-order energy current with a partially retained coherence set read
+  the unreduced kernel against the reduced state; it now reads the reduced
+  kernel. No earlier layout reached this.
+
+### Changed
+
+- Tests, tutorials and the external-benchmark comparison whose subject is the
+  population-only first-order closure ask for it by name,
+  `RTD(order=1, coherences="eliminate")`.
+
+Validation: the full suite (1025 passed, 15 skipped, 3 xfailed); the new
+basis-invariance test fails on 0.1.2.
+
 ## [0.1.2] - 2026-10-26
 
 ### Fixed
@@ -89,7 +118,8 @@ The first release.
 - Python 3.13 or later; NumPy and SciPy are the only runtime dependencies.
   `src/` type-checks clean under `ty`, pinned in the `dev` extra.
 
-[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/maiani/qmeq-ng/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/maiani/qmeq-ng/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/maiani/qmeq-ng/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/maiani/qmeq-ng/releases/tag/v0.1.0

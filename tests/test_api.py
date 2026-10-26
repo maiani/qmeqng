@@ -200,15 +200,16 @@ def test_a_degenerate_spectrum_is_told_what_to_do_about_it():
     from qmeqng.observables import StationaryStateError
 
     with pytest.raises(StationaryStateError) as dropped:
-        ng.solve(system, ng.RTD(order=1), counting=False)
+        ng.solve(system, ng.RTD(order=1, coherences="eliminate"), counting=False)
     assert "Redfield" in str(dropped.value)
     assert "dynamically isolated" in str(dropped.value)
 
-    with pytest.raises(StationaryStateError) as retained:
-        ng.solve(system, "Redfield", counting=False)
-    # Retaining them was the other branch's advice and it is not this one's.
-    assert "Redfield" not in str(retained.value)
-    assert "dynamically isolated" in str(retained.value)
+    for method in ("Redfield", ng.RTD(order=1)):
+        with pytest.raises(StationaryStateError) as retained:
+            ng.solve(system, method, counting=False)
+        # Retaining them was the other branch's advice and it is not this one's.
+        assert "Redfield" not in str(retained.value)
+        assert "dynamically isolated" in str(retained.value)
 
 
 def test_the_public_names_are_the_documented_ones():

@@ -57,6 +57,11 @@ import qmeqng as ng
 from systems import single_level, two_levels
 
 SECULAR = ng.Davies(lamb_shift="none")
+# First order on the population block alone. At the strong couplings below the
+# broadening exceeds the splitting of ``two_levels``, so the default RTD1 retains
+# that pair (docs/derivations.md §4.12); the comparison with the jump process is
+# about the population block, which this closure keeps by itself.
+POPULATION_RTD1 = ng.RTD(order=1, coherences="eliminate")
 
 
 def entropy_production(system, result) -> float:
@@ -269,7 +274,7 @@ def test_the_memory_term_is_the_whole_difference_from_a_jump_process():
     for scale in scales:
         system = two_levels(phases=False, bias=1.2, temperature=0.5).at(scale)
         secular = ng.solve(system, SECULAR)
-        first = ng.solve(system, "RTD1")
+        first = ng.solve(system, POPULATION_RTD1)
         assert secular.current["c0"] == pytest.approx(
             first.current["c0"], rel=1e-13
         )
@@ -300,7 +305,7 @@ def test_the_first_order_kernel_breaks_the_bounds_at_strong_coupling(
     term can push it under one. Each row therefore names the bound it is about.
     """
     system = two_levels(phases=False, bias=bias, temperature=0.5).at(1.5)
-    first = coefficients(system, ng.solve(system, "RTD1"))
+    first = coefficients(system, ng.solve(system, POPULATION_RTD1))
     secular = coefficients(system, ng.solve(system, SECULAR))
     assert first[index] < 1.0, first
     assert secular[0] >= 1.0 and secular[1] >= 1.0, secular

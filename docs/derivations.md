@@ -724,6 +724,45 @@ test_a_sweep_that_cotunneling_refines_matches_solving_directly` the sweep. Both
 fail on the uncorrected code. Away from these regimes the retained set, and
 every number, are unchanged.
 
+---
+
+### 4.12 Order 1 dropped every coherence, degenerate ones included
+
+`"auto"` at order 1 was hard-wired to `"eliminate"`, on the grounds that the
+first-order truncation does not populate the coherences. That holds for a
+split pair, whose coherence is `O(Gamma / dE)`, and for one nothing drives.
+It fails for a driven, degenerate pair, which first order populates at order
+one: the doublet of a spin-degenerate dot between non-collinear contacts, the
+quantum-dot spin valve [KonigMartinek2003, BraunKonigMartinek2004]. Dropping it there leaves a
+population-only rate equation in whatever basis spans the doublet, so the
+current depends on that choice, which only relabels the states. On
+`tests/systems.valley_doublet` at `splitting = 0` the dropped-coherence current
+was 40% high at resonance and 85% high at the particle--hole point, and moved
+with the basis.
+
+Order 1 now retains the same pairs as order 2, by the same first-order scales
+(§4.11): escape rates and the coupling scale `C_ab`. It still drops the
+others. `tests/test_reduce.py::test_order_one_auto_keeps_a_driven_degenerate_pair`
+checks the basis invariance and the agreement with `"keep"`; it fails on the
+uncorrected code. `result.dropped_coherence_weight` keeps reporting what is
+dropped.
+
+Three consequences. The population-only closure is still available, as
+`RTD(order=1, coherences="eliminate")`, and the tests and tutorials whose
+subject *is* that closure -- the dropped-coherence diagnostics, the comparison
+with the secular jump process, the energy-noise lead symmetry and the
+notebooks contrasting it with the coherent methods -- now ask for it by name.
+The external benchmark's first-order rows are that closure too, and its
+double dot has a driven quasi-degenerate pair: retaining it moves the
+coherence-weighted occupation `N_D` by 0.29 of its scale. And at order 1 a
+retained pair that is *split* has its line energy pinned at the cut, so the
+lead symmetry of the energy covariances, exact for the population block, holds
+only to `O(dE)` once such a pair is retained (4e-5 relative on the
+spin-blockade fixture). Retaining partially also exposed a shape error: the
+first-order energy current read the unreduced kernel against the reduced state,
+which no layout reached before; it now reads the reduced kernel, the
+restriction of the full one at this order.
+
 ## 5. What published closed forms settled that nothing here could
 
 `qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a

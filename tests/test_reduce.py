@@ -200,6 +200,35 @@ def test_auto_reads_every_scale_the_bare_resolvent_drops(level, splitting, scale
     assert current["auto"] == pytest.approx(current["keep"], rel=1e-10)
 
 
+@pytest.mark.parametrize("level", [0.0, -0.5])
+def test_order_one_auto_keeps_a_driven_degenerate_pair(level):
+    """Dropping a coherence is an O(Gamma / dE) approximation, so at order 1
+    ``"auto"`` must retain a driven, degenerate pair just as order 2 does --
+    otherwise the answer depends on which basis spans the degenerate doublet,
+    which only relabels the states."""
+    def current(angle, mode):
+        system = valley_doublet(level=level, splitting=0.0, basis_angle=angle)
+        result = ng.solve(system, ng.RTD(order=1, coherences=mode), counting=False)
+        return result.current["L0"] + result.current["L1"], result.retained_coherences
+
+    dropped = [current(angle, reduction.ELIMINATE)[0] for angle in (0.0, 0.7)]
+    assert abs(dropped[1] / dropped[0] - 1) > 0.05, (
+        "this fixture is supposed to be one where dropping the pair depends on "
+        "the basis; it no longer is, so the test is not testing what it says"
+    )
+    (auto, retained), (rotated, _) = current(0.0, reduction.AUTO), current(0.7, reduction.AUTO)
+    assert retained > 0
+    assert auto == pytest.approx(current(0.0, reduction.KEEP)[0], rel=1e-12)
+    assert rotated == pytest.approx(auto, rel=1e-9)
+
+
+def test_order_one_auto_still_drops_a_split_pair():
+    """Away from degeneracy order 1 drops the coherence, as the truncation says."""
+    system = valley_doublet(level=-0.25, splitting=0.2)
+    result = ng.solve(system, ng.RTD(order=1), counting=False)
+    assert result.retained_coherences == 0
+
+
 def test_the_threshold_is_a_convergence_parameter():
     """Raising it past the point where everything is retained must stop moving
     the answer -- that is what makes it a convergence parameter and not a

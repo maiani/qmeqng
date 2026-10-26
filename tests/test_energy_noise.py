@@ -389,7 +389,12 @@ def test_contact_quadrature_refinement_preserves_each_moment(setting, value, mon
                                    rtol=1e-9, atol=1e-14, err_msg=f"{setting}: {field}")
 
 
-@pytest.mark.parametrize("method", ["RTD1", ng.Davies(lamb_shift="none")],
+# The population-only first-order closure: spin blockade has spin pairs split by
+# about Gamma, which the default retains, and a retained *split* pair's line
+# energy is pinned at the cut, so the lead symmetry then holds only to O(dE)
+# (docs/derivations.md §4.12).
+@pytest.mark.parametrize("method", [ng.RTD(order=1, coherences="eliminate"),
+                                    ng.Davies(lamb_shift="none")],
                          ids=["rtd1", "davies"])
 def test_the_energy_covariances_are_the_same_at_both_leads(method):
     """``S_{N_L E_L} = S_{N_R E_R}`` and ``S_{E_L E_L} = S_{E_R E_R}``, exactly.

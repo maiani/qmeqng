@@ -56,15 +56,17 @@ class RTD:
         -- which a spinful dot at zero field has by symmetry. Away from
         degeneracy ``"auto"`` reduces to ``"eliminate"`` exactly.
 
-        At order 1 it reduces to ``"eliminate"`` always, because the truncation
-        does not populate the coherences there, so no elimination is performed
-        and nothing can diverge. ``"keep"`` at order 1 is the nonsecular
-        Redfield generator, which resums the coupling term; it is a different
-        approximation and has to be asked for.
+        At order 1 a coherence that is not retained is dropped rather than
+        eliminated, and ``"auto"`` retains the same quasi-degenerate pairs as
+        at order 2, by the same first-order scales: dropping a driven
+        degenerate pair is wrong by order one, while dropping a split one costs
+        ``O(Gamma / dE)``. ``"keep"`` at order 1 retains every coherence, the
+        nonsecular Redfield generator; it is a different approximation and has
+        to be asked for.
     degeneracy_threshold
         Used by ``"auto"``: retain the pair ``(a, b)`` when
         ``|E_a - E_b| < threshold * max[(Gamma_a + Gamma_b) / 2, C_ab]``, with
-        ``Gamma_a`` the first- plus second-order escape rate and ``C_ab`` the
+        ``Gamma_a`` the escape rate (first plus, at order 2, second order) and ``C_ab`` the
         pair's coupling scale in the first-order kernel; see
         :mod:`qmeqng.reduce`. A convergence parameter, not a convention --
         raising it must not move an observable, and a test asserts that.
@@ -408,14 +410,12 @@ def _rtd_layout(
     population_kernel = first_order_kernel(system, populations_only)
     rates = reduction_module.escape_rates(population_kernel.total)
     mode = method.coherences
-    if method.order < 2 and mode == reduction_module.AUTO:
-        # "auto" means "retain the coherences whose elimination would be
-        # invalid", and at order 1 no elimination is performed: the truncation
-        # does not populate the coherences at all [explainer:eq:K2]. So there
-        # is nothing to retain, and retaining anything anyway would quietly
-        # turn RTD1 into Redfield -- a different approximation, available by
-        # asking for it.
-        mode = reduction_module.ELIMINATE
+    # "auto" retains the same coherences at both orders, judged by the same
+    # first-order scales. At order 1 a coherence that is not retained is
+    # dropped rather than eliminated, which costs O(Gamma / dE) for a split
+    # pair and is exact for one nothing drives -- but for a quasi-degenerate,
+    # driven pair it is an O(1) error and makes the answer depend on the basis
+    # chosen inside the degenerate subspace [docs/derivations.md §4.12].
     coupling = None
     if mode == reduction_module.AUTO:
         # The escape rates miss the principal-value part of the kernel, which
@@ -655,22 +655,27 @@ def _rtd_energy(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     """Energy and heat currents per counter, and with ``counting`` their covariance.
 
-    ``kernel`` is the unreduced generator and ``reduced`` its reduction; the
-    first-order currents read the first, the second-order ones the second.
+    ``kernel`` is the unreduced generator and ``reduced`` its reduction, on
+    which the stationary state lives. At order 1 the reduction only drops the
+    coherences it does not retain, so ``reduced`` is ``kernel`` restricted to
+    the retained positions, and both orders read it.
     """
     second_order = method.order >= 2
     # The vertex placement reads its energy weight at each vertex rather than
     # at the cut, so it needs a second kernel rather than a second contraction
-    # of the first, built on the same basis and retention.
+    # of the first, built on the same basis and restricted the same way.
     line_kernel = (
-        first_order_kernel(
-            system, layout.basis, layout.retained_coherences,
-            placement=placement, line_energy=True,
-        )
+        reduction_module.reduce_kernel(
+            first_order_kernel(
+                system, layout.basis, layout.retained_coherences,
+                placement=placement, line_energy=True,
+            ),
+            system.energies, layout.keep, include_coupling=False,
+        )[0]
         if placement == "vertex" else None
     )
     energies, heats = observables.energy_and_heat(
-        reduced if second_order else kernel,
+        reduced,
         state,
         weights,
         system,
