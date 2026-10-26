@@ -8,6 +8,28 @@ setuptools-scm: `X.Y.devN+g<hash>` between releases, `X.Y.Z` on a commit tagged
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-10-26
+
+### Fixed
+
+- `RTD2` with `coherences="auto"` (the default) no longer eliminates a
+  quasi-degenerate coherence whose first-order escape rates are small but which
+  something else couples to strongly. Retention now compares the splitting
+  against the coherence's coupling scale in the first-order kernel, which
+  carries the principal-value (Lamb-shift) field, and against the second-order
+  escape rates, i.e. cotunneling, which the solve adds once the order-2 kernel
+  exists, rebuilding that kernel if the retained set grows. For a singly
+  occupied doublet in a Coulomb valley, splittings below either scale were
+  eliminated with a bare resolvent, giving currents off by a factor of two
+  (and negative where they are not) and independent of the splitting.
+  `solve_coupling_sweep` and `relaxation_spectrum` apply the same rule. See
+  `docs/derivations.md` §4.11. On the 16-state reference point the retained
+  set is unchanged and the cost within a few per cent; a point that
+  cotunneling refines builds its order-2 kernel twice.
+
+Validation: the full suite (1022 passed, 15 skipped, 3 xfailed); the three new
+tests fail on 0.1.1.
+
 ### Changed
 
 - Python 3.14 or later is required.
@@ -67,5 +89,7 @@ The first release.
 - Python 3.13 or later; NumPy and SciPy are the only runtime dependencies.
   `src/` type-checks clean under `ty`, pinned in the `dev` extra.
 
-[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/maiani/qmeq-ng/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/maiani/qmeq-ng/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/maiani/qmeq-ng/releases/tag/v0.1.0

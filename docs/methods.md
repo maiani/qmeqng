@@ -86,7 +86,15 @@ coherences whose elimination would be invalid and eliminates the rest, where
 "invalid" means the bare resolvent `1/(E_a - E_b)` that elimination divides by
 is not large against the broadening:
 
-    |E_a - E_b| < degeneracy_threshold * (Gamma_a + Gamma_b) / 2
+    |E_a - E_b| < degeneracy_threshold * max[(Gamma_a + Gamma_b) / 2, C_ab]
+
+`Gamma_a` is the escape rate of state `a`, first plus second order, and `C_ab`
+the largest entry in the coherence's row and column of the first-order kernel.
+In a Coulomb valley the first-order rates are exponentially small, but the
+principal-value field (in `C_ab`) and cotunneling (in the second-order rates)
+are not, and the bare resolvent drops both [derivations.md §4.11]. The
+second-order rates exist only after the order-2 build, so a solve that they
+enlarge the retained set for builds that kernel twice.
 
 `"eliminate"` and `"keep"` force either extreme. Retaining a coherence also
 switches on three second-order kernel blocks that feed it — without them a

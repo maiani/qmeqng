@@ -63,9 +63,11 @@ class RTD:
         approximation and has to be asked for.
     degeneracy_threshold
         Used by ``"auto"``: retain the pair ``(a, b)`` when
-        ``|E_a - E_b| < threshold * (Gamma_a + Gamma_b) / 2``. A convergence
-        parameter, not a convention -- raising it must not move an observable,
-        and a test asserts that.
+        ``|E_a - E_b| < threshold * max[(Gamma_a + Gamma_b) / 2, C_ab]``, with
+        ``Gamma_a`` the first- plus second-order escape rate and ``C_ab`` the
+        pair's coupling scale in the first-order kernel; see
+        :mod:`qmeqng.reduce`. A convergence parameter, not a convention --
+        raising it must not move an observable, and a test asserts that.
     """
 
     order: int = 2
@@ -317,9 +319,11 @@ def _counter_arrays(
 class RTDLayout:
     """What the reduction decides, before any expensive block is built.
 
-    Everything here is settled by the population block and the spectrum: which
-    coherences survive elimination, and therefore which basis the kernel is
-    built on and which coherence-indexed second-order blocks are needed at all.
+    Everything here is settled by the first-order kernel and the spectrum:
+    which coherences survive elimination, and therefore which basis the kernel
+    is built on and which coherence-indexed second-order blocks are needed at
+    all. The second-order escape rates can enlarge the retained set once that
+    kernel exists; :func:`_rtd_refine` does it.
     Separating it from the build is what lets a caller reuse one expensive
     second-order kernel across several solves that share a layout
     [:func:`~qmeqng.sweep.solve_coupling_sweep`].
@@ -340,12 +344,18 @@ class RTDLayout:
         escape rates are its diagonal. It *is* the order-1 kernel whenever
         ``basis`` is that slice, and :func:`_rtd_first_order` returns it rather
         than building it again.
+    coupling
+        ``(full basis size,)``; :func:`~qmeqng.reduce.coupling_scale` of the
+        first-order kernel, which the ``"auto"`` partition compares the
+        splittings against beside the escape rates. ``None`` for the other
+        modes, which do not compare anything.
     """
     basis: PairBasis
     keep: np.ndarray
     rates: np.ndarray
     retained_coherences: np.ndarray
     population_kernel: Kernel
+    coupling: np.ndarray | None = None
 
     @property
     def populations_only(self) -> bool:
@@ -374,14 +384,21 @@ class RTDLayout:
         )
 
 
-def _rtd_layout(system: System, method: RTD) -> RTDLayout:
-    """Settle which coherences survive, and on which basis the kernel is built."""
+def _rtd_layout(
+    system: System, method: RTD, second_rates: np.ndarray | None = None
+) -> RTDLayout:
+    """Settle which coherences survive, and on which basis the kernel is built.
+
+    ``second_rates`` are the second-order escape rates, which exist only once
+    an order-2 kernel has been built; :func:`_rtd_refine` passes them, and they
+    add to the first-order ones in the broadening.
+    """
     basis = PairBasis.from_sectors(system.sectors)
     n_populations = basis.n_populations
     # The partition comes first. Retention compares a splitting against a
-    # broadening and the broadening is the escape rates, which are the diagonal
-    # of the population block, so nothing about which coherences survive needs
-    # a coherence block, and none is assembled to decide it.
+    # broadening: the escape rates, which are the diagonal of the population
+    # block, and under "auto" the coupling scale of each coherence in the
+    # first-order kernel. Neither needs a second-order block.
     populations_only = PairBasis(
         pairs=basis.pairs[:n_populations], n_populations=n_populations
     )
@@ -399,9 +416,21 @@ def _rtd_layout(system: System, method: RTD) -> RTDLayout:
         # turn RTD1 into Redfield -- a different approximation, available by
         # asking for it.
         mode = reduction_module.ELIMINATE
+    coupling = None
+    if mode == reduction_module.AUTO:
+        # The escape rates miss the principal-value part of the kernel, which
+        # acts on a coherence as a field of order Gamma even where every real
+        # rate is exponentially small, as in a Coulomb valley
+        # [:mod:`qmeqng.reduce`]. Reading it needs the coherence rows and
+        # columns of the first-order kernel, which are cheap beside the
+        # second-order blocks this partition decides about.
+        coupling = reduction_module.coupling_scale(
+            first_order_kernel(system, basis).total
+        )
+    broadening = rates if second_rates is None else rates + second_rates
     keep = reduction_module.retention_mask(
-        basis, system.energies, rates,
-        mode=mode, threshold=method.degeneracy_threshold,
+        basis, system.energies, broadening,
+        mode=mode, threshold=method.degeneracy_threshold, coupling=coupling,
     )
     # The kernel is built to match the reduction, not the other way round:
     # only the coherences the reduction keeps need their coherence-indexed
@@ -417,7 +446,59 @@ def _rtd_layout(system: System, method: RTD) -> RTDLayout:
         basis=basis, keep=keep, rates=rates,
         retained_coherences=retained_coherences,
         population_kernel=population_kernel,
+        coupling=coupling,
     )
+
+
+def _rtd_refine(
+    system: System, method: RTD, layout: RTDLayout, second: Kernel | None
+) -> RTDLayout | None:
+    """The layout with cotunneling in the broadening, or ``None`` if unchanged.
+
+    Where the first-order field vanishes -- at the particle--hole point of an
+    Anderson dot -- and the first-order rates are exponentially small, the only
+    broadening a quasi-degenerate pair has is second order. Its escape rates are
+    the diagonal of the order-2 population block, so they exist only after the
+    build the layout decides, and a retained set they enlarge needs that build
+    again. The population block does not depend on which coherences are
+    retained, so one pass settles it.
+    """
+    if second is None or method.coherences != reduction_module.AUTO:
+        return None
+    populations = layout.basis.populations
+    second_rates = np.abs(
+        reduction_module.escape_rates(second.total[populations, populations])
+    )
+    refined = _rtd_layout(system, method, second_rates)
+    return None if refined.signature == layout.signature else refined
+
+
+def _rtd_kernels(
+    system: System,
+    method: RTD,
+    counting: bool,
+    placement: str = "cut",
+    lead_resolved: bool = False,
+    energy_counting: bool = False,
+) -> tuple[RTDLayout, Kernel, Kernel | None]:
+    """The settled layout and the kernels of both orders on it."""
+    layout = _rtd_layout(system, method)
+    second = _rtd_second_order(
+        system, method, layout, counting, lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
+    )
+    refined = _rtd_refine(system, method, layout, second)
+    if refined is not None:
+        layout = refined
+        second = _rtd_second_order(
+            system, method, layout, counting, lead_resolved=lead_resolved,
+            energy_counting=energy_counting,
+        )
+    first = _rtd_first_order(
+        system, layout, placement, lead_resolved=lead_resolved,
+        energy_counting=energy_counting,
+    )
+    return layout, first, second
 
 
 def _rtd_first_order(
@@ -546,18 +627,13 @@ def _solve_rtd(
     cumulant_order: int | None = None,
 ) -> Result:
     """Build the kernel the request needs on its layout, then solve it."""
-    layout = _rtd_layout(system, method)
     lead_resolved = energy and method.order >= 2
     # The second-order energy noise needs the device-energy counting field at both
     # orders, in the same convention; the first-order noise uses the pinned
     # tilt, which needs nothing extra.
     energy_counting = energy and counting and method.order >= 2
-    first = _rtd_first_order(
-        system, layout, placement, lead_resolved=lead_resolved,
-        energy_counting=energy_counting,
-    )
-    second = _rtd_second_order(
-        system, method, layout, counting, lead_resolved=lead_resolved,
+    layout, first, second = _rtd_kernels(
+        system, method, counting, placement, lead_resolved=lead_resolved,
         energy_counting=energy_counting,
     )
     return _rtd_result(
@@ -957,11 +1033,9 @@ def relaxation_spectrum(
     if memory is None:
         memory = resolved.order >= 2
 
-    layout = _rtd_layout(system, resolved)
-    first = _rtd_first_order(system, layout)
     # The second-order derivative would be O(Gamma^3) in the poles; building
     # it means building the counting blocks, which is the expensive part.
-    second = _rtd_second_order(system, resolved, layout, False)
+    layout, first, second = _rtd_kernels(system, resolved, False)
     kernel = _rtd_generator(system, layout, first, second)
     reduced, partition = reduction_module.reduce_kernel(
         kernel, system.energies, layout.keep,

@@ -40,11 +40,33 @@ system that gets solved. So:
 
 ``"auto"`` retains the pair ``(a, b)`` when
 
-    |E_a - E_b| < threshold * (Gamma_a + Gamma_b) / 2
+    |E_a - E_b| < threshold * max[(Gamma_a + Gamma_b) / 2, C_ab]
 
-with ``Gamma_a`` the total first-order escape rate of state ``a``, read off the
-diagonal of the population block -- a local, physical broadening rather than a
-global scale. At ``threshold = 0`` nothing is retained and ``"auto"`` reduces to
+with ``Gamma_a`` the total escape rate of state ``a``, read off the diagonal of
+the population block, and ``C_ab`` the coupling scale of the coherence: the
+largest entry in its row and column of the first-order kernel
+(:func:`coupling_scale`) -- local, physical scales rather than a global one.
+
+The escape rates alone are not enough. The bare resolvent drops *everything*
+the coherence couples to, and two parts of that can be large while the
+first-order escape rates are exponentially small, as they are for a singly
+occupied doublet in a Coulomb valley:
+
+* the principal-value part of the first-order kernel, which acts on the pair as
+  a Lamb-shift field and rotates it into the populations at a rate of order
+  ``Gamma`` [explainer:sec:threelamb]. ``C_ab`` carries it.
+* the second-order escape rates, i.e. cotunneling. They are the only scale left
+  where the first-order field vanishes, as it does at the particle--hole point
+  of an Anderson dot. The second-order population block supplies them, so the
+  caller adds them to ``Gamma_a`` once that block exists and re-partitions if
+  the retained set grows.
+
+Judging the splitting against the escape rates alone there eliminates the
+pair with a resolvent ``1 / (E_a - E_b)`` that the true one, saturated by the
+field or by cotunneling, never reaches. The answer then does not depend on the
+splitting at all, and it is wrong by the full coherent contribution.
+
+At ``threshold = 0`` nothing is retained and ``"auto"`` reduces to
 ``"eliminate"`` exactly; as the threshold grows it approaches ``"keep"``. Away
 from degeneracy all three agree, which is the acceptance test in
 ``tests/test_reduce.py``.
@@ -155,6 +177,29 @@ def escape_rates(population_block: np.ndarray) -> np.ndarray:
     return -np.real(np.diag(population_block))
 
 
+def coupling_scale(kernel: np.ndarray) -> np.ndarray:
+    """``C``: the largest entry in each position's row and column of a kernel.
+
+    For a coherence, this is how strongly the kernel couples it to anything,
+    itself included: its decay, the principal-value shift of its splitting, and
+    the field that rotates it into the populations. The bare resolvent of an
+    eliminated coherence drops all of them, so its splitting has to be large
+    against this, not only against the escape rates.
+
+    Parameters
+    ----------
+    kernel
+        ``(size, size)``; a kernel on the full pair basis, without ``L_0``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Real, ``(size,)``, non-negative.
+    """
+    magnitude = np.abs(kernel)
+    return np.maximum(magnitude.max(axis=0), magnitude.max(axis=1))
+
+
 def retention_mask(
     basis: PairBasis,
     energies: np.ndarray,
@@ -162,6 +207,7 @@ def retention_mask(
     *,
     mode: str = ELIMINATE,
     threshold: float = DEFAULT_THRESHOLD,
+    coupling: np.ndarray | None = None,
 ) -> np.ndarray:
     """Which basis positions to retain. Populations are always retained.
 
@@ -178,6 +224,10 @@ def retention_mask(
         splitting is not large against the broadening.
     threshold
         The splitting-over-broadening ratio ``AUTO`` compares against.
+    coupling
+        ``(basis.size,)``; :func:`coupling_scale` of the first-order kernel.
+        A coherence's broadening is the larger of this and its mean escape
+        rate. ``None`` uses the escape rates alone.
 
     Returns
     -------
@@ -199,6 +249,8 @@ def retention_mask(
     pairs = basis.pairs[basis.n_populations:]
     splitting = np.abs(energies[pairs[:, 0]] - energies[pairs[:, 1]])
     broadening = 0.5 * (rates[pairs[:, 0]] + rates[pairs[:, 1]])
+    if coupling is not None:
+        broadening = np.maximum(broadening, coupling[basis.n_populations:])
     keep[basis.n_populations:] = splitting < threshold * broadening
     return keep
 

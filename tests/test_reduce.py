@@ -17,7 +17,7 @@ from qmeqng import reduce as reduction
 from qmeqng.kernel import PairBasis
 from qmeqng.rtd.first_order import first_order_kernel
 
-from systems import quasi_degenerate, two_levels
+from systems import quasi_degenerate, two_levels, valley_doublet
 
 
 @pytest.fixture
@@ -168,6 +168,36 @@ def test_auto_retains_exactly_the_quasi_degenerate_pairs():
     assert retained[2.0] == 0, "a well-split pair is eliminated"
     assert retained[0.0] > 0, "a degenerate pair is retained"
     assert retained[1e-4] >= retained[2.0]
+
+
+@pytest.mark.parametrize(
+    ("level", "splitting", "scale"),
+    [
+        # The principal-value field is the broadening: the first-order escape
+        # rates alone put this pair at ten broadenings and eliminate it, 3% off.
+        (-0.25, 1e-3, "the first-order field"),
+        # At the particle--hole point the field vanishes and cotunneling is the
+        # broadening: eliminating the pair there doubles the current.
+        (-0.5, 1e-5, "cotunneling"),
+    ],
+)
+def test_auto_reads_every_scale_the_bare_resolvent_drops(level, splitting, scale):
+    """A coherence is safe to eliminate only if its splitting is large against
+    everything that couples to it, and in a Coulomb valley the first-order
+    escape rates are the smallest of those scales, not the only one."""
+    system = valley_doublet(level=level, splitting=splitting)
+    results = {
+        mode: ng.solve(system, ng.RTD(order=2, coherences=mode), counting=False)
+        for mode in (reduction.AUTO, reduction.KEEP, reduction.ELIMINATE)
+    }
+    current = {mode: result.current["L0"] + result.current["L1"]
+               for mode, result in results.items()}
+    assert abs(current["eliminate"] / current["keep"] - 1) > 0.02, (
+        f"this fixture is supposed to be where eliminating fails ({scale}); "
+        "it no longer is, so the test is not testing what it says"
+    )
+    assert results["auto"].retained_coherences > 0, scale
+    assert current["auto"] == pytest.approx(current["keep"], rel=1e-10)
 
 
 def test_the_threshold_is_a_convergence_parameter():

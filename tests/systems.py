@@ -464,6 +464,40 @@ def anderson_dot(
         return System.from_hamiltonian(space, hamiltonian, channels)
 
 
+def valley_doublet(
+    *, level: float, splitting: float, scale: float = 1.0
+) -> System:
+    """A singly occupied, nearly degenerate doublet in a Coulomb valley.
+
+    ``U = 1``, ``T = 0.05`` and a small bias, so the first-order escape rates
+    are exponentially small while the two leads' polarizations are tilted in
+    opposite directions about the splitting axis. The first-order kernel then
+    still acts on the doublet coherence through its principal-value field, of
+    order ``Gamma``, and at the particle--hole point ``level = -1/2``, where
+    that field vanishes, cotunneling does. Splittings below either scale are
+    where eliminating the coherence fails while the escape rates call it safe.
+    """
+    space = FockSpace(["a", "b"])
+    hamiltonian = (
+        (level + 0.5 * splitting) * space.n("a")
+        + (level - 0.5 * splitting) * space.n("b")
+        + 1.0 * space.n("a") * space.n("b")
+    )
+    amplitude = np.sqrt(scale)
+    bias = 0.004
+    channels = [
+        Channel(
+            f"{lead}{index}",
+            mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
+            temperature=0.05,
+            coupling={"a": amplitude * a, "b": sign * amplitude * b},
+        )
+        for lead, sign in (("L", 1.0), ("R", -1.0))
+        for index, (a, b) in enumerate(((0.09, 0.035), (0.02, 0.05)))
+    ]
+    return System.from_hamiltonian(space, hamiltonian, channels)
+
+
 def quasi_degenerate(
     *, splitting: float, scale: float = 1.0, phases: bool = False
 ) -> System:

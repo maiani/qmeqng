@@ -67,6 +67,7 @@ from .methods import (
     _counter_arrays,
     _rtd_first_order,
     _rtd_layout,
+    _rtd_refine,
     _rtd_result,
     _rtd_second_order,
     refuse_pairing,
@@ -154,7 +155,6 @@ def _rtd_sweep(
     cache: dict[tuple, tuple[float, Kernel | None]] = {}
     results: list[Result] = []
     for scale, one, layout in zip(scales, scaled, layouts, strict=True):
-        first = _rtd_first_order(one, layout)
         key = layout.signature
         if key not in cache:
             cache[key] = (scale, _rtd_second_order(one, method, layout, counting))
@@ -168,6 +168,14 @@ def _rtd_sweep(
             second = _rtd_second_order(one, method, layout, counting)
         else:
             second = built.scaled((scale / built_at) ** 2)
+        # Cotunneling can enlarge the retained set, as in a direct solve. Such
+        # a point is built on its own: it is the exception, and a refined
+        # layout is decided by a scale-dependent ratio, so it seeds no group.
+        refined = _rtd_refine(one, method, layout, second)
+        if refined is not None:
+            layout = refined
+            second = _rtd_second_order(one, method, layout, counting)
+        first = _rtd_first_order(one, layout)
         results.append(
             _rtd_result(
                 one, method, names_and_weights, counting, False, "cut",

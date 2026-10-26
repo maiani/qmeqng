@@ -147,6 +147,34 @@ def test_a_sweep_that_crosses_a_retention_boundary_rebuilds(reference):
     ]
 
 
+def test_a_sweep_that_cotunneling_refines_matches_solving_directly():
+    """Points whose retained set only cotunneling enlarges are rebuilt.
+
+    At the particle--hole point of the valley doublet every first-order scale
+    is below the splitting, so all points share one first-order layout and one
+    cached kernel; cotunneling grows as the square of the scale and retains the
+    pair at the strong-coupling end only. The sweep must refine those points
+    exactly as a direct solve does.
+    """
+    base = systems.valley_doublet(level=-0.5, splitting=1e-4)
+    scales = (0.01, 1.0, 0.1, 0.5)
+    method = RTD(order=2)
+    signatures = {
+        _rtd_layout(base.with_coupling_scale(scale), method).signature
+        for scale in scales
+    }
+    assert len(signatures) == 1, "the first-order layout is meant to be shared"
+    swept = solve_coupling_sweep(base, scales, method)
+    direct = [ng.solve(base.with_coupling_scale(scale), method) for scale in scales]
+    retained = [one.retained_coherences for one in direct]
+    assert 0 in retained and any(retained), (
+        "this fixture is supposed to refine some points and not others; it no "
+        "longer does, so the test is not testing what it says"
+    )
+    compare(swept, direct, "cotunneling-refined sweep")
+    assert [one.retained_coherences for one in swept] == retained
+
+
 def test_the_sweep_is_faster_than_rebuilding(reference):
     """The point of the module: one order-2 build, not one per point.
 

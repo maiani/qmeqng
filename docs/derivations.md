@@ -683,6 +683,47 @@ memory sign in charge-heat noise after assembly and reduction. The explainer's
 symbolically from fermionic matrices. The stationary means and charge noise
 are unaffected.
 
+---
+
+### 4.11 The retention broadening is not the escape rate in a Coulomb valley
+
+`"auto"` eliminated a coherence when its splitting exceeded five times the mean
+first-order escape rate of its two states. That rate is the right scale only
+where real tunneling dominates. Deep in a Coulomb valley it is exponentially
+small, while two other scales the bare resolvent `i / (E_a - E_b)` also drops
+stay finite:
+
+* the principal-value part of the first-order kernel. On a singly occupied
+  doublet it is a Lamb-shift field of order `Gamma`, which rotates the
+  coherence into the populations when the two leads' polarizations are
+  non-collinear;
+* the second-order escape rates (cotunneling), the only scale left at the
+  particle--hole point, where that field vanishes.
+
+With a splitting below either scale, the pair was eliminated as if isolated.
+On `tests/systems.valley_doublet` the current at the particle--hole point and
+splitting `1e-5` came out at 2.1 times its value with the pair retained; at
+`level = -1/4` and splitting `1e-5`, elimination even reverses the current's
+sign. The result also stopped depending on the splitting, because the bare
+resolvent's contribution is what carries it.
+
+The retention broadening is now the larger of the escape rate, first and
+second order, and the coherence's coupling scale `C_ab`: the largest entry in
+its row and column of the first-order kernel (`reduce.coupling_scale`).
+`C_ab` needs the first-order coherence blocks, which are cheap; the
+second-order rates need the order-2 population block, which exists only after
+the build the partition decides. So the layout is settled at first order, the
+kernel is built, and the layout is redone once with the second-order rates
+added (`methods._rtd_refine`); if the retained set grew, the order-2 kernel is
+rebuilt. The population block does not depend on the retained set, so one pass
+is final.
+
+`tests/test_reduce.py::test_auto_reads_every_scale_the_bare_resolvent_drops`
+covers both scales and `tests/test_sweep.py::
+test_a_sweep_that_cotunneling_refines_matches_solving_directly` the sweep. Both
+fail on the uncorrected code. Away from these regimes the retained set, and
+every number, are unchanged.
+
 ## 5. What published closed forms settled that nothing here could
 
 `qmeqng.negf` is exact and stops at `U = 0`; QmeQ is interacting and is a
