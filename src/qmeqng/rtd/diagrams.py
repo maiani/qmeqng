@@ -70,6 +70,7 @@ integral families and not three.
 The counts this produces -- 16 families at order 2, 640 at order 3, 37888 at
 order 4 -- are asserted in ``tests/test_rtd_diagrams.py``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -105,8 +106,8 @@ def perfect_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
     first, *rest = range(n_vertices)
     matchings = []
     for index, partner in enumerate(rest):
-        remaining = rest[:index] + rest[index + 1:]
-        relabel = {position: vertex for position, vertex in enumerate(remaining)}
+        remaining = rest[:index] + rest[index + 1 :]
+        relabel = dict(enumerate(remaining))
         for sub in perfect_matchings(len(remaining)):
             matchings.append(
                 ((first, partner),)
@@ -132,7 +133,7 @@ def crossing_number(matching: tuple[tuple[int, int], ...]) -> int:
     return sum(
         1
         for index, (a, b) in enumerate(matching)
-        for c, d in matching[index + 1:]
+        for c, d in matching[index + 1 :]
         if a < c < b < d or c < a < d < b
     )
 
@@ -160,18 +161,12 @@ def crossed_cuts(
         cross it.
     """
     return tuple(
-        tuple(
-            line
-            for line, (a, b) in enumerate(matching)
-            if a < cut <= b
-        )
+        tuple(line for line, (a, b) in enumerate(matching) if a < cut <= b)
         for cut in range(1, n_vertices)
     )
 
 
-def is_irreducible(
-    matching: tuple[tuple[int, int], ...], n_vertices: int
-) -> bool:
+def is_irreducible(matching: tuple[tuple[int, int], ...], n_vertices: int) -> bool:
     """Rule (R5): every internal cut must be crossed by at least one line.
 
     Parameters
@@ -192,7 +187,8 @@ def is_irreducible(
 def _irreducible_matchings(n_vertices: int) -> list[tuple[tuple[int, int], ...]]:
     """The matchings of :func:`perfect_matchings` that pass rule (R5)."""
     return [
-        matching for matching in perfect_matchings(n_vertices)
+        matching
+        for matching in perfect_matchings(n_vertices)
         if is_irreducible(matching, n_vertices)
     ]
 
@@ -319,9 +315,7 @@ class DiagramFamily:
         branches = list(self.branch)
         branches[0] = outer_branch[0]
         branches[-1] = outer_branch[1]
-        return (
-            self.electron_hole[first] * (branches[first] - branches[second])
-        ) // 2
+        return (self.electron_hole[first] * (branches[first] - branches[second])) // 2
 
     def cut_mu_signs(self, line_count: int) -> np.ndarray:
         """``(n_cuts, n_lines)`` matrix of ``eta_l`` where line ``l`` crosses.
@@ -431,8 +425,7 @@ def _build_family(
     # The four-partner insertion's two choices [explainer:eq:fourpartners],
     # meaningful only for a population row, where the diagram closes.
     row_plus, row_minus = (
-        (standing, ket_label[-1]) if moved_is_ket
-        else (standing, bra_label[-1])
+        (standing, ket_label[-1]) if moved_is_ket else (standing, bra_label[-1])
     )
 
     return DiagramFamily(
@@ -486,9 +479,7 @@ def families(order: int) -> tuple[DiagramFamily, ...]:
         for inner, rest in product(inner_branches, orientations):
             branch = (+1,) + inner + (+1,)
             line_orientation = (+1,) + rest
-            result.append(
-                _build_family(order, matching, branch, line_orientation)
-            )
+            result.append(_build_family(order, matching, branch, line_orientation))
     return tuple(result)
 
 
@@ -534,11 +525,16 @@ def coherence_families(order: int) -> tuple[DiagramFamily, ...]:
         for branch in product((+1, -1), repeat=n_vertices):
             for rest in product((+1, -1), repeat=order - 1):
                 for coherent_column, coherent_row in (
-                    (True, False), (False, True), (True, True),
+                    (True, False),
+                    (False, True),
+                    (True, True),
                 ):
                     result.append(
                         _build_family(
-                            order, matching, branch, (+1,) + rest,
+                            order,
+                            matching,
+                            branch,
+                            (+1,) + rest,
                             coherent_column=coherent_column,
                             coherent_row=coherent_row,
                         )

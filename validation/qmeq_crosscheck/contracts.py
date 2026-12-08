@@ -9,6 +9,7 @@ One operating point yields one output row per requested kernel, so rows are keye
 stays the unit of physics -- the eigenbasis is shared across its kernels -- and
 ``Packet.rows`` flattens points into rows in output order.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
@@ -31,13 +32,33 @@ SUPPORTED_RTD_ORDERS = (1, 2)
 
 _RTD_NAME = re.compile(r"\ARTD([1-9][0-9]*)\Z")
 
-DEVICE_FIELDS = frozenset({
-    "epsilon1", "epsilon2", "tc_magnitude", "U", "U12", "B1", "B2",
-    "gL_magnitudes", "gR_magnitudes", "flux_L", "flux_R", "temperature",
-})
-QUERY_FIELDS = frozenset({
-    "query_id", "device", "gate", "bias", "thermal_bias", "coupling_scale", "kernels",
-})
+DEVICE_FIELDS = frozenset(
+    {
+        "epsilon1",
+        "epsilon2",
+        "tc_magnitude",
+        "U",
+        "U12",
+        "B1",
+        "B2",
+        "gL_magnitudes",
+        "gR_magnitudes",
+        "flux_L",
+        "flux_R",
+        "temperature",
+    }
+)
+QUERY_FIELDS = frozenset(
+    {
+        "query_id",
+        "device",
+        "gate",
+        "bias",
+        "thermal_bias",
+        "coupling_scale",
+        "kernels",
+    }
+)
 PACKET_FIELDS = frozenset({"schema_version", "devices", "queries"})
 
 # The sweep parameters, in Cartesian-product nesting order (last varies fastest).
@@ -48,10 +69,21 @@ SWEEP_FIELDS = ("gate", "bias", "thermal_bias", "coupling_scale")
 # Output columns. Every kernel reports the same observables, so the header carries no
 # kernel suffix and no cell is ever empty; ``kernel`` says which one the row is.
 RESULT_COLUMNS = (
-    "query_id", "point", "kernel",
-    "I_L", "I_R", "I_L_spin", "I_R_spin",
-    "S_L", "S_R", "S_L_spin", "S_R_spin", "S_LR", "S_LR_spin",
-    "N", "N_D",
+    "query_id",
+    "point",
+    "kernel",
+    "I_L",
+    "I_R",
+    "I_L_spin",
+    "I_R_spin",
+    "S_L",
+    "S_R",
+    "S_L_spin",
+    "S_R_spin",
+    "S_LR",
+    "S_LR_spin",
+    "N",
+    "N_D",
 )
 
 # The observable columns, i.e. everything the solver computes rather than echoes.
@@ -87,8 +119,7 @@ def _mapping(value: Any, where: str) -> Mapping[str, Any]:
 
 
 def _sequence(value: Any, where: str) -> Sequence[Any]:
-    if (not isinstance(value, Sequence)
-            or isinstance(value, (str, bytes, bytearray))):
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
         raise ContractError(f"{where} must be an array")
     return value
 
@@ -133,8 +164,10 @@ def _real_sweep(value: Any, where: str) -> tuple[float, ...]:
     A scalar is normalized to a one-element tuple; the two spellings are exactly
     equivalent and must produce identical output.
     """
-    if isinstance(value, (str, bytes, bytearray)) or isinstance(value, Mapping):
-        raise ContractError(f"{where} must be a real number or an array of real numbers")
+    if isinstance(value, (str, bytes, bytearray, Mapping)):
+        raise ContractError(
+            f"{where} must be a real number or an array of real numbers"
+        )
     if isinstance(value, Sequence):
         if not value:
             raise ContractError(f"{where} must not be an empty array")
@@ -201,6 +234,7 @@ class Query:
     coupling_scale: tuple[float, ...]
     kernels: tuple[str, ...]
 
+
 @dataclass(frozen=True, slots=True)
 class Point:
     """One fully specified operating point, and the kernels to report for it.
@@ -231,6 +265,7 @@ class Point:
             "L": self.device.temperature + half,
             "R": self.device.temperature - half,
         }
+
 
 @dataclass(frozen=True, slots=True)
 class Packet:
@@ -307,9 +342,7 @@ def parse_device(value: Any, where: str = "device") -> Device:
     return Device(
         epsilon1=_real(raw["epsilon1"], f"{where}.epsilon1"),
         epsilon2=_real(raw["epsilon2"], f"{where}.epsilon2"),
-        tc_magnitude=_nonnegative(
-            raw["tc_magnitude"], f"{where}.tc_magnitude"
-        ),
+        tc_magnitude=_nonnegative(raw["tc_magnitude"], f"{where}.tc_magnitude"),
         U=(U[0], U[1]),
         U12=_real(raw["U12"], f"{where}.U12"),
         B1=(B1[0], B1[1], B1[2]),
@@ -422,9 +455,7 @@ def parse_packet(value: Any) -> Packet:
     _check_exact_fields(raw, PACKET_FIELDS, "packet")
     version = _integer(raw["schema_version"], "schema_version")
     if version != SCHEMA_VERSION:
-        raise ContractError(
-            f"schema_version must be {SCHEMA_VERSION}, got {version}"
-        )
+        raise ContractError(f"schema_version must be {SCHEMA_VERSION}, got {version}")
 
     devices = parse_devices(raw["devices"])
 
@@ -432,9 +463,7 @@ def parse_packet(value: Any) -> Packet:
     if not raw_queries:
         raise ContractError("queries must not be empty")
     names = frozenset(devices)
-    queries = tuple(
-        parse_query(item, i, names) for i, item in enumerate(raw_queries)
-    )
+    queries = tuple(parse_query(item, i, names) for i, item in enumerate(raw_queries))
     query_ids = [query.query_id for query in queries]
     if len(query_ids) != len(set(query_ids)):
         raise ContractError("query_id values must be unique")
