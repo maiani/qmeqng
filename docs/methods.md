@@ -196,11 +196,12 @@ andreev.noise[("I_N", "I_N")] / andreev.current["I_N"]  # Normal-lead Fano facto
 The counting statistics are those of the normal channels, halved for the
 doubling [explainer:eq:nambufcs], at any bias. The scattering matrix they are
 read from includes each superconductor's quasiparticle channels, uncounted,
-through the square root of its spectral function, so it is unitary above the
-gap as well as inside it. The superconductor's statistics are read from the
-normal channels' by charge conservation. Telling the superconducting channels
-apart raises `MethodError`, since a quasiparticle carries no charge of its
-own component, and so do energy currents.
+through the square root of its spectral function, so it is unitary above the gap
+as well as inside it. The superconductor's statistics are read from the normal
+channels' by charge conservation when the device conserves particle number. With
+static device pairing, only the normal channels support counting. Telling the
+superconducting channels apart raises `MethodError`, since a quasiparticle
+carries no charge of its own component, and so do energy currents.
 
 ## The Lamb shift
 

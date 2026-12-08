@@ -48,6 +48,8 @@ NumPy and SciPy are the runtime dependencies.
 - Resolve narrow resonances in normal-state NEGF counting integrals and
   preserve transmission and stationary occupations across energy units and
   shifts of the energy origin.
+- Account for charge exchange with a paired device condensate when checking
+  superconducting lead counters. Individual mean lead currents remain available.
 
 ## [0.1.3] - 2026-10-26
 

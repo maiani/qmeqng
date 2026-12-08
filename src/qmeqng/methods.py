@@ -915,7 +915,8 @@ def solve(
         is ``RTD2`` (:func:`refuse_pairing`). With pairing,
         ``"NEGF"`` itself refuses superconductors at different chemical
         potentials, energy currents, and counting that tells the
-        superconducting channels apart.
+        superconducting channels apart. With static device pairing, only
+        normal channels may have nonzero counting weights.
     StationaryStateError
         If the stationary state is not unique -- a decoupled sector or a
         conserved quantity -- whichever method is asked.

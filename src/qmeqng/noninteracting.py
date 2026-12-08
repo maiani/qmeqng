@@ -410,8 +410,8 @@ def _paired_counters(
 ) -> np.ndarray:
     """Each counter as weights on the normal channels alone.
 
-    Zero-frequency transfers obey ``sum_c X_c = 0``, since the device charge
-    is bounded, so a counter weighting every paired channel by the same
+    For a number-conserving device, zero-frequency lead transfers sum to zero.
+    A counter weighting every paired channel by the same
     ``k`` is ``w_normal - k`` on the normal channels. A counter that tells the
     paired channels apart -- one superconductor of two, or one spin of a
     superconductor -- needs the quasiparticle and pair channels counted
@@ -424,6 +424,12 @@ def _paired_counters(
         name for name, flag in zip(system.channel_names, paired, strict=True) if flag
     ]
     on_paired = weights[:, paired]
+    if not system.conserves_charge and np.any(on_paired != 0):
+        raise nambu.UnsupportedModelError(
+            "device pairing exchanges charge with the condensate, so counting "
+            "superconducting lead transfers by charge conservation is unavailable. "
+            "Count normal channels only, or use counting=False for mean currents."
+        )
     uneven = np.ptp(on_paired, axis=1) != 0.0
     if np.any(uneven):
         raise nambu.UnsupportedModelError(

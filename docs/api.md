@@ -162,7 +162,11 @@ assert np.isclose(result.noise[("I_N", "I_N")], result.noise[("I_S", "I_S")])
 Normal-lead charge noise is available below and above the gap. A noise or
 higher-cumulant counter must assign the same weight to every superconducting
 channel across all superconducting leads. The solver then infers their combined
-transfer from charge conservation. With a single superconducting lead,
+transfer from charge conservation when the device conserves particle number.
+With static device pairing, current can flow into the device condensate. Noise
+and higher-cumulant counters must then have zero weight on all superconducting
+channels. Normal-channel counters and individual mean lead currents remain
+available. With a number-conserving device and a single superconducting lead,
 `counters_of(leads, spin=False)` gives the allowed lead-charge counters.
 Use `counting=False` for individual mean currents in a multi-superconductor
 junction. Nambu NEGF does not implement energy or heat transport. A junction

@@ -400,3 +400,27 @@ def test_a_paired_device_beside_a_superconductor_at_another_potential_is_refused
     )
     with pytest.raises(ng.MethodError, match="winds against it"):
         ng.solve(shifted, "NEGF", counting=False)
+
+
+@pytest.mark.parametrize("use_system", [False, True])
+def test_device_pairing_prevents_inferring_a_superconducting_lead_count(use_system):
+    lead = SuperconductingChannel(
+        ("S.up", "S.dn"),
+        mu=0,
+        temperature=0.2,
+        coupling=({"up": 0.5}, {"dn": 0.5}),
+        delta=1j,
+    )
+    dot = Problem(
+        modes=("up", "dn"),
+        one_body=np.diag([0.2, 0.2]),
+        channels=(lead,),
+        device_pairing=np.array([[0, 0.5], [-0.5, 0]]),
+    )
+    source = dot.system() if use_system else dot
+    counters = {"S": {"S.up": 1, "S.dn": 1}}
+    current = ng.solve(source, "NEGF", counters=counters, counting=False).current["S"]
+    assert abs(current) > 0.1
+    for options in ({"counting": True}, {"counting": False, "cumulant_order": 1}):
+        with pytest.raises(ng.MethodError, match="device pairing exchanges charge"):
+            ng.solve(source, "NEGF", counters=counters, **options)

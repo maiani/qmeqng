@@ -80,9 +80,9 @@ vanishes inside the gap and opens the quasiparticle channels above it
 field. Inside every gap their rows of ``S`` are the identity, and the normal
 block is unitary alone. Above a gap they carry the quasiparticles the
 superconductor absorbs, so the count holds at any bias. A counter on the
-paired channels is read through charge conservation. It is countable only when
-it weights every paired channel alike, since a quasiparticle has no charge of
-its own component.
+paired channels follows from charge conservation when the device conserves
+particle number and all paired channels have the same weight. With static
+device pairing, only the normal channels can carry counting fields.
 """
 
 from __future__ import annotations
