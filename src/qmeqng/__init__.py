@@ -1,11 +1,9 @@
-"""qmeq-ng: readable, generic, verifiable quantum master equation kernels.
+"""Stationary quantum transport and zero-frequency counting statistics.
 
-Second-order generators and real-time diagrammatic kernels with full counting
-statistics, for an arbitrary device Hamiltonian, number-conserving or with pairing, coupled
-to noninteracting leads.
-
-The package has **two layers**, and which one to use is a real choice rather
-than a matter of taste.
+First- and second-order master equations describe interacting devices with
+normal leads. The quadratic NEGF solver also supports finite-gap superconducting
+leads at a common chemical potential. Static pairing in the device is supported
+by the first-order methods with normal leads and by quadratic NEGF.
 
 ## The high-level layer: say what the model is
 
@@ -19,9 +17,9 @@ leads attached wherever you like::
     chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5,
                              charging=2.0)
     leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.1},
+        ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.03},
                 spinful=True),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.1},
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.03},
                 spinful=True),
     ], bias=0.4)
 

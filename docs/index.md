@@ -1,50 +1,22 @@
-# Documentation
+# qmeq-ng documentation
 
-Choose a page for the question you are working on.
+For a first calculation, follow the [installation and quick start](../README.md)
+or open the
+[first transport notebook](../examples/01_first_transport_calculation.ipynb).
+The notebook constructs the same dot using both the Hubbard and operator APIs.
 
-| page | for |
-|---|---|
-| [api.md](api.md) | **Start here.** The two API layers, every public name, and the interface guarantees. |
-| [methods.md](methods.md) | Which method to use, what it is derived for, and where it stops being right. |
-| [derivations.md](derivations.md) | What building the kernels established that the derivation note did not say, what it said wrongly, and what is still open. |
-| [references.md](references.md) | The literature, with stable keys, and the LaTeX-label citation convention. |
-| [contact-validation.md](contact-validation.md) | Contact energy validation, refinement controls and the scope of the evidence. |
+| Question | Guide |
+| --- | --- |
+| How do I define a device and read its stationary state? | [Model and solver API](api.md) |
+| Which approximation applies to my device and reservoirs? | [Methods and validity](methods.md) |
+| What do the current signs, noise and higher cumulants mean? | [Counting statistics](counting-statistics.md) |
+| How do I reproduce a transport calculation? | [Fourteen worked tutorials](../examples/README.md) |
+| Which analytical limits and independent calculations test the solver? | [Validation](../validation/NOTE.md) and [contact energy checks](contact-validation.md) |
+| Where do the equations come from? | [Derivations and corrections](derivations.md) and [references by citation key](references.md) |
 
-Two more things are documentation and do not live here.
-
-**The derivations of record are the `qmeq-explainer` note**, a LaTeX document in
-a sibling checkout. Source cites it by LaTeX label — `[explainer:eq:Wfinal]` —
-never by number, and `tests/test_citations.py` checks that every cited label
-still exists, so the citation graph cannot rot silently. `derivations.md` is the
-ledger from this side: it records what the note got wrong and how it was caught,
-which is not the note's own business to say.
-
-**The module docstrings are the reference manual.** Each module opens with what
-it is for, what convention it fixes, and which check settles it — `qmeqng.kernel`
-on the pair basis and the size wall, `qmeqng.system` on state order and
-amplitude normalisation, `qmeqng.lindblad` on the two closures and the three
-Lamb shifts, `qmeqng.diagnostics` on identities versus domain conditions. There
-is no generated API reference, because a generated page of signatures would add
-nothing those docstrings do not already say.
-
-## These pages are executed, not proofread
-
-`tests/test_docs_sync.py` runs every Python block on every page, in order,
-sharing one namespace per page. It also checks that every public name is
-mentioned somewhere, that every `ng.<name>` in the prose resolves, and that both
-API layers are described — with the layers taken from which module each name
-comes from, not from a heading, so the check cannot be satisfied by editing a
-title.
-
-This is not decoration. Written the usual way, the API page acquired two result
-accessors that had been removed, a headline example whose model was past the
-basis size wall, and an operating point at four times the coupling the methods
-are valid at. Every word of it read plausibly.
-
-## Running the tutorials
-
-`examples/` holds fourteen tutorial notebooks, from a single orbital to a
-three-site Kitaev chain, with [their own README](../examples/README.md); five of
-them reproduce published results, and the last four solve superconducting
-devices exactly. `pip install -e ".[notebooks]"` installs what they need,
-and `tests/test_examples.py` executes every one of them.
+The module docstrings give the pair-basis convention, state ordering, amplitude
+normalisation and other details needed to work directly with the kernels.
+Citations of the form `[explainer:eq:Wfinal]` identify equations in the
+companion `qmeq-explainer` note. The citation tests check those labels when that
+checkout is available. The documentation tests execute the Python examples in
+this directory in order, with a separate namespace for each page.

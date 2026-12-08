@@ -1,26 +1,33 @@
 # Validation
 
-Independent checks. Nothing in `src/` may import from this directory.
+Run these checks from a qmeq-ng checkout. For the finite-mode construction
+and the stand-alone NEGF convention checks, install the test dependencies:
 
-## `negf/` -- the exact non-interacting reference
+```sh
+python -m pip install -e ".[test]"
+python -m pytest -q validation/bruteforce validation/negf/test_negf_solver.py
+```
 
-The tests of the exact scattering/NEGF solution for the non-interacting limit.
-The solver itself, taken from QmeQ's test suite, is now the `"NEGF"` method in
-the package (`src/qmeqng/negf.py`, reached through
-`src/qmeqng/noninteracting.py`). It works on plain arrays and shares none of
-the kernels' convention layers; `test_negf_solver.py` pins its own conventions.
+For the additional comparisons with a compiled QmeQ installation, see the
+[QmeQ cross-check guide](qmeq_crosscheck/README.md).
 
-It is the most valuable thing in the repository that this project did not
-write, because it is the certification anchor that does not come from the code
-being certified. It is exact at `U = 0`, **at all orders in Gamma**, for
-arbitrary complex hopping, non-collinear Zeeman fields, arbitrary bias, and
-**unequal lead temperatures** -- and it computes cumulants, not just currents.
-That makes it the anchor for three things the explainer note lists as open:
+## Spin-selective doublet
 
-- unequal-temperature integrals, where it is exact at `dT != 0`;
-- energy and heat counting, via the exact non-interacting counting statistics;
-- **third order**, whose binding constraint was stated as "no independent
-  reference exists" -- expand this to `O(Gamma^3)` and there is one.
+Run `python -m pytest -q tests/test_altermagnetic_dot.py` with the test
+dependencies to check RTD1 current plateaus, the RTD2 transverse pole and the
+exact resonant transmission. The
+[reference entry](../docs/references.md#maianietal2026) maps each observable to
+its regime and gives the equations used in the test.
+
+## `negf/` — exact non-interacting reference
+
+The normal-state NEGF solver originated in QmeQ's tests and is now part of
+qmeq-ng. It takes single-particle matrices and channel amplitudes and provides
+an independent check on the **master-equation kernels** at zero interaction,
+including complex hoppings and unequal lead temperatures. The NEGF convention
+tests compare this implementation with closed forms. Separate convergence
+tests measure the error of RTD currents and noise as the tunnel broadening
+decreases. Interacting finite-mode checks are described below.
 
 ## `bruteforce/` -- the exact finite-mode Nakajima--Zwanzig kernel
 
@@ -66,13 +73,13 @@ explicit enumeration (`docs/derivations.md` §4.6).
 These two are the only checks here that compare a kernel *block by block* at
 finite `U`, with a flux.
 
-The first thing it caught was in the reference rather than in the package: `nz.py`
-had the electron-entering amplitude as `conj(g)` where its own documented
-convention calls for `g` -- the time reverse of the intended model. Neither
-`test_nz.py` nor any real-amplitude check could see it, because both of the
-former's constructions call the same `tunnelling()` and the two models differ
-only by a phase. That is the argument for two implementations rather than one,
-made against this directory's own code.
+The first thing it caught was in the reference rather than in the package:
+`nz.py` had the electron-entering amplitude as `conj(g)` where its own
+documented convention calls for `g` -- the time reverse of the intended model.
+Neither `test_nz.py` nor any real-amplitude check could see it, because both of
+the former's constructions call the same `tunnelling()` and the two models
+differ only by a phase. That is the argument for two implementations rather than
+one, made against this directory's own code.
 
 ## `qmeq_crosscheck/` -- comparison against QmeQ
 

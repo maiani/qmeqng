@@ -149,6 +149,24 @@ they cover the sector the two solvers do not: `qmeqng.negf` is exact and
 stops at `U = 0`, QmeQ is interacting and is a second computation of the same
 approximation.
 
+### `MaianiEtAl2026`
+
+A. Maiani, S. Wozny, J. C. Abadillo-Uriel, A. Cortijo, R. Aguado and
+R. Seoane Souto, “Spin-selective tunneling in altermagnetic quantum dots.”
+[arXiv:2611.41821v1](https://arxiv.org/abs/2611.41821v1)
+
+`tests/test_altermagnetic_dot.py` checks three limits of the spin doublet:
+
+- At equilibrium and zero bare splitting, Eqs. (S50)–(S54) give the transverse
+  decay rate and precession frequency through second order in the contact
+  width. The test extracts each quadratic coefficient from the RTD2 poles at
+  two widths. The reference values come from the equations in the supplement.
+- At zero interaction and zero splitting, Eq. (S57) gives the on-resonance
+  transmission as a function of the angle between the contact polarizations.
+- For the split doublet of Fig. 4, stationary charge balance gives four
+  sequential current plateaus. The test resolves all four at conjugate gate
+  voltages, including the zero-height step at a two-to-one rate ratio.
+
 ### `StoofNazarov1996` and `GurvitzPrager1996`
 
 T. H. Stoof and Yu. V. Nazarov, *Physical Review B* **53**, 1050 (1996),
@@ -347,13 +365,13 @@ Nanowires," *Physical Review Letters* **129**, 267701 (2022).
 Cotunnelling and crossed Andreev reflection between two dots mediated by an
 Andreev bound state, at second order (Eq. 4), and why pairing between equal
 spins needs spin--orbit coupling (Eq. 7). Tutorial 13 grades the second-order
-couplings `t = t_0^2 cos(theta) mu_A / E_A^2` and `Delta = t_0^2 sin(theta)
-Delta_ind / E_A^2` of a spin rotation by `theta` per bond against the ones read
-off the exact Green's function, and the sweet spot `mu_A = Delta_ind tan(theta)`.
-In the arXiv source (v5), the main-text expression for the equal-spin CAR
-factor with a Zeeman field prints `(z^2 + 1 - delta^2)^2`; every other factor in
-it, and the supplement's version of the same one, has the exponent `-2`, which
-the time-reversal limit requires.
+couplings `t = t_0^2 cos(theta) mu_A / E_A^2` and
+`Delta = t_0^2 sin(theta) Delta_ind / E_A^2` of a spin rotation by `theta` per
+bond against the ones read off the exact Green's function, and the sweet spot
+`mu_A = Delta_ind tan(theta)`. In the arXiv source (v5), the main-text
+expression for the equal-spin CAR factor with a Zeeman field prints
+`(z^2 + 1 - delta^2)^2`; every other factor in it, and the supplement's version
+of the same one, has the exponent `-2`, which the time-reversal limit requires.
 
 ### `Bordin2025`
 
@@ -627,7 +645,7 @@ label the file defines. `eq:` labels are grouped onto one line per file rather
 than given a row each, since some files define dozens of them.
 
 | File | Part | Section (`\label`) | Labels defined |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `01_model.tex` | Foundations | The model and its notation (`sec:model`) | `sec:model`, `sec:named`, `sec:audit`; eq: `eq:H`, `eq:Hleads`, `eq:continuum`, `eq:HT`, `eq:Dc`, `eq:channelresolved`, `eq:M`, `eq:Gamma`, `eq:L0`, `eq:phifuncs`, `eq:fbfuncs`, `eq:phiD`, `eq:Lambda`, `eq:goldencheck`, `eq:trescale` |
 | `02_exact.tex` | Foundations | The exact starting point: Nakajima--Zwanzig (`sec:exact`) | `sec:exact`, `sec:exactelim`, `sec:partial`; eq: `eq:init`, `eq:proj`, `eq:propi`, `eq:propii`, `eq:propiii`, `eq:NZ`, `eq:Sigmaz`, `eq:stat`, `eq:tracepres`, `eq:rhon`, `eq:Kexact`, `eq:slowfast`, `eq:rhof`, `eq:Kpartial`, `eq:K2` |
 | `03_keldysh.tex` | Foundations | The Keldysh contour and the two ways to organise it (`sec:keldysh`) | `sec:keldysh`, `sec:dictionary`, `sec:wick`, `sec:twoways`; eq: `eq:contourexp`, `eq:dictionary`, `eq:leadcontraction`, `eq:tunnelse`, `eq:transposed` |
@@ -654,18 +672,16 @@ than given a row each, since some files define dozens of them.
 | `E_bcstoolbox.tex` | Appendices | Lead integrals for a superconducting lead (`app:bcstoolbox`) | `app:bcstoolbox`, `sec:bcsreduction`, `sec:bcszeroT`, `sec:bcsfiniteT`, `sec:bcslimits`; eq: `eq:bcsG`, `eq:bcsphiK`, `eq:bcsreduction`, `eq:bcsgconst`, `eq:bcsparity`, `eq:bcsFzero`, `eq:bcsmatsubara`, `eq:bcshybrid`, `eq:bcslowT`, `eq:bcspoisson`, `eq:bcssmallgap`, `eq:bcsedge`, `eq:bcsderivative` |
 
 `main.tex` itself defines the five part labels (`part:found`, `part:gen`,
-`part:rtd`, `part:sc`, `part:valid`) used in the "Part" column above; it defines no
-`eq:`/`sec:` labels of its own and is not cited by any `[explainer:...]` tag
+`part:rtd`, `part:sc`, `part:valid`) used in the "Part" column above; it defines
+no `eq:`/`sec:` labels of its own and is not cited by any `[explainer:...]` tag
 in this codebase.
 
 ## Inherited from QmeQ
 
-This package is a successor to QmeQ in intent, not a fork, and contains none of
-its code. QmeQ's solver -- `qmeq/approach/`, `qmeq/specfunc/`, `qmeq/builder/`
--- was never copied and should not be: importing those kernels would entangle a
-rewrite with the code whose conventions are the thing being reconsidered. QmeQ
-stays on the other side of a comparison, in `validation/`, as an author-side
-dependency.
+The master-equation kernels in qmeq-ng are separate implementations of the
+transport equations. The normal-state NEGF reference originated in QmeQ's test
+suite. The QmeQ comparison adapters and their dependency requirements are
+described in the [validation guide](../validation/NOTE.md).
 
 One page of QmeQ's is worth knowing about precisely because it is not here.
 Its RTD conventions page derives the bare-resolvent orientation from the free

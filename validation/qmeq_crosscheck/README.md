@@ -1,24 +1,27 @@
 # QmeQ cross-check
 
-Author-side adapters for comparing QmeQ with qmeq-ng. `contracts.py` parses
-transport packets, `conversion.py` builds QmeQ inputs, and `observables.py`
-extracts currents, cumulants and occupations using the independent Fock-space
-operators in `dqd_model.py`. These modules do not depend on the removed
-`validation/reference/` solver.
+These adapters compare qmeq-ng and QmeQ on the same model. `contracts.py`
+parses transport packets, `conversion.py` builds QmeQ inputs, and
+`observables.py` extracts currents, cumulants and occupations using the
+independent Fock-space operators in `dqd_model.py`.
 
-Run the live comparison tests from the qmeq-ng repository root with the
-intended QmeQ checkout on `PYTHONPATH`:
+Install a compiled QmeQ build (1.2.0rc1 or later) into the same environment
+as qmeq-ng. For a local QmeQ checkout, run these commands from the qmeq-ng root,
+substituting the path to that checkout:
 
-```bash
-PYTHONPATH=src:/path/to/qmeq QMEQ_BACKEND=cython pytest tests/test_qmeq_crosscheck.py -q
+```sh
+python -m pip install /path/to/qmeq
+python -m pip install -e ".[validation]"
+python -c "import qmeq; print(qmeq.__version__, qmeq.get_backend_status())"
+QMEQ_BACKEND=cython python -m pytest -q tests/test_qmeq_crosscheck.py validation/qmeq_crosscheck
 ```
 
-`test_energy_parity.py` pins the charge, energy and heat currents against
-QmeQ's first-order kernels and `pyRTD`; `test_noise_parity.py` pins the charge
+`test_energy_parity.py` pins the charge, energy and heat currents against QmeQ's
+first-order kernels and `pyRTD`; `test_noise_parity.py` pins the charge
 covariance against QmeQ's counting, as an identity where the approximations
-coincide and as the known memory-term or `Gamma^3` gap where they do not. QmeQ
-has no energy counting, so energy and heat cumulants are graded against
-`qmeqng.negf` and the fluctuation--dissipation theorem instead.
+coincide and as the known memory-term or `Gamma^3` gap where they do not. The
+energy and heat covariance tests use non-interacting NEGF and equilibrium
+fluctuation–dissipation relations.
 
 `compare_reference.py` is a read-only comparator for externally generated
 QmeQ caches and answer keys; it does not generate either. Invoke it as a module:

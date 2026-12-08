@@ -18,9 +18,7 @@ how to rebuild it.
 A **readable, generic, verifiable** quantum master equation solver: second-order
 generators and real-time diagrammatic kernels with full counting statistics, for
 an arbitrary particle-number-conserving device Hamiltonian coupled to
-noninteracting leads. Superconducting leads are the planned extension after
-energy and heat, and they lift the number-conservation qualifier; see "What is
-open", step 2.
+noninteracting leads.
 
 Successor to QmeQ in intent, not a fork of it. We are free to choose better
 conventions, orderings and interfaces, and we do not owe QmeQ API
@@ -60,14 +58,6 @@ In scope:
 - superconducting (BCS) leads, as data in both layers, and solved exactly by
   `"NEGF"` in Nambu form for a non-interacting device.
 
-Next, not yet built but designed for now:
-
-- superconducting leads in the kernel methods, for an interacting device. They
-  replace charge sectors by parity sectors and add anomalous lead lines, so
-  they touch the block structure the design rests on. That is why new code
-  should not close the door on them; see the rule "Design for leads with
-  internal structure".
-
 Out of scope, and not by accident:
 
 - strong coupling: no RG, no NRG, no Kondo regime;
@@ -95,7 +85,7 @@ no compiled backend. Its Cython path is what a QmeQ user actually runs, and is
 the honest bar. Quote both; quoting only the first is flattering.
 
 | | qmeq-ng | QmeQ pure Python | QmeQ Cython |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | real amplitudes, current only | 0.15 s | `pyRTD` 0.23 s | `RTD` **0.01 s** |
 | real amplitudes, with counting | 0.99 s | `pyRTDnoise` 18.7 s | `RTDnoise` 15.5 s |
 | flux, current only | 0.51 s | `pyRTD` 4.9 s | `RTD` 1.6 s |
@@ -120,7 +110,7 @@ The marginal cost of counting is well above 1.0 by design: the current-only
 path does not compute the counting integrals.
 
 | | current only | with counting | factor |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | QmeQ Cython | 0.01 s | 15.5 s | ~1500x |
 | qmeq-ng, real amplitudes | 0.15 s | 0.99 s | 6.6x |
 | qmeq-ng, with a flux | 0.51 s | 1.09 s | 2.1x |
@@ -130,7 +120,7 @@ path does not compute the counting integrals.
 overhead and only the shares are comparable with a plain timing run:
 
 | quadrant | wall (profiled) | second order | reduction | first order |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | real, current only | 0.23 s | 64% | 27% | 7% |
 | flux, current only | 0.76 s | 88% | 9% | 2% |
 | real, with counting | 1.48 s | 93% | 5% | 1% |
@@ -140,13 +130,13 @@ overhead and only the shares are comparable with a plain timing run:
 evaluations rather than faster ones. Two pure-NumPy measures reduce them, each
 leaving the answer bit-identical or inside the sum's own truncation:
 
-* **`polygamma_complex` shifts on a gathered subset and Horners its series.**
+- **`polygamma_complex` shifts on a gathered subset and Horners its series.**
   Only ~5% of a kernel's arguments have `|z| < 16`, and masking in place would
   cost a full `abs`, `where` and allocation per iteration -- ~10 GB of traffic
   to do work on a twentieth of the data. A series written as `z ** (2k+n)`, a
   complex power with a runtime exponent, reaches `1e289` at the largest
   arguments a kernel produces. 2.4x on its own, output unchanged to 1e-17.
-* **The ladder head uses the digamma recurrence.** Its sites are spaced by
+- **The ladder head uses the digamma recurrence.** Its sites are spaced by
   `T_1 / T_2`, which is exactly 1 whenever the two lines share a temperature --
   the common case, since the dispatch above sends a flux and counting here at
   one temperature too. `psi(z+1) = psi(z) + 1/z` then gives 256 sites from one
@@ -171,7 +161,7 @@ point, still `scipy`'s compiled Cephes. Measured alternatives, on 7.85 M
 complex arguments, all agreeing with their reference to 4-7e-16:
 
 | | M args/s |
-|---|---|
+| --- | --- |
 | `scipy.special.psi` | 3.45 |
 | JAX, jit, CPU | 5.73 |
 | numba, fused, 1 thread | 6.66 |
@@ -192,11 +182,10 @@ taken.
 `scripts/benchmark.py --first-order` times them on this package alone. There
 is nothing to divide by in the process, so a change is judged by running the
 script at both commits on one machine, alternately, and comparing tables.
-Superconducting leads (step 2 under "What is open") must leave every row where
-it is. Best of one run each, on a quiet machine:
+Baseline measurements from a quiet machine:
 
 | | reference point, 70 pairs | with counting | three-site ring, 924 pairs | with counting |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `RTD1` | 0.02 s | 0.02 s | 0.45 s | 0.46 s |
 | `RTD1`, coherences kept | 0.03 s | 0.05 s | 1.0 s | 2.7 s |
 | `Redfield` | 0.02 s | 0.03 s | 1.3 s | 3.0 s |
@@ -220,34 +209,6 @@ pays for every extra pass over it, so the arrangement to aim for is one pass
 over the data, not merely one call. Do not hand-optimise scalar loops instead;
 that is how the inherited code became unreadable, and it is the option that
 buys least.
-
-**Design for leads with internal structure.** Superconducting leads come
-next [explainer:sec:superconducting], and a lead with a pseudospin (Nambu,
-or a valley or sublattice index) is the general case they belong to. Nothing
-here has to be built for it yet; what new code must not do is make it a
-rewrite:
-
-- *Sectors, not charges.* Group states through the sector abstraction
-  (`System.charge_sectors`, `PairBasis`), not by comparing charges inline, so
-  that parity can replace charge [explainer:eq:paritysectors] and the
-  `Delta N = 2` coherences can be kept rather than discarded.
-- *A line knows what it is.* Lead physics enters where a line is evaluated,
-  from a description of that line, as `second_order.line_integrals` takes
-  each line's `eta`, opening branch, `mu` and `T`. Do not bake "a line joins
-  opposite `eta` in one channel", or a scalar Fermi occupation, into the
-  enumeration or the assembly. An anomalous line, and more generally a lead
-  correlator that is a matrix over channel and pseudospin, should arrive as a
-  new kind of line.
-- *Closed forms stay behind that boundary.* A finite gap voids the flat band
-  and with it the digamma closed forms, so the assembly must not depend on
-  which integral produced a value.
-- *Name the continuum identities used as shortcuts.* The four-partner
-  insertion relies on a line's bare `1` integrating to zero, which is a
-  flat-band statement (`docs/derivations.md` §4.6). A gapped density of
-  states does not have it.
-- *Amplitudes stay complex and counting stays a weight.* The superconducting
-  phase lives in the tunnel amplitudes, and an Andreev process is a transfer
-  of two carried by the same transfer-vector machinery.
 
 **The API describes more than the methods solve.** A model that is physically
 well defined must be expressible in the high- and low-level layers even when no
@@ -309,8 +270,8 @@ records what the code does; it is not evidence that the code is right.
 `t = M/sqrt(2 pi)`, the eigenbasis phase convention, the sign and orientation of
 the Laplace derivative, and the cut-energy rule are the documented failure modes
 of this subject, each a source of silent errors. The cut-energy rule binds
-`Sigma_dn`, `Sigma_nn` and every Laplace derivative alike: a block that keeps the
-operator form's placement while the kernel uses the cut's is wrong without
+`Sigma_dn`, `Sigma_nn` and every Laplace derivative alike: a block that keeps
+the operator form's placement while the kernel uses the cut's is wrong without
 failing any structural check. A convention that is not written next to the code
 that depends on it will be violated.
 
@@ -346,18 +307,14 @@ dependency of `src/`.
 
 ## Testing
 
-    pip install -e .
+    python -m pip install -e ".[test,notebooks]"
     pytest tests/                      # physics tests
     pytest validation/ -q              # author-side; qmeq_crosscheck needs QmeQ
 
-The QmeQ cross-checks, in `tests/test_qmeq_crosscheck.py` and under
-`validation/`, compare against QmeQ 1.2.0.dev10 or later. That version has the
-corrected ULE Lamb-shift families and the `off_diag_corrections` option, and an
-older build fails four of them. It is not on PyPI, so install it from the
-checkout, compiled, and confirm the backend:
-
-    pip install --no-deps /path/to/qmeq
-    python -c "import qmeq; print(qmeq.__version__, qmeq.get_backend_status())"
+The QmeQ comparisons require a compiled build of QmeQ 1.2.0rc1 or later
+for the corrected ULE Lamb shift and the `off_diag_corrections` option.
+The [cross-check instructions](validation/qmeq_crosscheck/README.md) include
+installation, backend selection and test commands.
 
 Second-order points cost seconds each, so a full suite is minutes, not
 seconds. Mark genuinely slow tests rather than deleting coverage. Run the
@@ -375,7 +332,7 @@ established lives in `docs/derivations.md`, in the test docstrings, and in the
 numbers above rather than in a plan. What follows is what is left, ordered by
 what unblocks what. "Done" means an executable check passed.
 
-### 1. Energy and heat — currents landed at both orders, counting statistics open
+### 1. Energy and heat — currents and zero-frequency covariances at both RTD orders
 
 **First order is done, in both placements.** `solve(..., energy=True)` gives
 `result.energy_current` and `result.heat_current` for `RTD1`, `Redfield`,
@@ -441,8 +398,9 @@ its order (`tests/test_energy_noise.py`).
 
 **Second-order energy and heat noise is done.** The lead energy splits as
 `-dH_alpha = dD_alpha + dC_alpha` plus a bounded term
-[explainer:eq:energysplit]. The device energy `D_alpha` is counted by tilting each
-channel-`alpha` vertex with half the eigenenergy change of the index it moves
+[explainer:eq:energysplit]. The device energy `D_alpha` is counted by tilting
+each channel-`alpha` vertex with half the eigenenergy change of the index it
+moves
 [explainer:eq:deviceenergytilt]: no integration variable and no bandwidth, at any
 order, with the phases composing through the coherence elimination as the
 transfers do. Its first moment equals `Tr(H_D W_alpha rho)` to `1e-15`. The
@@ -480,11 +438,13 @@ no oracle at all:
    with no driving, at `1e-13` for `RTD1`, `Davies` and `ULE`. Orienting the
    energy blocks the way the charge selector is oriented breaks it, which is
    what forces the unsigned transfer.
+
 2. **The second law.** Entropy production `sigma = -sum_alpha J_Q^alpha /
    T_alpha` is non-negative at a voltage bias and at a thermal bias. It is the
    only check that constrains the charge and energy currents jointly, so a
    wrong `mu` in the heat subtraction survives every other check here and fails
    this one.
+
 3. **Onsager reciprocity.** `L_ij(B) = L_ji(-B)` for the four-by-four response
    matrix of a three-lead system about equilibrium, with the affinities
    `A_N^r = mu_r/T_r - mu_ref/T_ref` and `A_E^r = 1/T_ref - 1/T_r` and the last
@@ -529,6 +489,7 @@ no oracle at all:
    `O(Gamma tau)`, the size of that same bar, so it cannot change the
    conclusion either way. `docs/derivations.md` §4.4 carries the numbers and
    what an implementation of `V^{-1}` would still have to derive.
+
 4. **Tight coupling.** On a single non-degenerate level every electron carries
    `epsilon`, so `J_E = epsilon J_N` exactly — to `1e-10` — and hence
    `J_Q^alpha = (epsilon - mu_alpha) J_N^alpha`. An analytic identity rather
@@ -551,110 +512,11 @@ And two use an oracle:
    is wanted. This is the one still open, and it is behind the second-order
    wall above rather than behind effort.
 
-*Ends when*: an energy counting field exists at second order, cutoff free on
-the stationary state and reproducing the contact term at first derivative, and
-6 closes on top of it. Checks 1-5 pass today and become regression tests for that
+*Ends when*: an energy counting field exists at second order, cutoff free on the
+stationary state and reproducing the contact term at first derivative, and 6
+closes on top of it. Checks 1-5 pass today and become regression tests for that
 work rather than being redone; what second order adds to 3 is a flux-odd part,
 which is what would make its `-B` half independent of its `+B` half.
-
-### 2. Superconducting leads — the next physics after energy and heat
-
-The plan of record is [explainer:sec:superconducting], whose last subsection
-gives the dependency order: parity sectors and a layout that keeps the
-`Delta N = 2` coherences; the large-gap limit [explainer:eq:largegap], which
-eliminates the lead exactly and leaves only normal leads for the existing
-kernels; complex amplitudes throughout; counting weights that tell anomalous
-lines apart; and only then a finite gap, which needs new lead integrals.
-
-Nothing is fixed beyond that order. What each step must satisfy is the
-standard the normal kernels were held to. At `U = 0` the problem is quadratic
-in Nambu space, so an exact Andreev-scattering reference exists and the
-convergence order can be measured against it. That reference is the `"NEGF"`
-method extended to Nambu space.
-The Fano factor approaching twice its single-electron value where Andreev
-processes dominate is the acceptance check for the counting. The finite-mode
-bridge of `validation/bruteforce/` extends too: a BCS lead of finitely many
-modes is still a Fock space `validation/bruteforce/nz.py` can build.
-
-**The lead data model landed.** `Lead(..., delta, zeeman)` builds a
-`SuperconductingChannel`: one BCS reservoir with a finite gap, whose two
-components the kernels see as consecutive channels. `System.pairing` holds the
-gap, antisymmetric, and `System.band_offset` holds the splitting. Both are
-`None` for a normal system, so the normal paths test one attribute and change
-in nothing else. A field off the z axis is taken into the couplings by an SU(2)
-frame, which keeps the singlet's phase. `System` refuses only what is ill posed;
-several partners per channel and superconductors at different `mu` (the AC
-Josephson effect) are described. Every kernel method refuses a paired system
-(`methods.refuse_pairing`, also in the coupling sweep) until it reads the
-pairing, and every method says separately when the reservoirs' `mu` differ,
-which no stationary method can solve.
-
-**The exact Nambu reference landed.** `"NEGF"` on a paired system runs
-`qmeqng.nambu`: the BCS functions in closed form, a Matsubara sum for the
-equilibrium part and a real-axis integral for the departure from it, counting
-on the normal channels at any bias, with the superconductors' quasiparticle
-channels in the scattering matrix [explainer:eq:nambufcs], and the Gaussian state
-with its pair amplitudes. `tests/test_nambu.py` grades it against the normal
-solver at zero gap and, as `1/|Delta|`, against the static pairing model, the
-Andreev current, its binomial counting statistics and the large-gap Josephson
-current, and its counting above the gap against the normal solver as the gap
-closes, the current, and Johnson--Nyquist with quasiparticles. It refuses
-energy currents, counting per superconducting component, a channel with
-several partners, and a Josephson
-junction out of equilibrium, which only a normal lead would make unique.
-Tutorials 11 and 12 run on it. `ng.greens_function` and `ng.scattering_matrix`
-expose the energy-resolved exact quantities behind it, with the conductance
-matrix resolved into cotunnelling and crossed Andreev reflection;
-`tests/test_problem.py` grades the zero-temperature conductance against the
-derivative of the NEGF current. Tutorials 13 and 14 use them to reproduce the
-two- and three-site Kitaev-chain results of `LeijnseFlensberg2012`,
-`Dvir2023`, `Bordin2025` and `tenHaaf2025`, and to build the spinful devices
-with spin--orbit coupling in the high-level layer. The large-gap limit in the
-kernels is the next step, and this is the reference it is graded against.
-
-**Parity sectors landed.** `System.amplitudes` holds the creation matrix
-`C^c_{ba} = <b| D_c^dag |a>`. Whether a vertex creates or annihilates is set by
-the operator it carries, never by a charge difference. `System.sectors`
-declares what the pair basis keeps:
-- charge sectors for a number-conserving device with normal channels;
-- parity sectors once anything pairs electrons.
-
-`System.from_hamiltonian` accepts a Hamiltonian that conserves only the
-parity, diagonalises it by parity and gives the system no charges. The
-first-order methods solve it. `tests/test_parity_sectors.py` grades all five
-against the exact Nambu solution of a paired single orbital at `U = 0`, with a
-Zeeman splitting, a complex pairing and complex couplings. They converge as
-`Gamma^2` in the current and in the noise. Relabelling a number-conserving
-system by parity changes nothing.
-
-Second-order `RTD` and `NEGF` refuse such a system. Its two conservation
-screens are `None`, because the charge a pairing term removes appears only
-through coherences that the population and secular closures drop.
-
-A number-conserving system runs the code it ran before. Its results are
-bitwise identical. It makes about a hundred more trivial calls (`Sectors.above`
-in place of `s + 1`), and its timings are unchanged within noise.
-
-**A pairing term in the problem landed.** `Problem(..., device_pairing=Delta)`
-holds an induced pairing, static in the frame of a superconductor at `mu = 0`.
-The Hamiltonian comes back in three pieces:
-- `single_particle_hamiltonian()`, the Bogoliubov--de Gennes matrix on the
-  doubled `SingleParticleBasis`;
-- `interaction_hamiltonian()` and `hamiltonian()`, on the `FockSpace` built on
-  that basis.
-
-`"NEGF"` reads the pairing from a problem, or off the Fock basis of a system,
-and solves it exactly without an interaction. It refuses a superconducting
-channel at `mu != 0` beside it, which winds against it.
-`tests/test_device_pairing.py` checks:
-- the Bogoliubov--de Gennes identity on the Fock space;
-- `NEGF` from terms, from a system and from arrays: one answer;
-- `Redfield` converging to it as `Gamma^2`;
-- a large-gap superconducting lead converging to the pairing term it leaves,
-  as `1/|Delta|`, through `solve` [explainer:eq:largegapderived].
-
-*Ends when*: a proximitised dot with normal leads is graded against the exact
-Nambu reference at `U = 0` and against the finite-mode kernel at finite `U`.
 
 ### 3. Make the trust argument strong enough to stand alone
 
@@ -677,7 +539,6 @@ a silent error here. What would let them be *relied on less*:
    part of a *cumulant*, which is the wall §4.4 of `derivations.md` describes;
    and the uncertainty bounds are the only checks here whose expected verdict
    differs between the methods being compared.
-
 1. **The fluctuation theorem.** The one exact constraint on the counting
    statistics that no structural identity implies, and the only candidate
    certificate for points nothing external can grade. Its third-order
@@ -745,13 +606,12 @@ the modes (`BasisTooLargeError` is where that shows), while `"NEGF"` and the
 exact scattering tools solve a non-interacting problem of hundreds of modes.
 So the builder's value is saying a ring with a flux, a proximitised double
 dot or a graphene flake without transcription errors, at any size, and each
-method says what it can do with it. Plotting stays an optional dependency. A
-per-site orbital structure is also where a lead pseudospin would first
-appear, so this and step 2 should agree on it.
+method says what it can do with it. Plotting stays an optional dependency.
 
-### 6. A counting-statistics page in `docs/` — any time
+### 6. Counting-statistics documentation
 
-The one documentation gap the survey found, and nothing has closed it.
+[Counting statistics](docs/counting-statistics.md) covers the sign and noise
+conventions, counter weights and method support for energy and heat.
 
 ### 7. The kernel at finite Laplace variable
 

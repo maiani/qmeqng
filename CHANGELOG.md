@@ -2,123 +2,124 @@
 
 All notable changes to qmeq-ng are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[PEP 440](https://peps.python.org/pep-0440/). The version comes from git through
-setuptools-scm: `X.Y.devN+g<hash>` between releases, `X.Y.Z` on a commit tagged
-`vX.Y.Z`.
+[PEP 440](https://peps.python.org/pep-0440/).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-08
+
+The first stable release carries forward the solver and Python API from 0.1.3.
+It requires Python 3.14 or later and lists Python 3.15 in the package metadata.
+NumPy and SciPy are the runtime dependencies.
+
+### Added
+
+- Added a [counting statistics guide](docs/counting-statistics.md) with runnable
+  examples for current signs, noise normalisation, energy and heat covariances,
+  and higher cumulants. It also documents which counters Nambu NEGF supports.
+- Added 12 analytical test cases for a spin-selective quantum dot. They check
+  the four sequential current plateaus, the angular dependence of resonant
+  transmission, and the damping and frequency of the transverse spin mode
+  through second order in the contact width.
+  [Equations and source](docs/references.md#maianietal2026)
+- Adopted `rumdl` for local Markdown formatting and CI linting.
+
+### Changed
+
+- Revised the installation instructions, quick start and method guide. The guide
+  explains how RTD1 and RTD2 select coherences, when to use Redfield, Davies or
+  ULE, and which methods support pairing. For finite-gap superconducting leads,
+  v1.0 supports quadratic devices through Nambu NEGF. The finite-gap RTD1
+  development plans moved to the separate `sc` branch.
+- Updated the coherence, counting-statistics and spin-valve tutorials to show
+  how retaining or eliminating a near-degenerate coherence affects the predicted
+  current and noise. [Tutorial index](examples/README.md)
+- Raised the optional `validation` dependency to `qmeq>=1.2.0rc1` and documented
+  how to run the comparisons with its compiled backend.
+  [QmeQ cross-check guide](validation/qmeq_crosscheck/README.md)
+- Removed the upper bound on Ruff in both the development environment and CI.
 
 ## [0.1.3] - 2026-10-26
 
 ### Fixed
 
-- `RTD1` with `coherences="auto"` (the default) retains quasi-degenerate,
-  driven coherences by the same rule as `RTD2`, instead of dropping every
-  coherence. Dropping a degenerate pair made the answer depend on the basis
-  chosen inside the degenerate subspace and missed the first-order spin-valve
-  physics of a doublet between non-collinear contacts; on the valley-doublet
-  fixture the current was 40% high at resonance and 85% high at the
-  particle--hole point. Split pairs are still dropped. Results change only
-  where a driven pair is quasi-degenerate. See `docs/derivations.md` §4.12.
-  First-order `"auto"` now builds the first-order coherence blocks to read the
-  coupling scale: about twice its previous cost (0.02 to 0.04 s on the
-  16-state reference point, 0.6 to 1.2 s on the three-site ring), still below
-  `"keep"`.
-- The first-order energy current with a partially retained coherence set read
-  the unreduced kernel against the reduced state; it now reads the reduced
-  kernel. No earlier layout reached this.
+- Fixed automatic coherence selection in RTD1. It now retains driven,
+  quasi-degenerate coherences by the same criterion as RTD2. This restores
+  basis-independent currents for a degenerate spin doublet. On the valley
+  doublet used for validation, the old default overestimated the current by
+  40% at resonance and 85% at particle–hole symmetry.
+- Fixed the first-order energy current for a partially retained coherence set.
+  The current now uses the same reduced kernel as the stationary state.
 
 ### Changed
 
-- Tests, tutorials and the external-benchmark comparison whose subject is the
-  population-only first-order closure ask for it by name,
-  `RTD(order=1, coherences="eliminate")`.
-
-Validation: the full suite (1025 passed, 15 skipped, 3 xfailed); the new
-basis-invariance test fails on 0.1.2.
+- Updated the affected tutorials and benchmarks to request the population-only
+  approximation explicitly with `RTD(order=1, coherences="eliminate")`.
 
 ## [0.1.2] - 2026-10-26
 
 ### Fixed
 
-- `RTD2` with `coherences="auto"` (the default) no longer eliminates a
-  quasi-degenerate coherence whose first-order escape rates are small but which
-  something else couples to strongly. Retention now compares the splitting
-  against the coherence's coupling scale in the first-order kernel, which
-  carries the principal-value (Lamb-shift) field, and against the second-order
-  escape rates, i.e. cotunneling, which the solve adds once the order-2 kernel
-  exists, rebuilding that kernel if the retained set grows. For a singly
-  occupied doublet in a Coulomb valley, splittings below either scale were
-  eliminated with a bare resolvent, giving currents off by a factor of two
-  (and negative where they are not) and independent of the splitting.
-  `solve_coupling_sweep` and `relaxation_spectrum` apply the same rule. See
-  `docs/derivations.md` §4.11. On the 16-state reference point the retained
-  set is unchanged and the cost within a few per cent; a point that
-  cotunneling refines builds its order-2 kernel twice.
-
-Validation: the full suite (1022 passed, 15 skipped, 3 xfailed); the three new
-tests fail on 0.1.1.
+- Fixed automatic coherence selection in RTD2, including in
+  `solve_coupling_sweep` and `relaxation_spectrum`. The selection now compares
+  each splitting with its first-order Lamb-shift coupling and second-order
+  cotunnelling rate as well as its escape rate. In a Coulomb-blockaded valley,
+  this corrected errors of up to a factor of two in the current and removed
+  spurious negative slopes in the validation case.
 
 ### Changed
 
-- Python 3.14 or later is required.
-- The `dev` extra takes the current ty release instead of an exact pin.
+- Documented the first-order coherence terms, contact contributions to energy
+  noise, and the Laplace-derivative convention alongside their implementations.
+- Raised the minimum Python version from 3.13 to 3.14 and removed the exact
+  version pin on `ty` in the `dev` extra.
 
 ## [0.1.1] - 2026-10-16
 
 ### Fixed
 
-- RTD2 energy and heat covariances include the traced contact-current Laplace
-  derivative for shared levels, including interacting models, complex tunnel
-  amplitudes and retained coherences. This term is second order in the kernel
-  and third order in noise; extracting unexpanded cumulants retains it.
-  Stationary currents and particle-current noise are unchanged.
+- Fixed RTD2 energy and heat covariances when leads couple to a common device
+  level. The covariance now includes the Laplace derivative of the contact
+  current, including for interacting devices with complex tunnel amplitudes and
+  retained coherences. This term contributes at third order in the broadening
+  to the unexpanded noise.
 
 ### Added
 
-- Contact energy validation documentation, quadrature refinement checks and
-  weak-coupling error-magnitude bounds alongside the scattering convergence tests.
-- Independent finite-Laplace contact-memory checks and a single-level analytic
-  regression, with the two-resolvent derivation verified symbolically in the
-  companion qmeq-explainer repository.
-
-Derivation: qmeq-explainer commit
-`f8b9dae3ed7857a8716e81a795256399be57b3a9`, `sections/14_heat.tex`,
-Eqs. `contactmemoryresolvents`--`contactmemorysingle`. Validation covers 112
-targeted tests across contact memory, energy noise/transport, kernel operations,
-coherence reduction and citations; the full suite is not part of this run.
+- Added a single-level analytical regression, independent finite-Laplace tests
+  and quadrature refinement checks for contact energy noise.
+  [Contact energy checks](docs/contact-validation.md)
 
 ## [0.1.0] - 2026-10-12
 
-The first release.
+The initial release introduced `ng.solve(system, method)` for stationary
+transport and zero-frequency counting statistics in finite fermionic devices.
 
 ### Added
 
-- `ng.solve(system, method)`: the stationary state, charge, spin, energy and
-  heat currents, and the counting statistics of a finite fermionic device
-  between non-interacting leads, each lead at its own chemical potential and
-  temperature.
-- Methods: `RTD1`, `Redfield`, `Davies`, `ULE`, `RTD2` and `NEGF`. `RTD2`
-  retains or eliminates the coherences and works at a thermal bias; `NEGF` is
-  exact for a non-interacting device, superconducting leads included.
-- Device pairing: a pairing term in the Hamiltonian is read through parity
-  sectors by the first-order methods and in Nambu form by `NEGF`; `RTD2`
-  refuses it.
-- Counting statistics: noise and cross-correlations of the counted currents,
-  including the memory term at second order; higher cumulants
-  (`cumulant_order`); the energy and heat noise.
-- Models: `Hubbard` on an arbitrary graph of sites, with Zeeman fields and spin
-  frames; `FockSpace`, `Channel` and `System` for any Hamiltonian written as an
-  operator expression; `compat.system_from_qmeq` for QmeQ inputs.
-- `relaxation_spectrum`, `solve_coupling_sweep`, `scattering_matrix` and
-  `greens_function`.
-- `result.diagnostics`: whether a solved point lies inside its method's domain,
-  with `check()` raising when it does not.
-- Fourteen tutorial notebooks, five of which reproduce published results.
-- Python 3.13 or later; NumPy and SciPy are the only runtime dependencies.
-  `src/` type-checks clean under `ty`, pinned in the `dev` extra.
+- **Solvers.** RTD1, Redfield, Davies and ULE describe first-order transport.
+  RTD2 includes cotunnelling and supports unequal lead temperatures. NEGF gives
+  the exact quadratic solution, including superconducting leads in Nambu form.
+  The first-order methods support static device pairing through parity sectors.
+- **Models.** The `Hubbard` interface builds dots, chains and rings with Zeeman
+  fields and spin frames. `FockSpace`, `Channel` and `System` accept
+  Hamiltonians written as operators. `compat.system_from_qmeq` converts QmeQ
+  inputs.
+- **Observables.** The solvers expose stationary states, charge, spin, energy
+  and heat currents, current noise and cross-correlations according to each
+  method's scope. Named counters support higher cumulants. The second-order
+  counting calculation includes kernel memory.
+- **Spectra and sweeps.** `relaxation_spectrum` computes relaxation and
+  precession poles. `solve_coupling_sweep` reuses the RTD2 kernel across
+  coupling strengths. `scattering_matrix` and `greens_function` expose the
+  quadratic solution. `result.diagnostics` reports validity checks.
+- **Examples and validation.** Fourteen notebooks cover transport from a single
+  level to a Kitaev chain. Independent checks include published analytical
+  limits and finite-mode calculations of both interacting kernel orders.
+- **Requirements.** Python 3.13 or later, NumPy and SciPy.
 
-[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/maiani/qmeq-ng/compare/v0.1.3...v1.0.0
 [0.1.3]: https://github.com/maiani/qmeq-ng/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/maiani/qmeq-ng/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/maiani/qmeq-ng/compare/v0.1.0...v0.1.1

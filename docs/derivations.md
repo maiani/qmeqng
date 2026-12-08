@@ -1,29 +1,23 @@
 # Derivations, corrections, and open items
 
-The derivations of record are the `qmeq-explainer` note, which the source cites
-by LaTeX label. This file is the other half of the ledger: what building the
-kernels established that the note did not say, what it said wrongly, and what is
-still not right. Every entry names the executable check that settles it, because
-in this subject a formula is not checked until it has been evaluated.
+This ledger records the conventions, corrections and open questions that arose
+when implementing the kernels. Entries identify the relevant equations in the
+companion `qmeq-explainer` note and the numerical or analytical check. For
+the solver's current capabilities, see the [method guide](methods.md).
 
----
+## 1. Kernel conventions checked against the exact reference
 
-## 1. Three conventions fixed by the exact reference, and by nothing else
-
-The `"NEGF"` method (`qmeqng.negf`) solves the non-interacting problem exactly,
-to all orders in the coupling, on plain arrays read off the same `System` the
-kernels see, and shares none of their convention layers. So at `U = 0` there is
-a true answer, and a method correct through `Gamma^X` must have a residual
-vanishing as `Gamma^(X+1)`. Three conventions were decided that way, each after
-a structural check had failed to see anything wrong.
+At zero interaction the NEGF solution provides a reference to all orders in
+the coupling. The weak-coupling residuals of the current and noise distinguish
+sign and energy-placement choices that satisfy the same structural checks.
 
 ### 1.1 Which vertex of a sandwich term the row index belongs to
 
 The note gives `W_dn` explicitly [explainer:eq:Wdn_e] and then says `W_nd` is
 obtained "by the same rules with the roles of the row and column labels
-exchanged". That is not a specification: it leaves free which of the two vertices
-carries the row index, i.e. whether the row factor is dressed with the ket-side
-weight `pi f + i phi` or the bra-side weight `pi f - i phi`.
+exchanged". That is not a specification: it leaves free which of the two
+vertices carries the row index, i.e. whether the row factor is dressed with the
+ket-side weight `pi f + i phi` or the bra-side weight `pi f - i phi`.
 
 The wrong choice passes **every** structural invariant — trace preservation to
 1e-17, Hermiticity to 3e-18, the golden rule, the coherence-diagonal half rule,
@@ -80,7 +74,7 @@ ever constrain `W_dd` — the conclusion there is still right, and the argument
 was never sufficient for the mixed blocks. The measured cost:
 
 | | before | after |
-|---|---|---|
+| --- | --- | --- |
 | benchmark RTD2 currents | 3.6e-2 | **1.1e-11** |
 | benchmark RTD2 `N`, `N_D` | 1.0e-4 | **2.4e-13** |
 | benchmark RTD2 noise | 1.1e-1 | **6.3e-6** |
@@ -131,10 +125,11 @@ Written up as [explainer:eq:diagramimag].
 ### 1.4 The orientation of `dK/dz`
 
 The kernels store the Laplace derivative in the convention where each vertex
-carries its shift as `u -> u + p z / T`. That composes to **`-i` times** the true
-derivative, because the physical shift of a cut energy is `-i z`. The true `K_z`
-is therefore `i` times what `Kernel.derivatives` holds, and the memory term of
-the noise formula carries that factor (`observables.LAPLACE_ORIENTATION`).
+carries its shift as `u -> u + p z / T`. That composes to **`-i` times** the
+true derivative, because the physical shift of a cut energy is `-i z`. The true
+`K_z` is therefore `i` times what `Kernel.derivatives` holds, and the memory
+term of the noise formula carries that factor
+(`observables.LAPLACE_ORIENTATION`).
 
 This is invisible in every current — trace preservation at every `z` makes
 `<1| K_z = 0` [explainer:eq:leftnull] — and invisible in the zero-bias noise,
@@ -150,7 +145,7 @@ here because the code still has to be read alongside a printed copy of the note,
 and because the *class* of error matters more than the instances.
 
 | where | what | what caught it |
-|---|---|---|
+| --- | --- | --- |
 | `eq:Wdn_sameside` | both same-side terms printed with the same `i phi` sign; they are conjugate halves of one anticommutator | Hermiticity of the generator fails outright |
 | `eq:Ddeg3` | `f(x) phi'(x)` printed with a minus; sending `g -> 0` in `eq:Ddeg1` gives a plus | continuity: the generic form at `x-y = g = 1e-4` gives −0.184790655, the plus sign −0.184790655, the minus sign −0.004241219 |
 | `eq:cutenergies` | `E_k = E_nu_k - E_i` boxed as general; it holds only while the bra index has not moved, and 8 of the 12 order-2 blocks violate it | regenerating the block table from the rules |
@@ -224,17 +219,17 @@ Measured after the fix, as relative errors so the two are comparable; relative
 order 2 means an absolute error of `Gamma^3`:
 
 | model | current | noise |
-|---|---|---|
+| --- | --- | --- |
 | single level | 2.00 | 1.99 |
 | two levels, real amplitudes | 2.00 | 2.01 |
 | two levels, with a tunnel phase | 2.00 | 2.00 |
 
 identical under all three `coherences` settings. Against QmeQ's `pyRTDnoise` the
 noise agrees to `1e-13` with real amplitudes and to `1e-9` with a flux, the
-accuracy of QmeQ's pole expansion for `Im J`. A relative difference with exponent
-2 is not an ambiguity two second-order implementations are entitled to: the
-truncated kernel's pole defines the memory term exactly, and §4.9 records the two
-errors that produced one.
+accuracy of QmeQ's pole expansion for `Im J`. A relative difference with
+exponent 2 is not an ambiguity two second-order implementations are entitled to:
+the truncated kernel's pole defines the memory term exactly, and §4.9 records
+the two errors that produced one.
 
 `tests/test_negf_orders.py` now asserts the two cumulants converge at the *same*
 order, over all three reduction modes and with and without a tunnel phase. That
@@ -304,10 +299,10 @@ crossed family admits exactly one. So the topology that has no closed form of
 its own until [explainer:eq:crossedreduction] supplies one is the topology that
 fixes the branch.
 
-**The rational temperature snap is not a cost of a kernel.** `P`, the
-two-ladder sum, is the only piece needing a common period, and it is exactly the
-branch difference [explainer:eq:branchjump], so the branch a diagram calls for
-does not contain it [explainer:eq:Mminusclosed]. An irrational ratio costs what a
+**The rational temperature snap is not a cost of a kernel.** `P`, the two-ladder
+sum, is the only piece needing a common period, and it is exactly the branch
+difference [explainer:eq:branchjump], so the branch a diagram calls for does not
+contain it [explainer:eq:Mminusclosed]. An irrational ratio costs what a
 rational one costs; `commensurate_temperatures` serves `M` itself, and a test
 patches it to raise so that nothing in the kernel path can start using it.
 
@@ -317,13 +312,13 @@ truncating it adds the same number to every diagram, which the map turns into
 `s x constant` — branch-odd, and removed by the branch partner. Measured: a
 kernel with 8 terms and one with 4096 agree to 2e-15. It does not cancel from a
 counted moment (§4.8), so the sum length is sized by those. A kernel-level
-comparison cannot certify the ladder sum, which is why `tests/test_rtd_unequal.py`
-compares diagrams against the equal-temperature closed forms directly and
-counted moments against a converged reference.
+comparison cannot certify the ladder sum, which is why
+`tests/test_rtd_unequal.py` compares diagrams against the equal-temperature
+closed forms directly and counted moments against a converged reference.
 
 **And QmeQ is a second oracle at a thermal bias.** Its RTD takes the
-finite-cutoff Ozaki route where this takes the wide-band closed form, and the two
-agree to 1e-15 independently of QmeQ's cutoff. Unlike `qmeqng.negf` it keeps
+finite-cutoff Ozaki route where this takes the wide-band closed form, and the
+two agree to 1e-15 independently of QmeQ's cutoff. Unlike `qmeqng.negf` it keeps
 working when `U != 0`, which is the only independent check available there.
 
 A by-product: [explainer:eq:imagpart] is a cutoff-free closed form for the half
@@ -417,7 +412,7 @@ where every kernel including `Redfield` and second order can be compared on
 equal terms:
 
 | closure | relative reciprocity residual |
-|---|---|
+| --- | --- |
 | `RTD1`, `Davies` | roundoff, at any coupling |
 | `Redfield` | `O(Gamma)` |
 | ULE | `O(Gamma)` |
@@ -509,10 +504,11 @@ wherever no same-charge pair is split and so cannot see it at all.
 
 ### 4.6 The second-order kernel on a finite lead
 
-`validation/bruteforce/test_discrete_second_order.py` compares the whole
-order-4 kernel against `nz.py`'s `Sigma^(4)` on three modes per channel, block
-by block, to roundoff (`1e-14` measured, `1e-12` asserted): with `U`, a flux, a thermal bias, a counting field and
-the Laplace derivative. Only `second_order.line_integrals` is replaced, by
+`validation/bruteforce/test_discrete_second_order.py` compares the whole order-4
+kernel against `nz.py`'s `Sigma^(4)` on three modes per channel, block by block,
+to roundoff (`1e-14` measured, `1e-12` asserted): with `U`, a flux, a thermal
+bias, a counting field and the Laplace derivative. Only
+`second_order.line_integrals` is replaced, by
 
     J = p_0 sum_{k_0,k_1} (T_0 w_k0)(T_1 w_k1) F_0 F_1
         prod_c [ z + i (E_c - sum_l S[c,l] omega_l) ]^-1,
@@ -535,9 +531,10 @@ the same sign, so all its poles lie in one half-plane. Two consequences follow:
 * **The four-partner insertion is a continuum identity.** `population_block`
   fills its `p_0 = -1` entries from the `p_0 = +1` value. On a finite lead that
   is off by `O(1)`, so the validation enumerates the `dd` block explicitly, as
-  the coherence blocks already do. `test_the_four_partner_insertion_is_a_continuum_identity`
-  asserts the disagreement, so the enumerated block keeps testing something
-  the shipped one does not. The continuum agreement of the two stays graded in
+  the coherence blocks already do.
+  `test_the_four_partner_insertion_is_a_continuum_identity` asserts the
+  disagreement, so the enumerated block keeps testing something the shipped one
+  does not. The continuum agreement of the two stays graded in
   `tests/test_rtd_second_order.py`.
 
 ### 4.7 The second-order energy current, and the imaginary part of its contact term
@@ -600,10 +597,10 @@ The kernel agreed with the closed-form oracle to `2e-15` throughout.
 It was located by layer. The populations and first moments agreed. With the
 memory term removed from both codes the charge noise agreed and the heat noise
 did not. The second moments differed only on their diagonals, by the same
-constant for every state. Of the four-vertex block, the first-order block and the
-elimination fold, only the four-vertex block differed. Raising `RESIDUE_TERMS`
-closed the gap with an error falling as `N^-3`, the midpoint Euler--Maclaurin
-signature. No floor, cutoff or contour parameter moved it.
+constant for every state. Of the four-vertex block, the first-order block and
+the elimination fold, only the four-vertex block differed. Raising
+`RESIDUE_TERMS` closed the gap with an error falling as `N^-3`, the midpoint
+Euler--Maclaurin signature. No floor, cutoff or contour parameter moved it.
 
 The tail now carries the edge term, [explainer:eq:Qtail]:
 
@@ -611,7 +608,8 @@ The tail now carries the edge term, [explainer:eq:Qtail]:
 
 with `f'(N - 1/2) = f(N) - f(N-1)`. The error falls as `N^-5`: 8e-14 per diagram
 at 256 terms, and fourfold more terms move a counted moment by less than `1e-12`
-of its scale. `tests/test_rtd_unequal.py::test_counted_moments_see_the_truncation_and_the_defaults_resolve_it`
+of its scale.
+`tests/test_rtd_unequal.py::test_counted_moments_see_the_truncation_and_the_defaults_resolve_it`
 asserts that the kernel is blind to an 8-term sum, the counted moments are not,
 and the defaults match a converged reference.
 
@@ -635,11 +633,12 @@ part on the populations, where every stored derivative is imaginary. It is
 **The crossed family's coincidence limit carried twice the derivative.** At
 `a_1 = a_2 - a_3` the crossed diagram sits on the removable singularity of `L`,
 and `_resolvent_pair` returned `I'(a_1)`. The Laplace shift moves `a_1` and not
-`a_2 - a_3`, so the smooth function moves by `I''/2` per unit shift, and the dual
-number reported `I''`. The limit is now taken at the midpoint, `I'((a_1+a_3)/2)`,
-whose tangent is right for any seed [explainer:eq:dTdegenderiv]. In a double dot the coincidence is
-structural, `E(one) + E(three) = E(initial) + E(two)`, so it is reached on a
-quarter of the exchange rows.
+`a_2 - a_3`, so the smooth function moves by `I''/2` per unit shift, and the
+dual number reported `I''`. The limit is now taken at the midpoint,
+`I'((a_1+a_3)/2)`, whose tangent is right for any seed
+[explainer:eq:dTdegenderiv]. In a double dot the coincidence is structural,
+`E(one) + E(three) = E(initial) + E(two)`, so it is reached on a quarter of the
+exchange rows.
 
 Both were located by layer against the dqd-transport oracle on hidden point
 q111p7. With the memory term removed both codes agreed; with it they differed by
@@ -653,8 +652,8 @@ oracle to `4e-10` relative.
 and
 `tests/test_rtd_unequal.py::test_the_crossed_coincidence_carries_the_derivative_of_the_smooth_function`
 fail on the uncorrected code, and
-`tests/test_qmeq_crosscheck.py::test_the_second_order_noise_matches_qmeq` holds the
-agreement with QmeQ.
+`tests/test_qmeq_crosscheck.py::test_the_second_order_noise_matches_qmeq` holds
+the agreement with QmeQ.
 
 ---
 
@@ -729,20 +728,20 @@ every number, are unchanged.
 ### 4.12 Order 1 dropped every coherence, degenerate ones included
 
 `"auto"` at order 1 was hard-wired to `"eliminate"`, on the grounds that the
-first-order truncation does not populate the coherences. That holds for a
-split pair, whose coherence is `O(Gamma / dE)`, and for one nothing drives.
-It fails for a driven, degenerate pair, which first order populates at order
-one: the doublet of a spin-degenerate dot between non-collinear contacts, the
-quantum-dot spin valve [KonigMartinek2003, BraunKonigMartinek2004]. Dropping it there leaves a
-population-only rate equation in whatever basis spans the doublet, so the
+first-order truncation does not populate the coherences. That holds for a split
+pair, whose coherence is `O(Gamma / dE)`, and for one nothing drives. It fails
+for a driven, degenerate pair, which first order populates at order one: the
+doublet of a spin-degenerate dot between non-collinear contacts, the quantum-dot
+spin valve [KonigMartinek2003, BraunKonigMartinek2004]. Dropping it there leaves
+a population-only rate equation in whatever basis spans the doublet, so the
 current depends on that choice, which only relabels the states. On
 `tests/systems.valley_doublet` at `splitting = 0` the dropped-coherence current
 was 40% high at resonance and 85% high at the particle--hole point, and moved
 with the basis.
 
 Order 1 now retains the same pairs as order 2, by the same first-order scales
-(§4.11): escape rates and the coupling scale `C_ab`. It still drops the
-others. `tests/test_reduce.py::test_order_one_auto_keeps_a_driven_degenerate_pair`
+(§4.11): escape rates and the coupling scale `C_ab`. It still drops the others.
+`tests/test_reduce.py::test_order_one_auto_keeps_a_driven_degenerate_pair`
 checks the basis invariance and the agreement with `"keep"`; it fails on the
 uncorrected code. `result.dropped_coherence_weight` keeps reporting what is
 dropped.
@@ -968,11 +967,12 @@ values.
 ### 6.2 Only the splitting of a paired band enters
 
 With band offsets `eps_a` and `eps_b`, the block `(psi_a, psi_b^dag)` of the
-lead's doubled Hamiltonian is `(xi + (eps_a + eps_b)/2) tau_z + (eps_a - eps_b)/2`.
-The first part is absorbed into the momentum integral of a flat band, so the
-BCS function [explainer:eq:bcslocal] takes `z - (eps_a - eps_b)/2`, and a
-common shift of both components changes nothing. `band_offset` therefore need
-not be antisymmetric for the solver. Settled by
+lead's doubled Hamiltonian is
+`(xi + (eps_a + eps_b)/2) tau_z + (eps_a - eps_b)/2`. The first part is absorbed
+into the momentum integral of a flat band, so the BCS function
+[explainer:eq:bcslocal] takes `z - (eps_a - eps_b)/2`, and a common shift of
+both components changes nothing. `band_offset` therefore need not be
+antisymmetric for the solver. Settled by
 `test_the_bcs_function_is_the_band_integral_it_replaces`, at offsets
 `(0.25, -0.05)` against the momentum integral itself.
 
@@ -980,9 +980,10 @@ not be antisymmetric for the solver. Settled by
 
 At `|Delta| = 50 Gamma` the supercurrent through a resonant level is 2--6 %
 below its large-gap value, for two reasons. The bound-state energies are
-rescaled by `1 / (1 + sum_alpha Gamma_alpha / 2|Delta|)`, from the `-Gamma omega / 2|Delta|`
-that each lead's self-energy has below the gap: `0.98046` computed against
-`0.98039` predicted at `Gamma = 1` per lead. And the continuum above the gap
-carries a current of the opposite sign, `+0.009` at `phi = 0.6 pi`, the same at
-`eps = 0` and `eps = 2`. Both are `O(Gamma / |Delta|)`, and tutorial 12 asserts
-that the distance to the large-gap curve shrinks tenfold at `|Delta| = 500 Gamma`.
+rescaled by `1 / (1 + sum_alpha Gamma_alpha / 2|Delta|)`, from the
+`-Gamma omega / 2|Delta|` that each lead's self-energy has below the gap:
+`0.98046` computed against `0.98039` predicted at `Gamma = 1` per lead. And the
+continuum above the gap carries a current of the opposite sign, `+0.009` at
+`phi = 0.6 pi`, the same at `eps = 0` and `eps = 2`. Both are
+`O(Gamma / |Delta|)`, and tutorial 12 asserts that the distance to the large-gap
+curve shrinks tenfold at `|Delta| = 500 Gamma`.

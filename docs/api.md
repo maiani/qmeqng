@@ -1,32 +1,14 @@
 # The public API
 
-There are **two layers**, and choosing between them is a real decision rather
-than a matter of taste.
+Use `Hubbard` and `Lead` for dots, chains and rings. Use `Problem` directly
+when you have a one-body matrix, interaction terms and named channels. For a
+Hamiltonian specified as a Fock-space operator, build a `System` with
+`System.from_hamiltonian`. All three routes use the same `solve` function.
 
-The **high-level layer** says what the *model* is: a Hubbard model on a graph of
-sites, with leads attached wherever you like. It is four names, it covers dots,
-chains and rings, and it builds nothing the lower layer cannot.
-
-The **low-level layer** says what the *operators* are: a Fock space, a
-Hamiltonian written as an operator expression, and one channel per reservoir. It
-is the contract every kernel consumes, and the high-level layer is a way of
-producing one — never in the path of the physics.
-
-Both layers **define** a problem; neither solves it. What either produces is a
-`Problem`: the Hamiltonian as one-body and two-body terms over named modes, and
-the channels. Defining one allocates nothing that grows with the Fock space, so a
-problem of any size can be written down and inspected. Each method builds what
-it needs when it solves it, and a size limit is met there: the kernel methods
-build the many-body eigensystem and refuse, before allocating, when it would
-not fit; the exact solver reads the single-particle terms and never builds a
-Fock space.
-
-Use the high-level layer until it cannot say what you mean; then drop a level
-and lose nothing. Every example in this file runs: `tests/test_docs_sync.py`
-executes the Python blocks of each page in order, so a block that stops working
-fails the suite.
-
----
+Wiring a Hubbard model produces a `Problem`. Kernel methods construct its
+many-body eigensystem at solve time and enforce size limits before allocation.
+For a quadratic `Problem`, NEGF works directly with the single-particle
+matrices.
 
 ## The high-level layer
 
@@ -40,8 +22,8 @@ chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5, charging=2.0
 
 # Leads on the two ends. One Lead becomes one channel per spin.
 leads = ng.biased([
-    ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.1}, spinful=True),
-    ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.1}, spinful=True),
+    ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.03}, spinful=True),
+    ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.03}, spinful=True),
 ], bias=0.4)
 
 result = ng.solve(chain.wire(leads), "RTD1", counters=ng.counters_of(leads))
@@ -49,20 +31,19 @@ result.current["I_L"]       # charge current at the left lead
 result.current["I_L_spin"]  # spin current at the left lead
 ```
 
-**`Hubbard(sites, *, spinful, energy, hopping, zeeman, charging, interaction)`** —
-one class for every model this package is for, because they are the same model
-on different graphs. `sites` are labels -- names, integers, lattice
-coordinates, anything hashable, spelled with `str` in the mode names; `hopping`
-is `{(a, b): t}`; `charging`
-is the on-site `U n_up n_dn`; `interaction` is the inter-site `V n_a n_b`,
-either one scalar for every bond or a mapping; `zeeman` is a scalar (meaning
-`B_z`) or three components, per site or shared.
+**`Hubbard(sites, *, spinful, energy, hopping, zeeman, charging, interaction)`**
+— one class for every model this package is for, because they are the same model
+on different graphs. `sites` are labels -- names, integers, lattice coordinates,
+anything hashable, spelled with `str` in the mode names; `hopping` is
+`{(a, b): t}`; `charging` is the on-site `U n_up n_dn`; `interaction` is the
+inter-site `V n_a n_b`, either one scalar for every bond or a mapping; `zeeman`
+is a scalar (meaning `B_z`) or three components, per site or shared.
 
 Every site is one orbital, and the required `spinful` fixes its local Fock
 space:
 
 | `spinful` | modes of site `a` | local basis | dimension |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `True` | `a.up`, `a.dn` | `\|0⟩, \|↑⟩, \|↓⟩, \|↑↓⟩` | 4 |
 | `False` | `a` | `\|0⟩, \|1⟩` | 2 |
 
@@ -75,8 +56,8 @@ layer: name the modes on a `Problem`, with `spin_orbital_names` to spell them.
 Every per-site argument takes a scalar to broadcast or a mapping to vary.
 
 A hopping is a scalar, which conserves spin, or, when spinful, a `2 x 2` matrix
-over `(up, dn)`, `sum_{ss'} T[s, s'] d†_{as} d_{bs'} + h.c.`, which is how spin–orbit
-coupling enters: as a spin rotation of the tunnel amplitude.
+over `(up, dn)`, `sum_{ss'} T[s, s'] d†_{as} d_{bs'} + h.c.`, which is how
+spin–orbit coupling enters: as a spin rotation of the tunnel amplitude.
 
 ```python
 import numpy as np
@@ -89,7 +70,7 @@ wire = ng.Hubbard(sites=("L", "R"), spinful=True, hopping={("L", "R"): rashba}, 
 ```
 
 | constructor or method | what it gives |
-|---|---|
+| --- | --- |
 | `Hubbard.chain(n, spinful=..., hopping=..., ...)` | sites `1..n` in a line |
 | `Hubbard.chain(n, ..., closed=True, flux=phi)` | the same closed into a ring, threaded by `phi` |
 | `Hubbard(sites=[...], spinful=..., hopping={...})` | any graph at all |
@@ -121,15 +102,16 @@ sum(exact.current[f"I_{name}"] for name in "ABC")   # 0: charge is conserved
 **`Lead(name, mu, temperature, coupling, *, spinful, delta, zeeman)`** — one
 *physical* reservoir. `spinful` must match the model's. A spinful lead expands
 to one `Channel` per spin, because spin-up and spin-down electrons in the same
-lead are separate reservoirs and are counted separately: `Lead("L", …,
-spinful=True)` produces channels `L.up` and `L.dn`, and `spinful=False` the one
-channel `L`. `coupling` maps *site* name to amplitude; the spin index is added
-for you. A lead that reaches one spin only is a `Channel` keyed by `"a.up"`.
+lead are separate reservoirs and are counted separately:
+`Lead("L", …, spinful=True)` produces channels `L.up` and `L.dn`, and
+`spinful=False` the one channel `L`. `coupling` maps *site* name to amplitude;
+the spin index is added for you. To couple a lead to one spin only, use a
+`Channel` keyed by the mode name, for example `"a.up"`.
 
 A nonzero `delta` makes the lead a BCS superconductor with the singlet gap
 `Δ₀ e^{iφ₀}`. Its spin labels are then no longer independent — the gap ties
 spin-up electrons to spin-down holes — so they become the two components of one
-`SuperconductingChannel`, still named and counted `L.up` and `L.dn`. `zeeman`
+`SuperconductingChannel`, still named `L.up` and `L.dn`. `zeeman`
 is the field inside that superconductor, a scalar (`B_z`) or three components
 as for `Hubbard`. It needs a gap, because a flat band shifted rigidly has no
 edge to move. A field off the z axis is taken into the couplings by choosing
@@ -158,30 +140,30 @@ elements between charges that differ by two.
 
 ```python
 result = ng.solve(proximitised, "NEGF",
-                  counters=ng.counters_of(leads, spin=False), counting=False)
-result.current["I_N"] + result.current["I_S"]   # 0: charge is conserved
+                  counters=ng.counters_of(leads, spin=False))
+assert np.isclose(result.current["I_N"] + result.current["I_S"], 0.0)
+assert np.isclose(result.noise[("I_N", "I_N")], result.noise[("I_S", "I_S")])
 ```
 
-What it refuses, it refuses by name. The superconductors' charge is counted
-through conservation, so a noise counter may weight the paired channels only
-all alike, as `counters_of(leads, spin=False)` does; and counting needs every
-energy where the reservoirs' occupations differ to lie inside the gap, since
-the quasiparticles above it would need channels of their own. Here the gap is
-ten temperatures, so `counting=False`. Energy currents are not implemented.
-Without a normal lead only equilibrium fixes the Andreev bound states, so a
-Josephson junction is solved in equilibrium and refused out of it. Every other
-method raises on a paired system rather than treating its components as normal
-channels, which would give a wrong answer with nothing to flag it.
+Normal-lead charge noise is available below and above the gap. A noise or
+higher-cumulant counter must assign the same weight to every superconducting
+channel across all superconducting leads. The solver then infers their combined
+transfer from charge conservation. With a single superconducting lead,
+`counters_of(leads, spin=False)` gives the allowed lead-charge counters.
+Use `counting=False` for individual mean currents in a multi-superconductor
+junction. Nambu NEGF does not implement energy or heat transport. A junction
+with only superconducting leads requires equilibrium to fix the Andreev
+bound-state occupations.
 
 | function | what it does |
-|---|---|
-| `biased(leads, bias, thermal_bias=0.0)` | shift two leads to `±bias/2`, and their temperatures likewise |
-| `channels_of(leads)` | the `Channel` list, if you are building a `System` yourself |
+| --- | --- |
+| `biased(leads, bias, thermal_bias=0.0)` | set the two chemical potentials to `±bias/2` and add `±thermal_bias/2` to the input temperatures |
+| `channels_of(leads)` | the normal and superconducting channels for a low-level model |
 | `counters_of(leads, spin=True)` | counter weights: one charge counter per lead, and one spin counter if the leads are spinful |
 | `dark_mode_number(space, coupling, *, spinful)` | the number operator of the combination a coupling vector does *not* reach |
 
-`counters_of` is why `result.current["I_L"]` above is a lead current rather than a
-channel current: counters are weighted combinations of channels, passed to
+`counters_of` is why `result.current["I_L"]` above is a lead current rather than
+a channel current: counters are weighted combinations of channels, passed to
 `solve`, and the kernel never knows the difference.
 
 ---
@@ -212,8 +194,7 @@ H = (
 
 # 3. Channels: one independent reservoir species each, named. The amplitudes
 #    are small against the temperature -- Gamma/T here is about 0.15, and
-#    result.diagnostics complains above 0.2, because that is where a
-#    second-order kernel stops being one.
+#    result.diagnostics complains above 0.2, the default screening threshold.
 channels = [
     ng.Channel("L.up", mu=+0.15, temperature=0.05,
                coupling={"1up": 0.035, "2up": 0.025}),
@@ -239,7 +220,7 @@ result.diagnostics.check()   # nothing to report on this point
 **Three bases.** A device is described on three, each built from the one before:
 
 | basis | what it indexes | where |
-|---|---|---|
+| --- | --- | --- |
 | `SingleParticleBasis(modes)` | the named modes, in one order: the rows of `h`, of the pairing `Delta` and of every coupling vector, and, doubled as `(d_1 .. d_n, d†_1 .. d†_n)`, of the Bogoliubov–de Gennes matrix | `problem.basis` |
 | `FockSpace(basis)` | the `2^n` occupation states, in the Jordan–Wigner order of the basis | `problem.space()` |
 | `PairBasis` | the pairs `(a, b)` of eigenstates a density matrix is stored on, within one charge or one parity sector | built by each kernel method |
@@ -267,7 +248,9 @@ allocating 2.6 GB.
 species. `coupling` maps mode name to complex amplitude `g_p`; the many-body
 creation amplitude is then
 
-    C^c_{ba} = <b| D†_c |a> = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
+```text
+C^c_{ba} = <b| D†_c |a> = sum_p g_{c,p} <b| d†_p |a>,     N_b = N_a + 1
+```
 
 and the annihilation amplitude is its adjoint.
 
@@ -281,8 +264,10 @@ one BCS reservoir. It is a channel in the same sense, a set of lead modes
 independent of every other channel, but it has two components, because the gap
 correlates them. In the frame rotating at `mu`, with a flat normal band,
 
-    H_S = sum_{k,c} (omega_k + epsilon_c) c†_{ck} c_{ck}
-          - sum_k (Delta c†_{1,k} c†_{2,-k} + h.c.),   epsilon = (+h/2, -h/2)
+```text
+H_S = sum_{k,c} (omega_k + epsilon_c) c†_{ck} c_{ck}
+      - sum_k (Delta c†_{1,k} c†_{2,-k} + h.c.),   epsilon = (+h/2, -h/2)
+```
 
 the BCS mean field, whose sign makes a large gap leave `-(Gamma/2) e^{i phi}
 d†_1 d†_2 + h.c.` on the device.
@@ -292,13 +277,14 @@ d†_1 d†_2 + h.c.` on the device.
 components as consecutive channels, and records the gap as
 `system.pairing[a, b] = Delta = -system.pairing[b, a]` and the splitting as
 `system.band_offset`. Both are `None` for a system with no gap, so a normal
-system carries nothing new. The device Hamiltonian is still number conserving;
-the gap belongs to the reservoir. The arrays accept more than one
-`SuperconductingChannel` builds: any antisymmetric pairing among the channels
-of one reservoir, and superconductors at different `mu`. The second is the AC
-Josephson effect, whose gap phases wind in time; it is described, and every
-stationary method refuses it. The same holds throughout the package: a
-`System` states the problem, and a method that cannot solve it says so.
+system carries nothing new. This gap belongs to the reservoir. Specify any
+static pairing in the device separately through `device_pairing`. The arrays
+accept more than one `SuperconductingChannel` builds: any antisymmetric pairing
+among the channels of one reservoir, and superconductors at different `mu`. The
+second is the AC Josephson effect, whose gap phases wind in time; it is
+described, and every stationary method refuses it. The same holds throughout the
+package: a `System` states the problem, and a method that cannot solve it says
+so.
 
 **`Problem(modes, one_body, channels, two_body={}, offset=0.0, device_pairing=None)`**
 — a problem as terms. `one_body[p, q]` multiplies `d†_p d_q` over `modes`;
@@ -315,17 +301,18 @@ every chemical potential is measured from there.
 
 The Hamiltonian comes back in three pieces:
 
-| | basis | |
-|---|---|---|
+| Method | Basis | Hamiltonian terms |
+| --- | --- | --- |
 | `problem.single_particle_hamiltonian()` | single-particle | the quadratic part, `[[h, Delta], [Delta†, -h^T]]` on the doubled basis, with `H_1 + H_Delta = (1/2) Psi† H Psi + (1/2) tr h` |
 | `problem.interaction_hamiltonian()` | Fock | the two-body terms |
-| `problem.hamiltonian()` | Fock | the whole: offset, quadratic part and interaction | It carries what a
-method reads off it — `channel_names`, `mu`, `temperature`, `couplings`,
-`pairing`, `band_offset` — and `problem.system()`, the many-body eigensystem,
-which is built once, on request, and refused with `BasisTooLargeError` before
-anything is allocated when its dense matrices would not fit
-(`problem.fock_bytes()`). `Hubbard.wire` returns one, and one can be written
-directly at any size:
+| `problem.hamiltonian()` | Fock | the whole: offset, quadratic part and interaction |
+
+The problem also carries the quantities that a method reads — `channel_names`,
+`mu`, `temperature`, `couplings`, `pairing`, `band_offset` — and
+`problem.system()`, the many-body eigensystem, which is built once, on request,
+and refused with `BasisTooLargeError` before anything is allocated when its
+dense matrices would not fit (`problem.fock_bytes()`). `Hubbard.wire` returns
+one, and one can be written directly at any size:
 
 ```python
 # One spinful orbital with an induced pairing between its two spins.
@@ -375,12 +362,11 @@ bare = ng.System(
 ```
 
 with `amplitudes[c, b, a] = C^c_{ba}`, the creation part only: an entry that
-lowers the charge is refused, because the kernels form the adjoint
-themselves. `System.from_hamiltonian(space, H,
-channels)` is the other: it diagonalises `H` inside each charge sector, fixes the
-eigenvector phase, and rotates the amplitudes. Frozen; `system.eigenvectors` is
-kept so an operator given in the Fock basis can be rotated for
-`Result.expectation`.
+lowers the charge is refused, because the kernels form the adjoint themselves.
+`System.from_hamiltonian(space, H, channels)` is the other: it diagonalises `H`
+inside each charge sector, fixes the eigenvector phase, and rotates the
+amplitudes. Frozen; `system.eigenvectors` is kept so an operator given in the
+Fock basis can be rotated for `Result.expectation`.
 
 A Hamiltonian written on a `FockSpace` may also pair electrons, for example
 `D * space.cdag("up") * space.cdag("dn") + h.c.`. It must conserve the parity
@@ -413,14 +399,14 @@ ng.solve(proximitised, "Redfield").current      # I_L + I_R != 0: the pairing ta
 
 ## Solving
 
-`solve(problem, method="RTD2", *, counters=None, counting=True)` is a function
-of its arguments. It takes a `Problem` or a `System`, mutates nothing and returns
-a frozen `Result`; running a second method on the same problem is another call,
-not a state change. A kernel method builds the problem's eigensystem here, and a
-problem too large for it raises `BasisTooLargeError` here; `"NEGF"` solves the
-single-particle terms. `counters` defaults to one per channel. `counting=False`
-skips the second cumulant, which avoids the counting integrals and the
-pseudo-inverse.
+`solve(system, method="RTD2", *, counters=None, counting=True, energy=False, cumulant_order=None)`
+is a function of its arguments. It takes a `Problem` or a `System`, mutates
+nothing and returns a frozen `Result`; running a second method on the same
+problem is another call, not a state change. A kernel method builds the
+problem's eigensystem here, and a problem too large for it raises
+`BasisTooLargeError` here; `"NEGF"` solves the single-particle terms. `counters`
+defaults to one per channel. `counting=False` skips the second cumulant, which
+avoids the counting integrals and the pseudo-inverse.
 
 **`Method`** — one class per approach, carrying only its own options, so no
 argument can be silently irrelevant:
@@ -443,7 +429,7 @@ stops being right, is [a page of its own](methods.md).
 **`Result`** — frozen, named, and complete:
 
 | member | meaning |
-|---|---|
+| --- | --- |
 | `density` | `(n, n)` complex density matrix in the eigenbasis; for `NEGF`, the Gaussian state formed when first read |
 | `correlation`, `anomalous_correlation` | `NEGF` only: `<d_k† d_j>` and `<d_k d_j>` over the problem's modes, which fix its Gaussian state at any size |
 | `state`, `problem` | the stationary state, and the problem solved (`None` for a `System`) |
@@ -452,7 +438,7 @@ stops being right, is [a page of its own](methods.md).
 | `noise` | `dict[(counter, counter), float]` zero-frequency covariance, or `None` |
 | `energy_current` | `dict[counter, float]` energy into the device, or `None` unless `energy=True` |
 | `heat_current` | `dict[counter, float]`, `Q = E - mu I`, same condition |
-| `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `RTD2`, `Davies`, `ULE` and `NEGF` |
+| `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `RTD2`, `Davies`, `ULE` and normal-state `NEGF` |
 | `charge_energy_noise`, `charge_heat_noise` | the cross-covariances `S_NE` and `S_NQ`, same condition |
 | `cumulants` | `dict[counter, array]` of `C_1 .. C_n`, with `cumulant_order=n` |
 | `current_array`, `noise_array`, `energy_array`, `heat_array` | the same, as arrays over `counters` |
@@ -466,19 +452,14 @@ There is no privileged set of built-in observables: charge, spin and any other
 linear combination are the same call with different `counters`, and anything
 that is not a channel combination is an `expectation` of an operator.
 
-**`result.diagnostics`** — whether this point is inside the domain its method was
-derived in. `problems()` returns one sentence per failed screen and `check()`
-raises. Two kinds, kept apart: *identities* (trace, Hermiticity, positivity,
-current conservation, a symmetric positive-semidefinite covariance with
-zero row sums), whose violation is a defect; and *domain conditions*
-(`Gamma_max/T`; the smallest same-sector splitting over the broadening, where
-coherences were eliminated; and, where a closure dropped coherences, how large
-they would have been had they been kept), whose violation means nothing is
-wrong with the code and the answer is still wrong. The coupling screen is skipped for `NEGF`, which is exact at any
-coupling; its `coupling_ratio` is still reported. The two conservation screens
-are `None` for a Hamiltonian that pairs electrons, which takes charge out of
-the channels with no counter to record it. The limits are arguments, because caching a reference value deserves a
-stricter bound than plotting a sweep.
+**Diagnostics.** `result.diagnostics.problems()` lists failed checks.
+`check()` raises `DomainError` when a check exceeds its tolerance. The checks
+include trace and Hermiticity, positivity, applicable current and noise
+conservation laws, and weak-coupling and coherence-elimination criteria.
+A negative population can indicate a limitation of a nonsecular approximation.
+Passing the checks gives no error bound on a current or cumulant. NEGF omits
+the weak-coupling screen. Device pairing allows charge exchange with the
+condensate, so the channel-charge conservation checks are then inapplicable.
 
 ```python
 result.diagnostics.check()                       # raises on anything that failed
@@ -531,11 +512,11 @@ s.conductance("L", "R")   # ~0: t = Delta, no charge crosses
 
 ## Sweeping the coupling
 
-`solve_coupling_sweep(system, scales, method="RTD2", *, counters=None,
-counting=True)` solves the same system at several level-width multipliers and
-returns one `Result` per scale, in the order asked for. `system.with_coupling_scale(s)`
-is the single-point version of the same rescaling: amplitudes pick up `sqrt(s)`,
-so rates pick up `s`, and nothing else about the system moves.
+`solve_coupling_sweep(system, scales, method="RTD2", *, counters=None, counting=True)`
+solves the same system at several level-width multipliers and returns one
+`Result` per scale, in the order asked for. `system.with_coupling_scale(s)` is
+the single-point version of the same rescaling: amplitudes pick up `sqrt(s)`, so
+rates pick up `s`, and nothing else about the system moves.
 
 ```python
 scales = [0.08, 0.04, 0.02, 0.01]
@@ -546,19 +527,21 @@ currents = [r.current["L.up"] for r in results]
 It is worth a separate call because a kernel of one order in the coupling is
 homogeneous in it:
 
-    K(s) = L_0 + s K^(1) + s^2 K^(2)
+```text
+K(s) = L_0 + s K^(1) + s^2 K^(2)
+```
 
 so the order-2 kernel — which is the whole cost of a second-order solve to
 within a per cent — is built once and rescaled, rather than rebuilt per point.
-On the 16-state, 4-channel reference system a six-point sweep takes about a seventh of the
-time. Nothing is expanded in `Gamma`: `K(s) p(s) = 0` is solved afresh at every
-point, and the reduction, the Schur complement and the cumulants are all redone.
+On the 16-state, 4-channel reference system a six-point sweep takes about a
+seventh of the time. Nothing is expanded in `Gamma`: `K(s) p(s) = 0` is solved
+afresh at every point, and the reduction, the Schur complement and the cumulants
+are all redone.
 
-What is *not* reused is the retained coherence set, because `"auto"` compares a
-splitting against a broadening and the broadening is proportional to `s`. A
-sweep that crosses that boundary builds more than once, and the results are the
-same as solving each point on its own — to the conditioning of the stationary
-solve, which on an ill-conditioned system shows up in the eleventh digit.
+The sweep rechecks automatic coherence selection at each coupling. First-order
+rates scale as `s` and second-order rates as `s²`, so a pair can enter or leave
+the retained set during a sweep. A change of layout requires another kernel
+build.
 
 The Markovian closures are swept point by point, because they have no expensive
 build to amortise.
@@ -582,7 +565,9 @@ slowest = spectrum.eigenvalues[1]   # decays as exp(slowest * t)
 kernel's order. The poles are not: `K` depends on the Laplace variable, and
 linearising that dependence they solve
 
-    K(0) v = lambda (1 - K_z) v,
+```text
+K(0) v = lambda (1 - K_z) v,
+```
 
 where `lambda K_z` is one order higher than the kernel it differentiates. At
 `RTD2` it is the same order as the second-order kernel, so the eigenvalues of
@@ -668,7 +653,7 @@ ignored.
 The derivations of record are in the `qmeq-explainer` note. Code cites it by
 **LaTeX label**, never by number:
 
-```
+```text
 # [explainer:eq:Wfinal] assembles the four-vertex block; the four-partner
 # insertion is [explainer:eq:fourpartners].
 ```

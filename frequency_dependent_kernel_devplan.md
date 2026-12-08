@@ -1,10 +1,13 @@
 # The kernel at finite Laplace variable: plan
 
+Version 1.0 provides stationary cumulants and a linearised relaxation spectrum.
+The full finite-frequency kernel described below is proposed work.
+
 A temporary coordination document for step 7 of `AGENTS.md` ("What is open").
 Delete it once the phases below have landed and what they settled is recorded
 in the code, the tests, `docs/derivations.md` and the explainer.
 
-Grades, as in the superconducting devplans: **[source]** = read in the
+Evidence grades: **[source]** = read in the
 literature; **[derived]** = derived here and checked numerically; and
 **[inferred]** = neither.
 
@@ -13,8 +16,8 @@ literature; **[derived]** = derived here and checked numerically; and
 Every kernel in the package is evaluated at `z = 0`, with its first derivative
 `dK/dz` alongside, built exactly by dual numbers [explainer:eq:cohdz]. That is
 all the stationary state needs, at every order, and all the zero-frequency
-cumulants need [explainer:sec:poleexpansion]. `relaxation_spectrum` uses the same
-two pieces: it solves the linearized pole problem
+cumulants need [explainer:sec:poleexpansion]. `relaxation_spectrum` uses the
+same two pieces: it solves the linearized pole problem
 
     K(0) v = lambda (1 - K_z) v,
 

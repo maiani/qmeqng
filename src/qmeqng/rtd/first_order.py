@@ -896,9 +896,9 @@ def dropped_coherence_weight(
 ) -> tuple[int, float]:
     """How large the coherences a closure drops would be, had they been kept.
 
-    A closure that drops a same-sector coherence -- first-order RTD drops every
-    one, the secular generator those between split states -- assumes it would
-    stay small. This measures that directly: the first-order kernel is solved
+    First-order RTD drops same-sector coherences outside its retained set,
+    and the secular generator drops those between split states. Both closures
+    assume the discarded coherences stay small. This measures that directly: the first-order kernel is solved
     with the dropped coherences near degeneracy *kept*, and the largest of them
     is reported relative to the largest population. That is zero for a
     coherence nothing drives, such as the spin coherence of a spin-conserving

@@ -49,20 +49,15 @@ class RTD:
         enumeration in ``rtd/diagrams.py`` is written for general ``X``; the
         closed-form integrals exist for 1 and 2.
     coherences
-        ``"auto"`` (the default), ``"eliminate"`` or ``"keep"``; see
-        :mod:`qmeqng.reduce`. ``"auto"`` is the default because it is the only
-        one of the three that is correct in both regimes: ``"eliminate"``
-        divides by a level splitting, so it fails outright on a degenerate pair
-        -- which a spinful dot at zero field has by symmetry. Away from
-        degeneracy ``"auto"`` reduces to ``"eliminate"`` exactly.
+        ``"auto"`` (the default) retains quasi-degenerate coherences using
+        the criterion below. ``"keep"`` retains every same-sector coherence.
+        ``"eliminate"`` restricts the stationary state to populations. At order
+        1 it drops the coherences. At order 2 they contribute through a bare
+        resolvent, an approximation that requires well-separated levels.
 
-        At order 1 a coherence that is not retained is dropped rather than
-        eliminated, and ``"auto"`` retains the same quasi-degenerate pairs as
-        at order 2, by the same first-order scales: dropping a driven
-        degenerate pair is wrong by order one, while dropping a split one costs
-        ``O(Gamma / dE)``. ``"keep"`` at order 1 retains every coherence, the
-        nonsecular Redfield generator; it is a different approximation and has
-        to be asked for.
+        Fully retained RTD1 evaluates the reservoir weight at the cut energy.
+        :class:`Redfield` retains the same coherences and evaluates that weight
+        at the individual vertices.
     degeneracy_threshold
         Used by ``"auto"``: retain the pair ``(a, b)`` when
         ``|E_a - E_b| < threshold * max[(Gamma_a + Gamma_b) / 2, C_ab]``, with
@@ -825,10 +820,11 @@ def solve(
         ``result.energy_current`` and ``result.heat_current``. At RTD2 these
         use the stationary energy-continuity identity: the device-energy
         contraction of the lead-resolved kernel plus its cutoff-free contact
-        term [explainer:eq:energyward, explainer:eq:contactcomplex]. With
-        ``counting`` it also returns every covariance of charge, energy and
-        heat; at RTD2 the device energy is counted at the vertices and the
-        contact term by its composite line [explainer:eq:deviceenergytilt,
+        term [explainer:eq:energyward, explainer:eq:contactcomplex]. With ``counting=True``,
+        RTD1, RTD2, Davies, ULE and normal-state NEGF also return energy,
+        heat and mixed covariances. Redfield supplies their mean currents.
+        Nambu NEGF rejects ``energy=True``. At RTD2 the device energy is
+        counted at the vertices and the contact term by its composite line [explainer:eq:deviceenergytilt,
         explainer:eq:contactmoments].
 
         Each closure carries its own weight, because which energy the line is
