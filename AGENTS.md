@@ -311,7 +311,7 @@ dependency of `src/`.
     pytest tests/                      # physics tests
     pytest validation/ -q              # author-side; qmeq_crosscheck needs QmeQ
 
-The QmeQ comparisons require a compiled build of QmeQ 1.2.0rc1 or later
+The QmeQ comparisons require a compiled build of QmeQ 1.2.0 or later
 for the corrected ULE Lamb shift and the `off_diag_corrections` option.
 The [cross-check instructions](validation/qmeq_crosscheck/README.md) include
 installation, backend selection and test commands.

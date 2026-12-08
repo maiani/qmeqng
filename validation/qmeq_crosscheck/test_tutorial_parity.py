@@ -126,7 +126,10 @@ def test_the_spinless_double_dot_tutorial_agrees_with_qmeq(gate, hopping):
         bias=DD_BIAS,
     )
     mine = ng.solve(
-        dot.wire(leads), "RTD1", counting=False, counters=ng.counters_of(leads)
+        dot.wire(leads),
+        ng.RTD(order=1, coherences="eliminate"),
+        counting=False,
+        counters=ng.counters_of(leads),
     ).current["I_L"]
 
     builder = qmeq.Builder(

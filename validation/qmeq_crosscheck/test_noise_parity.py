@@ -12,8 +12,8 @@ charge noise there are three relations, each asserted as what it is:
   kernel -- which this package includes and QmeQ's first-order counting
   omits [explainer:eq:noiseimpl]. Without it the covariances are identical;
   with it they part at ``O(Gamma^2)``, inside both methods' common error;
-* ``RTD2``/``pyRTDnoise`` are two second-order implementations and differ at
-  ``Gamma^3``, the order neither claims.
+* ``RTD2``/``pyRTDnoise`` agree in the wide-band limit at matched coherence
+  reduction, including the Laplace derivative of the second-order kernel.
 
 The model is the interacting double dot of ``test_energy_parity.py``, with
 and without a tunnel phase.
@@ -68,7 +68,7 @@ def _covariance(result):
     return np.array([[result.noise[(a, b)] for b in NAMES] for a in NAMES])
 
 
-def _theirs(couplings, kerntype, scale):
+def _theirs(couplings, kerntype, scale, bandwidth=1e5):
     """QmeQ's covariance matrix; ``t = g / sqrt(2 pi)``, unconjugated."""
     factor = np.sqrt(scale / (2.0 * np.pi))
     extra = {"principal_part": "omit"} if "indblad" in kerntype else {}
@@ -84,7 +84,7 @@ def _theirs(couplings, kerntype, scale):
         },
         mulst={0: 0.5 * BIAS, 1: -0.5 * BIAS},
         tlst={0: TEMP, 1: TEMP},
-        dband=1.0e5,
+        dband=bandwidth,
         kerntype=kerntype,
         itype=1,
         countingleads=[0, 1],
@@ -166,22 +166,17 @@ def test_the_first_order_noise_differs_from_qmeq_by_the_memory_term(
 
 
 @pytest.mark.qmeq
-@pytest.mark.parametrize("couplings", [REAL, FLUX], ids=["real", "flux"])
-def test_the_second_order_noise_differs_from_qmeq_at_gamma_cubed(couplings):
-    """``RTD2`` against ``pyRTDnoise``: relative order two, absolute three.
+@pytest.mark.parametrize("scale", [0.25, 0.0625])
+def test_second_order_noise_matches_qmeq_in_the_wide_band_limit(scale):
+    """The real-amplitude kernels agree directly. A flux probes the bandwidth cutoff."""
+    method = ng.RTD(order=2, coherences="eliminate")
+    real = _covariance(ng.solve(_system(REAL, scale), method))
+    assert _relative(real, _theirs(REAL, "pyRTDnoise", scale)) < 2e-12
 
-    Bounded from both sides: a gap that stopped falling would be an error in
-    one of them, and one that vanished would mean the two had stopped being
-    independent implementations.
-    """
-    scales = (0.25, 0.0625)
+    flux = _covariance(ng.solve(_system(FLUX, scale), method))
     gaps = [
-        _relative(
-            _covariance(ng.solve(_system(couplings, scale), "RTD2")),
-            _theirs(couplings, "pyRTDnoise", scale),
-        )
-        for scale in scales
+        _relative(flux, _theirs(FLUX, "pyRTDnoise", scale, band)) for band in (1e5, 1e7)
     ]
-    assert gaps[1] > 1e-9
-    order = np.log(gaps[0] / gaps[1]) / np.log(scales[0] / scales[1])
-    assert 1.8 < order < 2.2, order
+    # Allow exact agreement as well as a converged finite-band reference.
+    assert gaps[1] < max(2e-12, 0.05 * gaps[0])
+    assert gaps[1] < 1e-9

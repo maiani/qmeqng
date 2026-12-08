@@ -33,7 +33,7 @@ test = [
 ]
 validation = [
     "qmeqng[test]",
-    "qmeq>=1.2.0rc1",
+    "qmeq>=1.2.0",
 ]
 notebooks = [
     "matplotlib>=3.9",

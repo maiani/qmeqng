@@ -5,21 +5,22 @@ parses transport packets, `conversion.py` builds QmeQ inputs, and
 `observables.py` extracts currents, cumulants and occupations using the
 independent Fock-space operators in `dqd_model.py`.
 
-Install a compiled QmeQ build (1.2.0rc1 or later) into the same environment
-as qmeqng. For a local QmeQ checkout, run these commands from the qmeqng root,
-substituting the path to that checkout:
+The comparisons require the compiled backend of QmeQ 1.2.0 or later.
+Install the `validation` extra from the qmeqng checkout. To validate a local
+QmeQ build, install that checkout first in the same environment.
 
 ```sh
-python -m pip install /path/to/qmeq
 python -m pip install -e ".[validation]"
 python -c "import qmeq; print(qmeq.__version__, qmeq.get_backend_status())"
-QMEQ_BACKEND=cython python -m pytest -q tests/test_qmeq_crosscheck.py validation/qmeq_crosscheck
+QMEQ_BACKEND=cython python -m pytest -q tests/test_qmeq_crosscheck.py \
+    validation/qmeq_crosscheck validation/negf/test_bridge_qmeq.py
 ```
 
 `test_energy_parity.py` pins the charge, energy and heat currents against QmeQ's
 first-order kernels and `pyRTD`; `test_noise_parity.py` pins the charge
-covariance against QmeQ's counting, as an identity where the approximations
-coincide and as the known memory-term or `Gamma^3` gap where they do not. The
+covariance against QmeQ's counting. The first-order RTD comparison isolates
+the kernel memory term. At second order the test checks agreement with real
+amplitudes and convergence with QmeQ's bandwidth for a tunnel phase. The
 energy and heat covariance tests use non-interacting NEGF and equilibrium
 fluctuation–dissipation relations.
 

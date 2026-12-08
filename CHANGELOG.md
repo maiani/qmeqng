@@ -38,7 +38,7 @@ NumPy and SciPy are the runtime dependencies.
 - Updated the coherence, counting-statistics and spin-valve tutorials to show
   how retaining or eliminating a near-degenerate coherence affects the predicted
   current and noise. [Tutorial index](examples/README.md)
-- Raised the optional `validation` dependency to `qmeq>=1.2.0rc1` and documented
+- Raised the optional `validation` dependency to `qmeq>=1.2.0` and documented
   how to run the comparisons with its compiled backend.
   [QmeQ cross-check guide](validation/qmeq_crosscheck/README.md)
 - Removed the upper bound on Ruff in both the development environment and CI.
@@ -52,6 +52,8 @@ NumPy and SciPy are the runtime dependencies.
   superconducting lead counters. Individual mean lead currents remain available.
 - Validate counting-field derivatives through fourth order and normalize the
   counter weights during extraction. Higher orders now raise an explicit error.
+- Match the QmeQ comparison to its coherence approximation and check bandwidth
+  convergence of the second-order noise.
 
 ## [0.1.3] - 2026-10-26
 
