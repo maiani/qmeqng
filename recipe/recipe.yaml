@@ -4,7 +4,7 @@ context:
   version: ${{ env.get("QMEQ_NG_PACKAGE_VERSION") }}
 
 package:
-  name: qmeq-ng
+  name: qmeqng
   version: ${{ version }}
 
 source:
@@ -40,9 +40,9 @@ tests:
       pip_check: true
 
 about:
-  homepage: https://github.com/maiani/qmeq-ng
-  repository: https://github.com/maiani/qmeq-ng
-  documentation: https://github.com/maiani/qmeq-ng/tree/main/docs
+  homepage: https://github.com/maiani/qmeqng
+  repository: https://github.com/maiani/qmeqng
+  documentation: https://github.com/maiani/qmeqng/tree/main/docs
   license: MIT
   license_file: LICENSE.md
   summary: Quantum master equation kernels with full counting statistics

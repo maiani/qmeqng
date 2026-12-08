@@ -22,7 +22,7 @@ DOCS_DIR = ROOT / "docs"
 
 # A sibling checkout next to this repository, not a packaged dependency: the
 # note is authored and versioned on its own, so its absence (e.g. a checkout
-# that only has qmeq-ng) must skip this module rather than fail it.
+# that only has qmeqng) must skip this module rather than fail it.
 EXPLAINER_ROOT = ROOT.parent / "qmeq-explainer"
 EXPLAINER_SECTIONS = EXPLAINER_ROOT / "sections"
 EXPLAINER_MAIN = EXPLAINER_ROOT / "main.tex"

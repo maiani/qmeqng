@@ -304,7 +304,7 @@ def main() -> int:
                 lambda: ng.solve(system, method, counting=counting),
                 arguments.repeats,
             )
-            line = f"  {what} qmeq-ng {ours:7.2f}s"
+            line = f"  {what} qmeqng {ours:7.2f}s"
             if qmeq is not None:
                 pure = "pyRTDnoise" if counting else "pyRTD"
                 compiled = pure[2:]

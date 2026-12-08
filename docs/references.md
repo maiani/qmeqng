@@ -678,7 +678,7 @@ in this codebase.
 
 ## Inherited from QmeQ
 
-The master-equation kernels in qmeq-ng are separate implementations of the
+The master-equation kernels in qmeqng are separate implementations of the
 transport equations. The normal-state NEGF reference originated in QmeQ's test
 suite. The QmeQ comparison adapters and their dependency requirements are
 described in the [validation guide](../validation/NOTE.md).

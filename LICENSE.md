@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Andrea Maiani and the qmeq-ng contributors
+Copyright (c) 2026 Andrea Maiani and the qmeqng contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

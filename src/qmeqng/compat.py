@@ -351,7 +351,7 @@ def system_from_qmeq(
     """
     if unsupported:
         lines = [
-            f"  {name}: {UNSUPPORTED.get(name, 'no counterpart in qmeq-ng')}"
+            f"  {name}: {UNSUPPORTED.get(name, 'no counterpart in qmeqng')}"
             for name in sorted(unsupported)
         ]
         raise CompatError(

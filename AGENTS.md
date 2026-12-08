@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Operational guidance for AI agents working in qmeq-ng. It fixes the objective,
+Operational guidance for AI agents working in qmeqng. It fixes the objective,
 the scope, and the rules that are not up for negotiation per commit. The live
 plan is "What is open" at the end of this file; the derivations of record are
 the `qmeq-explainer` note, and the findings that changed the code are
@@ -84,7 +84,7 @@ QmeQ's pure-Python path is the like-for-like comparison, since this package has
 no compiled backend. Its Cython path is what a QmeQ user actually runs, and is
 the honest bar. Quote both; quoting only the first is flattering.
 
-| | qmeq-ng | QmeQ pure Python | QmeQ Cython |
+| | qmeqng | QmeQ pure Python | QmeQ Cython |
 | --- | --- | --- | --- |
 | real amplitudes, current only | 0.15 s | `pyRTD` 0.23 s | `RTD` **0.01 s** |
 | real amplitudes, with counting | 0.99 s | `pyRTDnoise` 18.7 s | `RTDnoise` 15.5 s |
@@ -112,8 +112,8 @@ path does not compute the counting integrals.
 | | current only | with counting | factor |
 | --- | --- | --- | --- |
 | QmeQ Cython | 0.01 s | 15.5 s | ~1500x |
-| qmeq-ng, real amplitudes | 0.15 s | 0.99 s | 6.6x |
-| qmeq-ng, with a flux | 0.51 s | 1.09 s | 2.1x |
+| qmeqng, real amplitudes | 0.15 s | 0.99 s | 6.6x |
+| qmeqng, with a flux | 0.51 s | 1.09 s | 2.1x |
 
 **Where the time goes, and what the floor is.** Regenerate with
 `scripts/benchmark.py --stages`; the wall below carries the profiler's own

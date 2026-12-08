@@ -120,7 +120,7 @@ except ImportError:
     from importlib.metadata import PackageNotFoundError, version as _version
 
     try:
-        __version__ = _version("qmeq-ng")
+        __version__ = _version("qmeqng")
     except PackageNotFoundError:
         __version__ = "0+unknown"
 

@@ -1,6 +1,6 @@
 # Validation
 
-Run these checks from a qmeq-ng checkout. For the finite-mode construction
+Run these checks from a qmeqng checkout. For the finite-mode construction
 and the stand-alone NEGF convention checks, install the test dependencies:
 
 ```sh
@@ -22,7 +22,7 @@ its regime and gives the equations used in the test.
 ## `negf/` — exact non-interacting reference
 
 The normal-state NEGF solver originated in QmeQ's tests and is now part of
-qmeq-ng. It takes single-particle matrices and channel amplitudes and provides
+qmeqng. It takes single-particle matrices and channel amplitudes and provides
 an independent check on the **master-equation kernels** at zero interaction,
 including complex hoppings and unequal lead temperatures. The NEGF convention
 tests compare this implementation with closed forms. Separate convergence

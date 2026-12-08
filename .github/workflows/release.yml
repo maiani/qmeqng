@@ -41,21 +41,21 @@ jobs:
           pixi publish
           --clean
           --path recipe/recipe.yaml
-          --target-dir "${{ runner.temp }}/qmeq-ng-conda"
-          --build-dir "${{ runner.temp }}/qmeq-ng-pixi-build"
+          --target-dir "${{ runner.temp }}/qmeqng-conda"
+          --build-dir "${{ runner.temp }}/qmeqng-pixi-build"
 
       - name: Test the installed Conda package
         working-directory: ${{ runner.temp }}
         run: >-
           pixi exec
           --force-reinstall
-          --spec "${{ runner.temp }}"/qmeq-ng-conda/*.conda
+          --spec "${{ runner.temp }}"/qmeqng-conda/*.conda
           python -c "import qmeqng; print(qmeqng.__file__)"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: qmeq-ng-conda
-          path: ${{ runner.temp }}/qmeq-ng-conda/*.conda
+          name: qmeqng-conda
+          path: ${{ runner.temp }}/qmeqng-conda/*.conda
 
   publish:
     name: Publish to prefix.dev
@@ -75,15 +75,15 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: qmeq-ng-conda
-          path: ${{ runner.temp }}/qmeq-ng-conda
+          name: qmeqng-conda
+          path: ${{ runner.temp }}/qmeqng-conda
 
       - name: Upload the Conda package to prefix.dev
         run: >-
           pixi upload prefix
           --channel "$PREFIX_CHANNEL"
           --skip-existing
-          "${{ runner.temp }}"/qmeq-ng-conda/*.conda
+          "${{ runner.temp }}"/qmeqng-conda/*.conda
 
   github-release:
     name: GitHub release
@@ -119,5 +119,5 @@ jobs:
             on {print}' CHANGELOG.md > notes.md
           flags=""
           printf '%s' "$TAG" | grep -Eq '(dev|[ab]|rc)[0-9]+$' && flags="--prerelease"
-          gh release create "$TAG" dist/* --title "qmeq-ng ${TAG#v}" \
+          gh release create "$TAG" dist/* --title "qmeqng ${TAG#v}" \
             --notes-file notes.md $flags

@@ -1,4 +1,4 @@
-# qmeq-ng documentation
+# qmeqng documentation
 
 For a first calculation, follow the [installation and quick start](../README.md)
 or open the

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to qmeq-ng are recorded here. The format follows
+All notable changes to qmeqng are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [PEP 440](https://peps.python.org/pep-0440/).
 
@@ -122,9 +122,9 @@ transport and zero-frequency counting statistics in finite fermionic devices.
   limits and finite-mode calculations of both interacting kernel orders.
 - **Requirements.** Python 3.13 or later, NumPy and SciPy.
 
-[Unreleased]: https://github.com/maiani/qmeq-ng/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/maiani/qmeq-ng/compare/v0.1.3...v1.0.0
-[0.1.3]: https://github.com/maiani/qmeq-ng/compare/v0.1.2...v0.1.3
-[0.1.2]: https://github.com/maiani/qmeq-ng/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/maiani/qmeq-ng/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/maiani/qmeq-ng/releases/tag/v0.1.0
+[Unreleased]: https://github.com/maiani/qmeqng/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/maiani/qmeqng/compare/v0.1.3...v1.0.0
+[0.1.3]: https://github.com/maiani/qmeqng/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/maiani/qmeqng/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/maiani/qmeqng/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/maiani/qmeqng/releases/tag/v0.1.0

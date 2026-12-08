@@ -3,7 +3,7 @@ requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "qmeq-ng"
+name = "qmeqng"
 dynamic = ["version"]
 description = "Quantum master equation kernels with full counting statistics"
 readme = "README.md"
@@ -32,7 +32,7 @@ test = [
     "pytest>=9",
 ]
 validation = [
-    "qmeq-ng[test]",
+    "qmeqng[test]",
     "qmeq>=1.2.0rc1",
 ]
 notebooks = [
@@ -42,7 +42,7 @@ notebooks = [
     "ipykernel>=6.29",
 ]
 dev = [
-    "qmeq-ng[test,notebooks]",
+    "qmeqng[test,notebooks]",
     "ruff>=0.16",
     "rumdl>=0.4",
     "ty",

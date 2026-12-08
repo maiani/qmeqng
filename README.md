@@ -1,6 +1,6 @@
-# qmeq-ng
+# qmeqng
 
-qmeq-ng calculates stationary transport and zero-frequency counting statistics
+qmeqng calculates stationary transport and zero-frequency counting statistics
 for finite fermionic devices coupled to leads. A single model can be solved with
 several quantum master equations or, for a quadratic device, exactly with
 non-equilibrium Green's functions (NEGF).
@@ -8,19 +8,19 @@ non-equilibrium Green's functions (NEGF).
 ## Installation
 
 Use Python 3.14 or later. NumPy and SciPy are the runtime dependencies. The
-distribution is named `qmeq-ng` and the import is `qmeqng`.
+distribution is named `qmeqng` and the import is `qmeqng`.
 
 From the [prefix.dev](https://prefix.dev) channel, with pixi or conda:
 
 ```sh
 pixi workspace channel add https://prefix.dev/andmai/science
-pixi add qmeq-ng
+pixi add qmeqng
 # or
-conda install -c https://prefix.dev/andmai/science -c conda-forge qmeq-ng
+conda install -c https://prefix.dev/andmai/science -c conda-forge qmeqng
 ```
 
-From a [GitHub release](https://github.com/maiani/qmeq-ng/releases), install
-the wheel with `python -m pip install ./qmeq_ng-1.0.0-py3-none-any.whl`. From
+From a [GitHub release](https://github.com/maiani/qmeqng/releases), install
+the wheel with `python -m pip install ./qmeqng-1.0.0-py3-none-any.whl`. From
 the repository root, install into your active environment with:
 
 ```sh
@@ -100,7 +100,7 @@ longer reference sweeps and the stability-diagram notebook. Independent
 finite-mode checks and comparisons with QmeQ are described in the
 [validation guide](validation/NOTE.md).
 
-qmeq-ng has its own solver and API. The adapter
+qmeqng has its own solver and API. The adapter
 `qmeqng.compat.system_from_qmeq` reads supported QmeQ model inputs. The
 double-dot regression fixture records reference values from the
 `dqd-transport` benchmark. Its provenance and known discrepancies are documented

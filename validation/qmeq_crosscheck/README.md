@@ -1,12 +1,12 @@
 # QmeQ cross-check
 
-These adapters compare qmeq-ng and QmeQ on the same model. `contracts.py`
+These adapters compare qmeqng and QmeQ on the same model. `contracts.py`
 parses transport packets, `conversion.py` builds QmeQ inputs, and
 `observables.py` extracts currents, cumulants and occupations using the
 independent Fock-space operators in `dqd_model.py`.
 
 Install a compiled QmeQ build (1.2.0rc1 or later) into the same environment
-as qmeq-ng. For a local QmeQ checkout, run these commands from the qmeq-ng root,
+as qmeqng. For a local QmeQ checkout, run these commands from the qmeqng root,
 substituting the path to that checkout:
 
 ```sh
@@ -35,7 +35,7 @@ It compares matching packet files and screens any recorded diagnostics.
 RTD2 `N_D` is excluded because this adapter does not reconstruct eliminated
 coherences. The benchmark's generators and hidden data remain in its own
 repository. Its `authoring/verify_with_qmeqng.sh` checks the current answer
-keys against qmeq-ng's public API without vendoring another solver here.
+keys against qmeqng's public API without vendoring another solver here.
 
 Cross-implementation agreement checks consistency; the shared Lindblad
 lineage cannot establish correctness. Direct spectral principal-value tests
