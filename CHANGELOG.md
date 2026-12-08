@@ -23,6 +23,7 @@ NumPy and SciPy are the runtime dependencies.
   through second order in the contact width.
   [Equations and source](docs/references.md#maianietal2026)
 - Adopted `rumdl` for local Markdown formatting and CI linting.
+- Enforced `ruff format` for Python sources and Markdown code blocks in CI.
 
 ### Changed
 
