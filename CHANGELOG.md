@@ -50,6 +50,8 @@ NumPy and SciPy are the runtime dependencies.
   shifts of the energy origin.
 - Account for charge exchange with a paired device condensate when checking
   superconducting lead counters. Individual mean lead currents remain available.
+- Validate counting-field derivatives through fourth order and normalize the
+  counter weights during extraction. Higher orders now raise an explicit error.
 
 ## [0.1.3] - 2026-10-26
 

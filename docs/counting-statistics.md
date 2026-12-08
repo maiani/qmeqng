@@ -67,12 +67,14 @@ and rejects `energy=True`.
 
 ## Higher cumulants
 
-`cumulant_order=n` requests the first `n` cumulants along each supplied
-particle or spin counter. The third entry, `result.cumulants["I_L"][2]`, is
-the third cumulant per unit time. The arrays hold one counting direction at
-a time. Cross-correlations between two counters are available in `result.noise`.
-The RTD calculation includes the Laplace derivative of the kernel in extracting
-the cumulants. The quadratic NEGF calculation uses the scattering determinant.
-See the [counting tutorial](../examples/07_counting_statistics.ipynb) for a
-comparison with a renewal-process Fano factor and the
+`cumulant_order=n` requests the first `n` cumulants along each supplied particle
+or spin counter for integer orders 1 through 4. The contour derivative amplifies
+numerical roundoff by a factor of $n!/r^n$ at radius $r$. The third entry,
+`result.cumulants["I_L"][2]`, is the third cumulant per unit time. The arrays
+hold one counting direction at a time. Cross-correlations between two counters
+are available in `result.noise`. The RTD calculation includes the Laplace
+derivative of the kernel in extracting the cumulants. The quadratic NEGF
+calculation uses the scattering determinant. See the
+[counting tutorial](../examples/07_counting_statistics.ipynb) for a comparison
+with a renewal-process Fano factor and the
 [contact energy checks](contact-validation.md) for the RTD2 energy covariance.

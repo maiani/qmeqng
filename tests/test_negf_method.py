@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from scipy.special import digamma
+from scipy.integrate import quad
+from scipy.special import digamma, expit
 
 import qmeqng as ng
 from qmeqng import negf
@@ -253,3 +254,51 @@ def test_resonant_scattering_is_independent_of_energy_units(scale):
     np.testing.assert_allclose(matrix.probability("L", "R"), [1.0, 0.5], rtol=1e-13)
     np.testing.assert_allclose(matrix.absorption("L"), 0.0, atol=1e-14)
     np.testing.assert_allclose(scale * ng.greens_function(problem, [0.0])[0, 0, 0], -1j)
+
+
+@pytest.mark.parametrize("method", ["Davies", "RTD1"])
+@pytest.mark.parametrize("weight", [1.0, 1e-6])
+def test_first_four_cumulants_of_a_symmetric_sequential_level(method, weight):
+    # In the high-bias limit the two alternating hops have equal rate gamma,
+    # giving the generating eigenvalue gamma * (exp(i*chi/2) - 1). Use
+    # gamma / bias = 1e-11 so the finite-bias RTD memory term is negligible.
+    rate = 0.01
+    result = ng.solve(
+        _symmetric_level(rate, bias=1e9),
+        method,
+        counters={"left": {"L": weight}},
+        cumulant_order=4,
+    )
+    expected = rate * (weight / 2) ** np.arange(1, 5)
+    np.testing.assert_allclose(result.cumulants["left"], expected, rtol=2e-9, atol=0)
+
+
+@pytest.mark.parametrize("order", [0, 5, 12, 32, 2.5])
+@pytest.mark.parametrize("method", ["RTD1", "NEGF"])
+def test_unresolved_cumulant_orders_are_refused(method, order):
+    with pytest.raises(ng.MethodError, match="integer from 1 to 4"):
+        ng.solve(_symmetric_level(0.1), method, cumulant_order=order)
+
+
+def test_normal_negf_fourth_cumulant_matches_single_level_transfer_probabilities():
+    # At each energy the outcomes are -1, 0, +1 with raw moments m3=m1, m4=m2.
+    width, bias = 0.3, 0.7
+
+    def fourth(energy):
+        transmission = width**2 / (energy**2 + width**2)
+        left, right = expit(bias / 2 - energy), expit(-bias / 2 - energy)
+        mean = transmission * (left - right)
+        second = transmission * (left * (1 - right) + right * (1 - left))
+        return (
+            second - 4 * mean**2 - 3 * second**2 + 12 * mean**2 * second - 6 * mean**4
+        )
+
+    expected = quad(fourth, -np.inf, np.inf, epsabs=1e-12)[0] / (2 * np.pi)
+    weight = 1e-6
+    result = ng.solve(
+        _symmetric_level(width, bias=bias),
+        "NEGF",
+        counters={"L": {"L": weight}},
+        cumulant_order=4,
+    )
+    assert result.cumulants["L"][3] / weight**4 == pytest.approx(expected, rel=1e-7)

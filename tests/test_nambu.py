@@ -4,7 +4,8 @@ Three kinds of check, kept apart. Structural: the BCS local function is the
 momentum integral it replaces, the doubling's particle--hole symmetry holds,
 currents are conserved, and nothing depends on the reference temperature that
 splits the integrals into a Matsubara and a real-axis part. Reductions: at zero
-gap the normal solver of :mod:`qmeqng.negf`, which shares none of this code,
+gap the normal solver of :mod:`qmeqng.negf`, which builds its scattering
+matrix separately and shares the contour evaluation,
 and at large gap the explainer's static pairing model [explainer:eq:largegapderived].
 Closed forms: the Andreev current [explainer:eq:andreevcurrent], its binomial
 counting statistics in charge two [explainer:eq:andreevfcs], and the large-gap
@@ -379,9 +380,10 @@ def test_large_gap_josephson_current(level, phase):
 
 
 def test_large_gap_counting_is_binomial_in_charge_two():
-    """[explainer:eq:andreevfcs]: ``C_1 .. C_3`` of the normal lead."""
+    """[explainer:eq:andreevfcs]: ``C_1 .. C_4`` of the normal lead."""
     level, gamma_n, gamma_s, bias, temperature = 0.4, 0.3, 1.0, 0.6, 0.05
-    model = normal_superconductor(level, gamma_n, gamma_s, bias, temperature, gap=1e4)
+    gap = 1e4
+    model = normal_superconductor(level, gamma_n, gamma_s, bias, temperature, gap)
     radius, nodes = 0.2, 32
     lam = radius * np.exp(2j * np.pi * np.arange(nodes) / nodes)
 
@@ -390,7 +392,12 @@ def test_large_gap_counting_is_binomial_in_charge_two():
             fermi((omega - bias) / temperature),
             fermi((omega + bias) / temperature),
         )
-        probability = andreev_probability(omega, level, gamma_n, gamma_s)
+        # Invert the two-by-two subgap dot propagator. Retaining the BCS
+        # energy dependence matters for C4, where opposite signs nearly cancel.
+        root = np.sqrt((gap - omega) * (gap + omega))
+        induced = gamma_s * gap / (2 * root)
+        energy = omega * (1 + gamma_s / (2 * root)) + 0.5j * gamma_n
+        probability = abs(gamma_n * induced / (energy**2 - level**2 - induced**2)) ** 2
         return np.log(
             1
             + probability
@@ -402,10 +409,12 @@ def test_large_gap_counting_is_binomial_in_charge_two():
 
     reach = bias + 40 * temperature
     total, _ = quad_vec(generating, -reach, reach, points=[-bias, bias], epsabs=1e-14)
-    orders = np.arange(4)
-    modes = np.fft.fft(total / (2 * np.pi))[:4] / nodes
-    expected = ((-1j) ** orders * np.array([1, 1, 2, 6]) * modes / radius**orders).real
-    computed = nambu.cumulants(model, np.array([1.0, 1.0]), order=3).real
+    orders = np.arange(5)
+    modes = np.fft.fft(total / (2 * np.pi))[:5] / nodes
+    expected = (
+        (-1j) ** orders * np.array([1, 1, 2, 6, 24]) * modes / radius**orders
+    ).real
+    computed = nambu.cumulants(model, np.array([1.0, 1.0]), order=4).real
     np.testing.assert_allclose(computed[1:], expected[1:], rtol=2e-4)
     currents, _ = nambu.stationary(model)
     assert computed[1] == pytest.approx(currents[:2].sum(), rel=1e-10)

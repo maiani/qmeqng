@@ -96,6 +96,12 @@ import numpy as np
 from scipy.integrate import quad_vec
 from scipy.optimize import brentq
 
+from .counting import (
+    check_order,
+    contour_cumulants,
+    normalized_counter,
+    scattering_logdet,
+)
 from .fockspace import bdg_hamiltonian
 from .negf import THERMAL_MARGIN, NonUniqueStateError, resonance_poles
 from .specfunc import fermi
@@ -941,39 +947,6 @@ def normal_covariance(
     return _integrate_real(integrand, model, window, epsabs, epsrel).reshape(k, k)
 
 
-def _log_det_contour(
-    scattering: np.ndarray,
-    occupation: np.ndarray,
-    charges: np.ndarray,
-    radius: float,
-    nnodes: int,
-    energy: float,
-) -> np.ndarray:
-    """``ln det M(lambda)`` on a circle in ``lambda``, as in :mod:`qmeqng.negf`."""
-    identity = np.eye(scattering.shape[0], dtype=complex)
-    lam = radius * np.exp(2.0j * np.pi * np.arange(nnodes) / nnodes)
-    values = np.empty(nnodes, dtype=complex)
-    for index, value in enumerate(lam):
-        phases = np.exp(1.0j * value * charges)
-        scaled = (scattering / phases[:, None]) * phases[None, :]
-        kernel = identity + occupation[:, None] * (
-            scattering.conj().T @ scaled - identity
-        )
-        sign, logabs = np.linalg.slogdet(kernel)
-        if sign == 0:
-            raise FloatingPointError(
-                f"det M vanished at w={energy!r} on the counting contour; reduce radius."
-            )
-        values[index] = logabs + np.log(sign)
-    unwrapped = np.unwrap(np.concatenate([values.imag, values.imag[:1]]))
-    if abs(unwrapped[-1] - unwrapped[0]) > 1e-6:
-        raise FloatingPointError(
-            f"ln det M wound around the counting contour at w={energy!r}; "
-            "reduce radius."
-        )
-    return values.real + 1.0j * unwrapped[:nnodes]
-
-
 def cumulants(
     model: NambuModel,
     weights: Sequence[float] | np.ndarray,
@@ -1009,19 +982,21 @@ def cumulants(
         Complex, ``(order + 1,)``; ``[1]`` is the current and ``[2]`` the
         noise.
     """
+    order = check_order(order, nnodes)
     index = _components(model)
     k = model.n_normal
     weights = np.asarray(weights, dtype=float)
     if weights.shape != (k,):
         raise ValueError("weights must have one entry per normal channel.")
+    weights, scale = normalized_counter(weights)
+    if not scale:
+        return np.zeros(order + 1, dtype=complex)
     # The paired components are scattering channels no counter reads.
     charges = np.concatenate([weights, -weights, np.zeros(index.size - 2 * k)])
     window = model.transport_window()
-    orders = np.arange(order + 1)
-    factorials = np.array([math.factorial(int(p)) for p in orders], dtype=float)
 
     def integrand(energy: float) -> np.ndarray:
-        logdet = _log_det_contour(
+        logdet = scattering_logdet(
             channel_scattering_matrix(model, energy),
             model.occupations(energy)[index],
             charges,
@@ -1029,10 +1004,10 @@ def cumulants(
             nnodes,
             energy,
         )
-        modes = np.fft.fft(logdet)[: order + 1] / nnodes
-        return ((-1.0j) ** orders) * factorials * modes / radius**orders / (4.0 * np.pi)
+        return logdet / (4 * np.pi)
 
-    return _integrate_real(integrand, model, window, epsabs, epsrel)
+    values = _integrate_real(integrand, model, window, epsabs, epsrel)
+    return contour_cumulants(values, order, radius) * scale ** np.arange(order + 1)
 
 
 def majorana_covariance(correlation: np.ndarray) -> np.ndarray:

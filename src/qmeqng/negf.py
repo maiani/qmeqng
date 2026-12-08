@@ -70,6 +70,12 @@ import numpy as np
 from scipy.integrate import quad_vec
 from scipy.linalg import logm, solve_sylvester
 
+from .counting import (
+    check_order,
+    contour_cumulants,
+    normalized_counter,
+    scattering_logdet,
+)
 from .specfunc import fermi
 
 # Thermal widths kept on either side of the chemical potentials. The Fermi
@@ -342,57 +348,6 @@ def _integrate(
     return value
 
 
-def _log_det_contour(
-    model: NoninteractingModel,
-    energy: float,
-    weights: np.ndarray,
-    radius: float,
-    nnodes: int,
-) -> np.ndarray:
-    """``ln det M(lambda)`` on a circle of radius ``radius`` in complex lambda.
-
-    The Levitov-Lesovik-Klich kernel is
-
-    ``M(lambda) = 1 + n (S^dagger e^{-i lambda Q} S e^{+i lambda Q} - 1)``,
-    ``Q = diag(weights)``,
-
-    written with ``e^{-i lambda Q}`` rather than a complex conjugate so that it
-    is an analytic function of ``lambda`` and its Taylor coefficients are the
-    cumulants. ``M(0) = 1``, so for a small enough radius ``det M`` has no zero
-    inside the contour; the phase is unwrapped along the circle and the winding
-    is checked, which is what detects a radius that is too large.
-    """
-    scattering = model.scattering_matrix(energy)
-    occupation = model.occupations(energy)
-    identity = np.eye(model.nchannels, dtype=complex)
-    lam = radius * np.exp(2.0j * np.pi * np.arange(nnodes) / nnodes)
-
-    values = np.empty(nnodes, dtype=complex)
-    for index, value in enumerate(lam):
-        phases = np.exp(1.0j * value * weights)
-        # S^dagger diag(1/p) S diag(p)
-        scaled = (scattering / phases[:, np.newaxis]) * phases[np.newaxis, :]
-        dressed = scattering.conj().T @ scaled
-        kernel = identity + occupation[:, np.newaxis] * (dressed - identity)
-        sign, logabs = np.linalg.slogdet(kernel)
-        if sign == 0:
-            raise FloatingPointError(
-                f"det M vanished at E={energy!r} on the counting contour; "
-                "reduce radius."
-            )
-        values[index] = logabs + np.log(sign)
-
-    closed = np.concatenate([values.imag, values.imag[:1]])
-    unwrapped = np.unwrap(closed)
-    winding = unwrapped[-1] - unwrapped[0]
-    if abs(winding) > 1e-6:
-        raise FloatingPointError(
-            f"ln det M wound by {winding:.3g} around the counting contour at "
-            f"E={energy!r}; det M has a zero inside it. Reduce radius."
-        )
-    return values.real + 1.0j * unwrapped[:nnodes]
-
-
 def _cumulant_integrand(
     model: NoninteractingModel,
     energy: float,
@@ -407,12 +362,15 @@ def _cumulant_integrand(
     circle of radius ``r``, ``a_m`` is the ``m``-th DFT mode divided by ``r^m``,
     and ``C_m = (-i d/dlambda)^m F|_0 = (-i)^m m! a_m``.
     """
-    logdet = _log_det_contour(model, energy, weights, radius, nnodes)
-    modes = np.fft.fft(logdet) / nnodes
-    orders = np.arange(order + 1)
-    factorials = np.array([math.factorial(int(m)) for m in orders], dtype=float)
-    taylor = modes[: order + 1] / radius**orders
-    return ((-1.0j) ** orders) * factorials * taylor / (2.0 * np.pi)
+    logdet = scattering_logdet(
+        model.scattering_matrix(energy),
+        model.occupations(energy),
+        weights,
+        radius,
+        nnodes,
+        energy,
+    )
+    return contour_cumulants(logdet, order, radius) / (2 * np.pi)
 
 
 def cumulants(
@@ -458,19 +416,29 @@ def cumulants(
     ValueError
         If ``weights`` has the wrong length.
     """
+    order = check_order(order, nnodes)
     weights = np.asarray(weights, dtype=float)
     if weights.shape != (model.nchannels,):
         raise ValueError("weights must have one entry per channel.")
+    weights, scale = normalized_counter(weights)
+    if not scale:
+        return np.zeros(order + 1, dtype=complex)
     window = model.transport_window() if window is None else window
-    return _integrate(
-        lambda energy: _cumulant_integrand(
-            model, energy, weights, order, radius, nnodes
-        ),
-        model,
-        window,
-        epsabs,
-        epsrel,
-    )
+
+    # Integration commutes with the contour derivative. Integrate the smooth
+    # log determinant before the factorial amplification of Fourier roundoff.
+    def integrand(energy: float) -> np.ndarray:
+        return scattering_logdet(
+            model.scattering_matrix(energy),
+            model.occupations(energy),
+            weights,
+            radius,
+            nnodes,
+            energy,
+        ) / (2 * np.pi)
+
+    values = _integrate(integrand, model, window, epsabs, epsrel)
+    return contour_cumulants(values, order, radius) * scale ** np.arange(order + 1)
 
 
 def channel_covariance(

@@ -58,6 +58,7 @@ import math
 
 import numpy as np
 
+from .counting import check_order, normalized_counter
 from .kernel import EnergyMoments, Kernel
 from . import specfunc
 
@@ -780,6 +781,7 @@ def counting_cumulants(
     numpy.ndarray
         Real, ``(order,)``: ``C_1 .. C_order``.
     """
+    order = check_order(order, nodes)
     angles = 2.0 * np.pi * np.arange(nodes) / nodes
     values = np.empty(nodes, dtype=complex)
 
@@ -821,12 +823,15 @@ def higher_cumulants(kernel: Kernel, weight_set: np.ndarray, order: int) -> np.n
     numpy.ndarray
         Real, ``(n_counters, order)``.
     """
-    return np.array(
-        [
-            counting_cumulants(charge_tilt(kernel, row), order)
-            for row in np.atleast_2d(np.asarray(weight_set, dtype=float))
-        ]
-    )
+    order = check_order(order)
+    powers = np.arange(1, order + 1)
+    values = []
+    for row in np.atleast_2d(np.asarray(weight_set, dtype=float)):
+        weights, scale = normalized_counter(row)
+        values.append(
+            counting_cumulants(charge_tilt(kernel, weights), order) * scale**powers
+        )
+    return np.asarray(values).reshape(-1, order)
 
 
 def charge_tilt(kernel: Kernel, weights: np.ndarray) -> Tilt:

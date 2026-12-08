@@ -473,7 +473,7 @@ stops being right, is [a page of its own](methods.md).
 | `heat_current` | `dict[counter, float]`, `Q = E - mu I`, same condition |
 | `energy_noise`, `heat_noise` | `dict[(counter, counter), float]` zero-frequency covariances of `E` and `Q`, with `energy=True` and `counting=True`, for `RTD1`, `RTD2`, `Davies`, `ULE` and normal-state `NEGF` |
 | `charge_energy_noise`, `charge_heat_noise` | the cross-covariances `S_NE` and `S_NQ`, same condition |
-| `cumulants` | `dict[counter, array]` of `C_1 .. C_n`, with `cumulant_order=n` |
+| `cumulants` | `dict[counter, array]` of `C_1 .. C_n`, with `cumulant_order=n`, for integer orders 1 through 4 |
 | `current_array`, `noise_array`, `energy_array`, `heat_array` | the same, as arrays over `counters` |
 | `expectation(op)` | `Re tr(op rho)`, accepting a Fock-basis operator |
 | `diagnostics` | the domain screens; see below |

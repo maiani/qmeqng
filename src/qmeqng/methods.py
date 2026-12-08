@@ -26,6 +26,7 @@ import numpy as np
 
 from . import diagnostics, lindblad, nambu, noninteracting, observables
 from . import reduce as reduction_module
+from .counting import check_order
 from .kernel import Kernel, PairBasis
 from .result import Result, StationaryState
 from .rtd.first_order import dropped_coherence_weight, first_order_kernel
@@ -893,7 +894,7 @@ def solve(
         polynomial division leaves beside the second cancels between a term's
         two factors.
     cumulant_order
-        Also return ``C_1 .. C_n`` of every counter as
+        For integer orders 1 through 4, return ``C_1 .. C_n`` of every counter as
         ``result.cumulants``, from the leading eigenvalue of the tilted
         generator with its memory term (:func:`observables.counting_cumulants`);
         ``NEGF`` returns the exact ones. ``C_1`` and ``C_2`` agree with
@@ -938,12 +939,11 @@ def solve(
             "the System with System.from_hamiltonian, or supply its couplings "
             "array explicitly."
         )
-    if cumulant_order is not None and (
-        int(cumulant_order) != cumulant_order or cumulant_order < 1
-    ):
-        raise MethodError(
-            f"cumulant_order must be a positive integer, got {cumulant_order!r}"
-        )
+    if cumulant_order is not None:
+        try:
+            cumulant_order = check_order(cumulant_order)
+        except ValueError as error:
+            raise MethodError(str(error)) from error
     counter_arrays = _counter_arrays(system, counters)
     if isinstance(resolved, NEGF):
         try:
