@@ -97,17 +97,13 @@ from scipy.integrate import quad_vec
 from scipy.optimize import brentq
 
 from .fockspace import bdg_hamiltonian
-from .negf import THERMAL_MARGIN, NonUniqueStateError
+from .negf import THERMAL_MARGIN, NonUniqueStateError, resonance_poles
 from .specfunc import fermi
 
 # Matsubara frequencies summed term by term; the rest is an integral. The
 # midpoint remainder at the cut is (7/5760) h^4 F''' ~ 7e-3 / N^4 of the
 # tail, 3e-11 at N = 128.
 MATSUBARA_EXACT = 128
-
-# Relative size, against the model's own scale, below which a decay rate
-# counts as zero: a mode no channel damps.
-DECAY_TOLERANCE = 1.0e-12
 
 # Relative size, against the largest one, below which a singular value counts
 # as zero when the components the normal channels reach are spanned.
@@ -347,11 +343,19 @@ class NambuModel:
         numpy.ndarray
             Complex, ``(len(z), 2n, 2n)``.
         """
+        return np.linalg.inv(self.inverse_retarded(z, real_axis, lead))
+
+    def inverse_retarded(
+        self,
+        z: np.ndarray | float | complex,
+        real_axis: bool,
+        lead: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """The inverse propagator z - H - W g(z) W†, including at a pole."""
         z = np.atleast_1d(np.asarray(z, dtype=complex))
         lead = self.lead_function(z, real_axis) if lead is None else lead
         h, w = self._matrices
-        inverse = z[:, None, None] * np.eye(h.shape[0]) - h - w @ lead @ w.conj().T
-        return np.linalg.inv(inverse)
+        return z[:, None, None] * np.eye(h.shape[0]) - h - w @ lead @ w.conj().T
 
     @cached_property
     def _matrices(self) -> tuple[np.ndarray, np.ndarray]:
@@ -444,7 +448,7 @@ def _gap_root(z: np.ndarray, gap: float, real_axis: bool) -> np.ndarray:
     # limit from an infinitesimal distance above the axis keeps it finite.
     edge = root == 0.0
     if np.any(edge):
-        shifted = x[edge] + 1.0j * EDGE_OFFSET * max(gap, 1.0)
+        shifted = x[edge] + 1.0j * EDGE_OFFSET * gap
         root[edge] = np.sqrt((gap - shifted) * (gap + shifted))
     return root
 
@@ -467,13 +471,9 @@ def _check_unique(model: NambuModel, nonequilibrium: bool) -> None:
     """
     h, w = model._matrices
     effective = h - 0.5j * (w @ w.conj().T)
-    scale = max(float(np.linalg.norm(effective, ord=2)), np.finfo(float).tiny)
-    decay = -np.linalg.eigvals(effective).imag
-    if decay.min() <= DECAY_TOLERANCE * scale:
+    if np.any(resonance_poles(effective, w).imag == 0):
         raise NonUniqueStateError(
-            "a mode couples to no channel (H - i W W^dag/2 has the eigenvalue "
-            f"decay {decay.min():.2e}), so the leads do not fix its occupation "
-            "and the stationary state is not unique."
+            "a mode couples to no channel, so the stationary state is not unique."
         )
     if not nonequilibrium:
         return

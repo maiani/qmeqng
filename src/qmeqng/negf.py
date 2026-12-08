@@ -269,32 +269,57 @@ class NoninteractingModel:
         Raises
         ------
         NonUniqueStateError
-            If an eigenvalue of ``H`` is real to within ``1e-12`` of the
-            model's scale: a mode that couples to no channel has an occupation
-            the leads do not fix, so there is no unique stationary state.
+            If an eigenmode has no coupling to any channel.
         """
         h = np.asarray(self.hamiltonian, dtype=complex) - 0.5j * self.width_matrix()
-        scale = max(float(np.linalg.norm(h, ord=2)), np.finfo(float).tiny)
-        decay = -np.linalg.eigvals(h).imag
-        if decay.min() <= 1e-12 * scale:
+        if np.any(resonance_poles(h, self.amplitude_matrix()).imag == 0):
             raise NonUniqueStateError(
-                "a mode couples to no channel (h - i Gamma/2 has the eigenvalue "
-                f"decay {decay.min():.2e}), so the leads do not fix its "
+                "a mode couples to no channel, so the leads do not fix its "
                 "occupation and the stationary state is not unique."
             )
         return h
 
 
-def _breakpoints(model: NoninteractingModel, window: Window) -> list[float] | None:
-    """The chemical potentials and levels inside ``window``, for the quadrature."""
+def resonance_poles(effective: np.ndarray, amplitude: np.ndarray) -> np.ndarray:
+    """Complex resonance energies, with half-widths from the lead amplitudes.
+
+    For a normalized right eigenvector v of h - i AA†/2, -Im E = ||A†v||² / 2.
+    Centering before diagonalization and testing the amplitude directly keeps
+    the dark-state criterion independent of the energy origin.
+    """
+    origin = effective[0, 0].real
+    energies, modes = np.linalg.eig(effective - origin * np.eye(effective.shape[0]))
+    overlaps = np.linalg.norm(amplitude.conj().T @ modes, axis=0)
+    roundoff = np.finfo(float).eps * max(amplitude.shape) * np.linalg.norm(amplitude)
+    overlaps[overlaps <= roundoff] = 0.0
+    return energies.real + origin - 0.5j * overlaps**2
+
+
+def _breakpoints(model: NoninteractingModel, window: Window) -> list[float]:
+    """Resolve each resonance core and its tails on the scale of its half-width."""
     low, high = window
-    levels = np.linalg.eigvalsh(np.asarray(model.hamiltonian, dtype=complex))
-    points = sorted(
-        float(point)
-        for point in np.concatenate([np.asarray(model.mu, dtype=float), levels])
-        if low < point < high
-    )
-    return points or None
+    effective = np.asarray(model.hamiltonian) - 0.5j * model.width_matrix()
+    poles = resonance_poles(effective, model.amplitude_matrix())
+    points = {float(mu) for mu in model.mu if low < mu < high}
+    points.update(float(z.real) for z in poles if low < z.real < high)
+    boundaries = np.array(sorted({low, high, *points}))
+    for pole in poles:
+        # A pole just outside the integration window can still have a narrow
+        # tail at its edge. Start there with the distance to the complex pole.
+        center = float(np.clip(pole.real, low, high))
+        width = abs(pole - center)
+        if width == 0:
+            continue
+        i = int(np.searchsorted(boundaries, center))
+        for neighbor in boundaries[max(i - 1, 0) : i + 2]:
+            span = neighbor - center
+            if abs(span) <= 32 * width:
+                continue
+            distance = width
+            while distance < abs(span):
+                points.add(float(center + np.copysign(distance, span)))
+                distance *= 8
+    return sorted(points)
 
 
 def _integrate(
@@ -596,10 +621,14 @@ def _occupation_moments(
     a = model.amplitude_matrix()
     total = np.zeros((model.nstates, model.nstates), dtype=complex)
     occupied = []
+    # A common real energy cancels between the two Sylvester coefficients.
+    # Work in the reservoirs' mean-potential frame to preserve that symmetry
+    # in the small denominators of the stationary solve.
+    centered = h - np.mean(model.mu) * np.eye(model.nstates)
     for channel, k in enumerate(resolvents):
         partial = np.outer(a[:, channel], a[:, channel].conj())
         source = lift @ k @ partial - partial @ k.conj().T @ lift.conj().T
-        total += solve_sylvester(h, -h.conj().T, source / (2.0 * np.pi))
+        total += solve_sylvester(centered, -centered.conj().T, source / (2.0 * np.pi))
         occupied.append(1.0j * (lift @ k - k.conj().T @ lift.conj().T) / (2.0 * np.pi))
     return total, occupied
 

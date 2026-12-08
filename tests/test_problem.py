@@ -19,8 +19,6 @@ import pytest
 
 import qmeqng as ng
 from qmeqng import negf, noninteracting
-from qmeqng.exact import RETARDED_OFFSET
-from qmeqng.noninteracting import nambu_model
 from qmeqng.problem import MAX_FOCK_BYTES, Problem
 from qmeqng.system import (
     Channel,
@@ -362,9 +360,7 @@ def test_the_scattering_matrix_is_unitary_below_the_gap_and_absorbs_above():
     problem = _minimal_kitaev(0.4, gap=2.0)
     matrix = ng.scattering_matrix(problem, [0.3, 1.2, 3.0])
     s = matrix.matrix[0]
-    # The +i0 of the retarded functions is a finite RETARDED_OFFSET of the
-    # model's scale, and unitarity holds to that order.
-    tolerance = 100 * RETARDED_OFFSET * max(nambu_model(problem).scales())
+    tolerance = 1e-13
     np.testing.assert_allclose(s.conj().T @ s, np.eye(4), atol=tolerance)
     absorbed = matrix.absorption(["L", "R"])
     assert abs(absorbed[0]) < tolerance and absorbed[2] > 1e-3
@@ -400,3 +396,19 @@ def test_the_greens_function_carries_the_local_density_of_states():
     assert -np.imag(mirrored[2, 2]) == pytest.approx(
         -np.imag(g[np.argmin(np.abs(energies - 0.37)), 0, 0]), rel=1e-3
     )
+
+
+@pytest.mark.parametrize("angle", [0.0, 0.7])
+def test_a_bound_pole_does_not_broaden_a_coincident_transport_resonance(angle):
+    level, width = 10.0, 1e-12
+    bright = np.array([np.cos(angle), np.exp(0.71j) * np.sin(angle)])
+    modes = ("a", "b")
+    coupling = dict(zip(modes, np.sqrt(width) * bright, strict=True))
+    channels = [Channel(lead, 0.0, 1.0, coupling) for lead in ("L", "R")]
+    problem = Problem(modes, level * np.eye(2), channels)
+    energies = [level, level + 0.2]
+    matrix = ng.scattering_matrix(problem, energies)
+    assert matrix.probability("L", "R")[0] == pytest.approx(1.0, abs=1e-14)
+    green = ng.greens_function(problem, energies)
+    assert width * (bright.conj() @ green[0, :2, :2] @ bright) == pytest.approx(-1j)
+    assert np.isfinite(green).all()

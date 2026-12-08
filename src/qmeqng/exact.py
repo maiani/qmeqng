@@ -29,7 +29,7 @@ from .system import System
 ChannelSet = str | Sequence[str]
 
 # The distance above the real axis, relative to the model's largest energy, at
-# which the retarded functions are evaluated: the ``+i0`` of their definition.
+# which to regularize an exactly singular Green function.
 # A mode that couples to no normal channel has a real pole, where ``G^r`` is
 # not invertible without it; nothing that couples to a channel sees it.
 RETARDED_OFFSET = 1.0e-12
@@ -47,10 +47,26 @@ def _model(source: Problem | System) -> nambu.NambuModel:
         raise MethodError(str(error)) from error
 
 
-def _retarded(model: nambu.NambuModel, energies: np.ndarray) -> np.ndarray:
-    """``G^r`` at ``E + i0``, the ``0`` being :data:`RETARDED_OFFSET` of the scale."""
-    scale = max([1.0, *model.scales()])
-    return model.retarded(energies + 1.0j * RETARDED_OFFSET * scale, real_axis=True)
+def _retarded(
+    model: nambu.NambuModel, energies: np.ndarray, *, include_bound_poles: bool
+) -> np.ndarray:
+    """Invert on the real axis. A bound pole carries no scattering amplitude."""
+    inverse = model.inverse_retarded(energies, real_axis=True)
+    left, singular, right_h = np.linalg.svd(inverse)
+    right = right_h.conj().swapaxes(-1, -2)
+    # The residual Mv of a bound mode is zero up to the rounding error
+    # in that product. Use |M| |v|, since a remote level can have an energy
+    # many orders of magnitude larger than the width of a coupled mode.
+    local_scale = np.linalg.norm(np.abs(inverse) @ np.abs(right), axis=-2)
+    resolved = singular > np.finfo(float).eps * inverse.shape[-1] * local_scale
+    reciprocals = np.divide(1, singular, out=np.zeros_like(singular), where=resolved)
+    green = (right * reciprocals[:, None, :]) @ left.conj().swapaxes(-1, -2)
+    if include_bound_poles and np.any(~resolved):
+        # The continuum self-energy has zero damping along each bound mode.
+        # Regularize only that projector when the Green function is requested.
+        offset = RETARDED_OFFSET * max(model.scales(), default=1.0)
+        green += (right * (~resolved)[:, None, :]) @ right_h / (1j * offset)
+    return green
 
 
 def greens_function(
@@ -85,7 +101,11 @@ def greens_function(
         than one chemical potential.
     """
     model = _model(source)
-    return _retarded(model, np.atleast_1d(np.asarray(energies, dtype=float)))
+    return _retarded(
+        model,
+        np.atleast_1d(np.asarray(energies, dtype=float)),
+        include_bound_poles=True,
+    )
 
 
 def scattering_matrix(
@@ -121,7 +141,7 @@ def scattering_matrix(
     unpaired = np.flatnonzero(~model.paired)
     index = np.concatenate([unpaired, unpaired + model.nchannels])
     amplitudes = model.amplitude_matrix()[:, index]
-    retarded = _retarded(model, energies)
+    retarded = _retarded(model, energies, include_bound_poles=False)
     matrix = np.eye(index.size) - 1.0j * (amplitudes.conj().T @ retarded @ amplitudes)
     return ScatteringMatrix(
         energies=energies,

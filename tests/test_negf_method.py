@@ -209,3 +209,47 @@ def test_a_decoupled_mode_is_refused_the_same_way_by_every_method(method):
     )
     with pytest.raises(ng.StationaryStateError):
         ng.solve(system, method)
+
+
+def _symmetric_level(width, origin=0.0, bias=0.0, temperature=1.0):
+    return ng.Problem(
+        modes=("d",),
+        one_body=np.diag([origin]),
+        channels=tuple(
+            ng.Channel(name, origin + shift, temperature, {"d": np.sqrt(width)})
+            for name, shift in (("L", bias / 2), ("R", -bias / 2))
+        ),
+    )
+
+
+@pytest.mark.parametrize("width", [1e-8, 1e-12])
+def test_narrow_level_noise_obeys_equilibrium_fluctuation_dissipation(width):
+    # For equal partial widths and width << T, the Lorentzian has area pi*width
+    # and f(1-f) = 1/4 at resonance. S = 2*T*dI/dV = width/4 at T = 1.
+    noise = ng.solve(_symmetric_level(width), "NEGF").noise["L", "L"]
+    step = 1e-4
+    current = ng.solve(
+        _symmetric_level(width, bias=step), "NEGF", counting=False
+    ).current["L"]
+    assert noise == pytest.approx(width / 4, rel=2e-8, abs=0)
+    assert noise == pytest.approx(2 * current / step, rel=2e-8, abs=0)
+
+
+def test_energy_origin_preserves_a_weakly_coupled_stationary_state():
+    def solve(origin):
+        return ng.solve(
+            _symmetric_level(2e-12, origin, 0.02, 0.05), "NEGF", counting=False
+        )
+
+    base, shifted = solve(0.0), solve(10.0)
+    assert shifted.current["L"] == pytest.approx(base.current["L"], rel=1e-11, abs=0)
+    np.testing.assert_allclose(shifted.correlation, base.correlation, rtol=1e-12)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-12])
+def test_resonant_scattering_is_independent_of_energy_units(scale):
+    problem = _symmetric_level(scale, temperature=scale)
+    matrix = ng.scattering_matrix(problem, [0.0, scale])
+    np.testing.assert_allclose(matrix.probability("L", "R"), [1.0, 0.5], rtol=1e-13)
+    np.testing.assert_allclose(matrix.absorption("L"), 0.0, atol=1e-14)
+    np.testing.assert_allclose(scale * ng.greens_function(problem, [0.0])[0, 0, 0], -1j)

@@ -8,7 +8,7 @@ All notable changes to qmeqng are recorded here. The format follows
 
 ## [1.0.0] - 2026-12-08
 
-The first stable release carries forward the solver and Python API from 0.1.3.
+The first stable release builds on 0.1.3 with the solver corrections below.
 It requires Python 3.14 or later and lists Python 3.15 in the package metadata.
 NumPy and SciPy are the runtime dependencies.
 
@@ -42,6 +42,12 @@ NumPy and SciPy are the runtime dependencies.
   how to run the comparisons with its compiled backend.
   [QmeQ cross-check guide](validation/qmeq_crosscheck/README.md)
 - Removed the upper bound on Ruff in both the development environment and CI.
+
+### Fixed
+
+- Resolve narrow resonances in normal-state NEGF counting integrals and
+  preserve transmission and stationary occupations across energy units and
+  shifts of the energy origin.
 
 ## [0.1.3] - 2026-10-26
 
