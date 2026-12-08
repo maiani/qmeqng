@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Namespaced prefix.dev channel
+        required: true
+        default: andmai/science
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  PREFIX_CHANNEL: ${{ inputs.channel || 'andmai/science' }}
+
+jobs:
+  conda:
+    name: Build and test the Conda package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: prefix-dev/setup-pixi@v0.10.1
+        with:
+          pixi-version: latest
+
+      - name: Read package version from the tag
+        run: |
+          version="$(git describe --tags --exact-match | sed 's/^v//')"
+          test -n "$version"
+          echo "QMEQ_NG_PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and test the Conda package
+        run: >-
+          pixi publish
+          --clean
+          --path recipe/recipe.yaml
+          --target-dir "${{ runner.temp }}/qmeq-ng-conda"
+          --build-dir "${{ runner.temp }}/qmeq-ng-pixi-build"
+
+      - name: Test the installed Conda package
+        working-directory: ${{ runner.temp }}
+        run: >-
+          pixi exec
+          --force-reinstall
+          --spec "${{ runner.temp }}"/qmeq-ng-conda/*.conda
+          python -c "import qmeqng; print(qmeqng.__file__)"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qmeq-ng-conda
+          path: ${{ runner.temp }}/qmeq-ng-conda/*.conda
+
+  publish:
+    name: Publish to prefix.dev
+    needs: conda
+    runs-on: ubuntu-24.04
+    # Trusted publishing: prefix.dev exchanges this job's OIDC token for an
+    # upload credential, so no API key is stored. The channel's authorized
+    # source must name this repository and workflow file.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: prefix-dev/setup-pixi@v0.10.1
+        with:
+          pixi-version: latest
+          run-install: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: qmeq-ng-conda
+          path: ${{ runner.temp }}/qmeq-ng-conda
+
+      - name: Upload the Conda package to prefix.dev
+        run: >-
+          pixi upload prefix
+          --channel "$PREFIX_CHANNEL"
+          --skip-existing
+          "${{ runner.temp }}"/qmeq-ng-conda/*.conda
+
+  github-release:
+    name: GitHub release
+    if: github.event_name == 'push'
+    needs: conda
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Build the wheel and sdist
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check dist/*
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Release notes: the changelog section for this version.
+          awk -v v="${TAG#v}" '
+            $0 ~ "^## \\[" v "\\]" {on=1; next}
+            on && /^## \[/ {exit}
+            on {print}' CHANGELOG.md > notes.md
+          flags=""
+          printf '%s' "$TAG" | grep -Eq '(dev|[ab]|rc)[0-9]+$' && flags="--prerelease"
+          gh release create "$TAG" dist/* --title "qmeq-ng ${TAG#v}" \
+            --notes-file notes.md $flags

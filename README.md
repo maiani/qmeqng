@@ -7,17 +7,25 @@ non-equilibrium Green's functions (NEGF).
 
 ## Installation
 
-Use Python 3.14 or later. From the repository root, install into your active
-environment with:
+Use Python 3.14 or later. NumPy and SciPy are the runtime dependencies. The
+distribution is named `qmeq-ng` and the import is `qmeqng`.
+
+From the [prefix.dev](https://prefix.dev) channel, with pixi or conda:
+
+```sh
+pixi workspace channel add https://prefix.dev/andmai/science
+pixi add qmeq-ng
+# or
+conda install -c https://prefix.dev/andmai/science -c conda-forge qmeq-ng
+```
+
+From a [GitHub release](https://github.com/maiani/qmeq-ng/releases), install
+the wheel with `python -m pip install ./qmeq_ng-1.0.0-py3-none-any.whl`. From
+the repository root, install into your active environment with:
 
 ```sh
 python -m pip install .
 ```
-
-If you have the v1.0.0 wheel, you can install it directly with
-`python -m pip install ./qmeq_ng-1.0.0-py3-none-any.whl`. NumPy and SciPy are
-the runtime dependencies. The distribution is named `qmeq-ng` and the import
-is `qmeqng`.
 
 ## Quick start
 

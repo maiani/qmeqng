@@ -54,3 +54,5 @@ htmlcov/
 # Generated bibliography and downloaded arXiv sources. The stable-key list in
 # docs/references.md is the source of truth; this is rebuilt from it by
 bibliography/
+.pixi/
+pixi.lock

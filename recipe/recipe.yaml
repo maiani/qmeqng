@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json
+
+context:
+  version: ${{ env.get("QMEQ_NG_PACKAGE_VERSION") }}
+
+package:
+  name: qmeq-ng
+  version: ${{ version }}
+
+source:
+  path: ..
+  use_gitignore: true
+
+build:
+  number: 0
+  noarch: python
+  # The version is the git state, which is not in the build sandbox: pin it to
+  # the release version instead.
+  script:
+    - SETUPTOOLS_SCM_PRETEND_VERSION=${{ version }} python -m pip install . --no-deps --no-build-isolation -vv
+
+requirements:
+  host:
+    - python >=3.14
+    - pip
+    - setuptools >=77
+    - setuptools-scm >=8
+  run:
+    - python >=3.14
+    - numpy >=2.2
+    - scipy >=1.15
+
+tests:
+  - package_contents:
+      site_packages:
+        - qmeqng
+  - python:
+      imports:
+        - qmeqng
+      pip_check: true
+
+about:
+  homepage: https://github.com/maiani/qmeq-ng
+  repository: https://github.com/maiani/qmeq-ng
+  documentation: https://github.com/maiani/qmeq-ng/tree/main/docs
+  license: MIT
+  license_file: LICENSE.md
+  summary: Quantum master equation kernels with full counting statistics

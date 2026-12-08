@@ -24,6 +24,9 @@ NumPy and SciPy are the runtime dependencies.
   [Equations and source](docs/references.md#maianietal2026)
 - Adopted `rumdl` for local Markdown formatting and CI linting.
 - Enforced `ruff format` for Python sources and Markdown code blocks in CI.
+- Added a Conda recipe and a release workflow. A version tag builds the
+  `noarch` package and publishes it to the prefix.dev channel `andmai/science`,
+  then attaches the wheel and sdist to a GitHub release.
 
 ### Changed
 

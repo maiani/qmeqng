@@ -90,3 +90,9 @@ include = ["src"]
 # The version is the git state: "X.Y.devN+g<hash>" between releases and "X.Y.Z"
 # on a commit tagged vX.Y.Z. It is written here at build time.
 version_file = "src/qmeqng/_version.py"
+
+# Only here so that `pixi publish` can build recipe/recipe.yaml for the
+# prefix.dev channel; the package is pure Python (noarch).
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
