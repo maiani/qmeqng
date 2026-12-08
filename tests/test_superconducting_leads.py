@@ -6,6 +6,7 @@ the z axis is taken into the couplings, and that is legitimate only because the
 rotation leaves the normal part of the lead and the singlet gap unchanged, which
 is asserted here rather than assumed.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -17,11 +18,13 @@ from qmeqng.fockspace import FockSpace
 from qmeqng.zeeman import field_vector, spin_frame
 from qmeqng.system import Channel, SuperconductingChannel, System, SystemError
 
-PAULI = np.array([
-    [[0.0, 1.0], [1.0, 0.0]],
-    [[0.0, -1.0j], [1.0j, 0.0]],
-    [[1.0, 0.0], [0.0, -1.0]],
-])
+PAULI = np.array(
+    [
+        [[0.0, 1.0], [1.0, 0.0]],
+        [[0.0, -1.0j], [1.0j, 0.0]],
+        [[1.0, 0.0], [0.0, -1.0]],
+    ]
+)
 SINGLET = np.array([[0.0, 1.0], [-1.0, 0.0]])  # i sigma_y
 
 UP = {"a.up": 0.2, "b.up": 0.1j}
@@ -46,8 +49,12 @@ def hamiltonian(space):
 
 def _superconductor(delta=0.4 * np.exp(0.7j), zeeman=0.06):
     return SuperconductingChannel(
-        names=("S.up", "S.dn"), mu=0.0, temperature=0.05,
-        coupling=(UP, DN), delta=delta, zeeman=zeeman,
+        names=("S.up", "S.dn"),
+        mu=0.0,
+        temperature=0.05,
+        coupling=(UP, DN),
+        delta=delta,
+        zeeman=zeeman,
     )
 
 
@@ -71,7 +78,8 @@ def test_the_components_are_channels_to_the_kernels(space, hamiltonian):
 
 
 def test_the_gap_is_stored_antisymmetric_and_the_split_on_the_first(
-    space, hamiltonian,
+    space,
+    hamiltonian,
 ):
     delta = 0.4 * np.exp(0.7j)
     system = System.from_hamiltonian(
@@ -95,19 +103,26 @@ def test_a_zero_gap_is_a_normal_system_exactly(space, hamiltonian):
     np.testing.assert_array_equal(system.amplitudes, plain.amplitudes)
 
 
-@pytest.mark.parametrize("change, message", [
-    ({"names": ("S", "S")}, "distinct names"),
-    ({"names": ("S.up", "S.dn", "S.x")}, "exactly two components"),
-    ({"delta": 0.0, "zeeman": 0.1}, "no gap"),
-    ({"zeeman": 0.1j}, "real and finite"),
-    ({"delta": complex(np.inf, 0.0)}, "finite"),
-    ({"coupling": (UP, {})}, "couples to no mode"),
-    ({"temperature": 0.0}, "temperature"),
-])
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"names": ("S", "S")}, "distinct names"),
+        ({"names": ("S.up", "S.dn", "S.x")}, "exactly two components"),
+        ({"delta": 0.0, "zeeman": 0.1}, "no gap"),
+        ({"zeeman": 0.1j}, "real and finite"),
+        ({"delta": complex(np.inf, 0.0)}, "finite"),
+        ({"coupling": (UP, {})}, "couples to no mode"),
+        ({"temperature": 0.0}, "temperature"),
+    ],
+)
 def test_a_superconducting_channel_refuses_what_it_cannot_mean(change, message):
     arguments = dict(
-        names=("S.up", "S.dn"), mu=0.0, temperature=0.05,
-        coupling=(UP, DN), delta=0.4, zeeman=0.0,
+        names=("S.up", "S.dn"),
+        mu=0.0,
+        temperature=0.05,
+        coupling=(UP, DN),
+        delta=0.4,
+        zeeman=0.0,
     )
     arguments.update(change)
     with pytest.raises(SystemError, match=message):
@@ -124,7 +139,8 @@ def _bare(n_channels, pairing, band_offset, mu=None, temperature=None):
         amplitudes=amplitudes,
         mu=np.zeros(n_channels) if mu is None else np.asarray(mu, dtype=float),
         temperature=(
-            np.full(n_channels, 0.05) if temperature is None
+            np.full(n_channels, 0.05)
+            if temperature is None
             else np.asarray(temperature, dtype=float)
         ),
         channel_names=tuple(f"c{index}" for index in range(n_channels)),
@@ -145,14 +161,17 @@ def test_two_superconductors_at_one_mu_are_accepted():
     assert system.superconducting
 
 
-@pytest.mark.parametrize("arguments, message", [
-    ((2, np.array([[0, 0.3], [0.3, 0]]), np.zeros(2)), "antisymmetric"),
-    ((2, np.zeros((2, 2)), np.zeros(2)), "all-zero"),
-    ((2, None, np.zeros(2)), "without pairing"),
-    ((2, _pair(2, (0, 1, 0.3)), None), "need band_offset"),
-    ((3, _pair(3, (0, 1, 0.3)), np.array([0.0, 0.0, 0.1])), "unpaired"),
-    ((2, _pair(2, (0, 1, np.nan)), np.zeros(2)), "finite"),
-])
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ((2, np.array([[0, 0.3], [0.3, 0]]), np.zeros(2)), "antisymmetric"),
+        ((2, np.zeros((2, 2)), np.zeros(2)), "all-zero"),
+        ((2, None, np.zeros(2)), "without pairing"),
+        ((2, _pair(2, (0, 1, 0.3)), None), "need band_offset"),
+        ((3, _pair(3, (0, 1, 0.3)), np.array([0.0, 0.0, 0.1])), "unpaired"),
+        ((2, _pair(2, (0, 1, np.nan)), np.zeros(2)), "finite"),
+    ],
+)
 def test_the_pairing_contract_is_enforced(arguments, message):
     with pytest.raises(SystemError, match=message):
         _bare(*arguments)
@@ -178,7 +197,9 @@ def test_superconductors_at_different_mu_are_described_and_not_solved():
     """The AC Josephson effect: well defined, time dependent, no stationary
     state. The System holds it; every stationary method says why it cannot."""
     system = _bare(
-        4, _pair(4, (0, 1, 0.3), (2, 3, 0.3)), np.zeros(4),
+        4,
+        _pair(4, (0, 1, 0.3), (2, 3, 0.3)),
+        np.zeros(4),
         mu=[0.0, 0.0, 0.1, 0.1],
     )
     for method in ("RTD1", "NEGF"):
@@ -196,8 +217,12 @@ def test_a_rescaled_coupling_keeps_the_gap():
 # -- the high-level lead ------------------------------------------------------
 def _lead(**changes):
     arguments = dict(
-        name="S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j},
-        spinful=True, delta=0.4 * np.exp(0.7j),
+        name="S",
+        mu=0.0,
+        temperature=0.05,
+        coupling={"a": 0.2, "b": 0.1j},
+        spinful=True,
+        delta=0.4 * np.exp(0.7j),
     )
     arguments.update(changes)
     return ng.Lead(**arguments)
@@ -229,23 +254,32 @@ def test_a_field_without_a_gap_is_refused():
 
 
 def test_a_field_along_z_is_not_rotated_and_keeps_its_sign():
-    normal = ng.Lead("S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j}, spinful=True)
+    normal = ng.Lead(
+        "S", mu=0.0, temperature=0.05, coupling={"a": 0.2, "b": 0.1j}, spinful=True
+    )
     (channel,) = _lead(zeeman=-0.2).channels()
     assert channel.zeeman == -0.2
     for component, plain in zip(channel.channels(), normal.channels(), strict=True):
         assert component.coupling == plain.coupling
 
 
-@pytest.mark.parametrize("field", [
-    (0.1, 0.0, 0.0), (0.0, -0.3, 0.1), (0.2, 0.1, -0.4), (1e-4, 0.0, -1.0),
-])
+@pytest.mark.parametrize(
+    "field",
+    [
+        (0.1, 0.0, 0.0),
+        (0.0, -0.3, 0.1),
+        (0.2, 0.1, -0.4),
+        (1e-4, 0.0, -1.0),
+    ],
+)
 def test_the_spin_frame_diagonalises_the_field_with_determinant_one(field):
     field = np.asarray(field)
     rotation, splitting = spin_frame(field)
     assert np.isclose(np.linalg.det(rotation), 1.0, atol=1e-14)
     np.testing.assert_allclose(
         rotation @ np.diag([splitting, -splitting]) @ rotation.conj().T,
-        np.einsum("i,ijk->jk", field, PAULI), atol=1e-14,
+        np.einsum("i,ijk->jk", field, PAULI),
+        atol=1e-14,
     )
     # The singlet gap keeps its phase in the rotated components.
     np.testing.assert_allclose(rotation.T @ SINGLET @ rotation, SINGLET, atol=1e-14)
@@ -260,7 +294,8 @@ def test_the_rotation_leaves_the_normal_part_of_the_lead_unchanged():
             component.amplitude_vector(space)
             for channel in lead.channels()
             for component in (
-                channel.channels() if isinstance(channel, SuperconductingChannel)
+                channel.channels()
+                if isinstance(channel, SuperconductingChannel)
                 else (channel,)
             )
         ]
@@ -291,7 +326,9 @@ def test_hubbard_wires_a_superconducting_lead():
 
 def test_a_normal_model_carries_no_pairing():
     dot = ng.Hubbard(sites=["a"], spinful=True, energy=0.1, zeeman=0.02)
-    system = dot.wire([ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True)])
+    system = dot.wire(
+        [ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True)]
+    )
     assert system.pairing is None and system.band_offset is None
 
 
@@ -299,10 +336,12 @@ def test_a_normal_model_carries_no_pairing():
 @pytest.fixture
 def paired_system():
     dot = ng.Hubbard(sites=["a"], spinful=True, energy=0.1, zeeman=0.02)
-    return dot.wire([
-        _lead(coupling={"a": 0.1}),
-        ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True),
-    ])
+    return dot.wire(
+        [
+            _lead(coupling={"a": 0.1}),
+            ng.Lead("N", mu=0.2, temperature=0.05, coupling={"a": 0.1}, spinful=True),
+        ]
+    )
 
 
 @pytest.mark.parametrize("method", ["RTD1", "RTD2", "Davies", "ULE", "Redfield"])

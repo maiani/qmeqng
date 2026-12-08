@@ -26,6 +26,7 @@ phase. It showed up here as a single-level dot agreeing to ``1e-16`` and a
 two-level dot with complex couplings disagreeing by 40 per cent. That is the
 whole argument for owning two implementations rather than one.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -78,28 +79,29 @@ def two_level(hop: complex, interaction: float, couplings: dict[str, list]):
         )
     dot = annihilation_operators(2)
     number = [operator.T @ operator for operator in dot]
-    matrix = (
-        0.31 * number[0]
-        - 0.19 * number[1]
-        + interaction * number[0] @ number[1]
-    )
+    matrix = 0.31 * number[0] - 0.19 * number[1] + interaction * number[0] @ number[1]
     if hop:
-        matrix = (
-            matrix
-            + hop * dot[0].T @ dot[1]
-            + np.conj(hop) * dot[1].T @ dot[0]
-        )
+        matrix = matrix + hop * dot[0].T @ dot[1] + np.conj(hop) * dot[1].T @ dot[0]
     return space, hamiltonian, matrix
 
 
 def compare(
-    space, hamiltonian, matrix, couplings, potentials, temperature,
-    n_dot_modes=2, lead=LEAD, laplace=LAPLACE,
+    space,
+    hamiltonian,
+    matrix,
+    couplings,
+    potentials,
+    temperature,
+    n_dot_modes=2,
+    lead=LEAD,
+    laplace=LAPLACE,
 ) -> float:
     """Largest relative difference between the two first-order kernels."""
     channels = [
         ng.Channel(
-            name, mu=potentials[name], temperature=temperature,
+            name,
+            mu=potentials[name],
+            temperature=temperature,
             coupling=dict(zip(space.modes, couplings[name], strict=True)),
         )
         for name in couplings
@@ -119,9 +121,7 @@ def compare(
         temperature=temperature,
     )
     exact = in_pair_basis(model.self_energy(2, laplace), system, basis)
-    return float(
-        np.abs(kernel - exact).max() / max(np.abs(exact).max(), 1e-300)
-    )
+    return float(np.abs(kernel - exact).max() / max(np.abs(exact).max(), 1e-300))
 
 
 def test_a_single_level_agrees():
@@ -131,8 +131,13 @@ def test_a_single_level_agrees():
     dot = annihilation_operators(1)
     matrix = 0.31 * (dot[0].T @ dot[0])
     relative = compare(
-        space, hamiltonian, matrix,
-        {"L": [0.9]}, {"L": 0.45}, 0.7, n_dot_modes=1,
+        space,
+        hamiltonian,
+        matrix,
+        {"L": [0.9]},
+        {"L": 0.45},
+        0.7,
+        n_dot_modes=1,
     )
     assert relative < 1e-12, relative
 
@@ -140,18 +145,18 @@ def test_a_single_level_agrees():
 @pytest.mark.parametrize(
     "label, hop, interaction, couplings",
     [
-        ("no hopping, no interaction", 0.0, 0.0,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
-        ("interacting", 0.0, 0.8,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
-        ("hybridised and interacting", 0.17, 0.8,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
-        ("complex hopping, real couplings", 0.17 + 0.09j, 0.8,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("no hopping, no interaction", 0.0, 0.0, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("interacting", 0.0, 0.8, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("hybridised and interacting", 0.17, 0.8, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        (
+            "complex hopping, real couplings",
+            0.17 + 0.09j,
+            0.8,
+            {"L": [0.9, 0.5], "R": [0.4, 1.0]},
+        ),
         # The one that found the conjugation error. A loop phase needs both a
         # complex hop and complex couplings, and only this row has both.
-        ("flux", 0.17 + 0.09j, 0.8,
-         {"L": [0.9, 0.35 + 0.2j], "R": [0.4 - 0.25j, 1.0]}),
+        ("flux", 0.17 + 0.09j, 0.8, {"L": [0.9, 0.35 + 0.2j], "R": [0.4 - 0.25j, 1.0]}),
     ],
 )
 def test_the_first_order_kernel_is_the_finite_mode_self_energy(
@@ -166,15 +171,18 @@ def test_the_first_order_kernel_is_the_finite_mode_self_energy(
 
 
 @pytest.mark.parametrize("temperature, laplace", [(0.4, 0.9), (1.1, 0.3)])
-def test_it_holds_at_other_temperatures_and_laplace_arguments(
-    temperature, laplace
-):
+def test_it_holds_at_other_temperatures_and_laplace_arguments(temperature, laplace):
     """Neither ``T`` nor ``z`` is absorbed into the normalisation anywhere."""
     couplings = {"L": [0.9, 0.35 + 0.2j], "R": [0.4 - 0.25j, 1.0]}
     space, hamiltonian, matrix = two_level(0.17 + 0.09j, 0.8, couplings)
     relative = compare(
-        space, hamiltonian, matrix, couplings, {"L": 0.45, "R": -0.35},
-        temperature, laplace=laplace,
+        space,
+        hamiltonian,
+        matrix,
+        couplings,
+        {"L": 0.45, "R": -0.35},
+        temperature,
+        laplace=laplace,
     )
     assert relative < 1e-12, relative
 
@@ -194,7 +202,12 @@ def test_a_non_thermal_occupation_is_carried_through():
         occupations=np.array([0.31, 0.77, 0.12]),
     )
     relative = compare(
-        space, hamiltonian, matrix, couplings, {"L": 0.45, "R": -0.35}, 0.7,
+        space,
+        hamiltonian,
+        matrix,
+        couplings,
+        {"L": 0.45, "R": -0.35},
+        0.7,
         lead=lead,
     )
     assert relative < 1e-12, relative
@@ -215,7 +228,9 @@ def test_the_comparison_can_fail():
     }
     channels = [
         ng.Channel(
-            name, mu={"L": 0.45, "R": -0.35}[name], temperature=0.7,
+            name,
+            mu={"L": 0.45, "R": -0.35}[name],
+            temperature=0.7,
             coupling=dict(zip(space.modes, reversed_couplings[name], strict=True)),
         )
         for name in reversed_couplings
@@ -227,7 +242,9 @@ def test_the_comparison_can_fail():
             system, basis, np.arange(basis.n_populations, basis.size)
         ).total
     model = brute_force_model(
-        dot_hamiltonian=matrix, n_dot_modes=2, lead=LEAD,
+        dot_hamiltonian=matrix,
+        n_dot_modes=2,
+        lead=LEAD,
         chemical_potentials=[0.45, -0.35],
         couplings=[np.asarray(couplings[name]) for name in couplings],
         temperature=0.7,

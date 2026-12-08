@@ -20,6 +20,7 @@ The rest is structural: at ``U = 0`` the slow poles are exact in closed form,
 the memory must not move them; the stationary ``0`` survives; the defaults
 follow the order.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -50,11 +51,20 @@ def factor(gamma):
 
 
 def system(epsilon, interaction, bias, temperature):
-    dot = ng.Hubbard(sites=("p", "m"), energy=epsilon,
-                     interaction={("p", "m"): interaction}, spinful=False)
+    dot = ng.Hubbard(
+        sites=("p", "m"),
+        energy=epsilon,
+        interaction={("p", "m"): interaction},
+        spinful=False,
+    )
     leads = [
-        ng.Lead(f"{name}{index}", mu=mu, temperature=temperature,
-                coupling={"p": row[0], "m": row[1]}, spinful=False)
+        ng.Lead(
+            f"{name}{index}",
+            mu=mu,
+            temperature=temperature,
+            coupling={"p": row[0], "m": row[1]},
+            spinful=False,
+        )
         for name, gamma, mu in (("L", GAMMA_L, bias / 2), ("R", GAMMA_R, -bias / 2))
         for index, row in enumerate(factor(gamma))
     ]
@@ -65,8 +75,11 @@ def fermi_integral(w, temperature, upper):
     """``int f(e) / (w - e) de`` on a flat band, continued from Im w >< 0."""
     beta = 1.0 / temperature
     sign = 1.0 if upper else -1.0
-    return (np.log(beta * BAND / (2 * np.pi))
-            - digamma(0.5 + sign * beta * w / (2j * np.pi)) - sign * 0.5j * np.pi)
+    return (
+        np.log(beta * BAND / (2 * np.pi))
+        - digamma(0.5 + sign * beta * w / (2j * np.pi))
+        - sign * 0.5j * np.pi
+    )
 
 
 def born_kernel(z, epsilon, interaction, bias, temperature):
@@ -81,7 +94,9 @@ def born_kernel(z, epsilon, interaction, bias, temperature):
         p_minus, q_minus = 1j * up, 1j * (-1j * np.pi - up)
         p_plus, q_plus = -1j * low, -1j * (1j * np.pi - low)
         for row in factor(gamma) / np.sqrt(2 * np.pi):
-            weights.append((row[0] * D0 + row[1] * D1, p_minus, q_minus, p_plus, q_plus))
+            weights.append(
+                (row[0] * D0 + row[1] * D1, p_minus, q_minus, p_plus, q_plus)
+            )
     matrix = np.zeros((len(PHYSICAL), len(PHYSICAL)), dtype=complex)
     for column, (i, j) in enumerate(PHYSICAL):
         rho = np.zeros((4, 4), dtype=complex)
@@ -89,8 +104,12 @@ def born_kernel(z, epsilon, interaction, bias, temperature):
         out = -1j * (energy[:, None] * rho - rho * energy[None, :])
         for a, p_minus, q_minus, p_plus, q_plus in weights:
             ad = a.conj().T
-            for left, y, sign in ((ad, (a @ rho) * q_minus, -1), (a, (ad @ rho) * p_plus, -1),
-                                  (ad, (rho @ a) * p_minus, 1), (a, (rho @ ad) * q_plus, 1)):
+            for left, y, sign in (
+                (ad, (a @ rho) * q_minus, -1),
+                (a, (ad @ rho) * p_plus, -1),
+                (ad, (rho @ a) * p_minus, 1),
+                (a, (rho @ ad) * q_plus, 1),
+            ):
                 out += sign * (left @ y - y @ left)
         for row, (bra, ket) in enumerate(PHYSICAL):
             matrix[row, column] = out[bra, ket]
@@ -100,8 +119,10 @@ def born_kernel(z, epsilon, interaction, bias, temperature):
 def same_set(a, b):
     """The larger of the two directed Hausdorff distances between spectra."""
     a, b = np.asarray(a), np.asarray(b)
-    return max(np.max(np.min(np.abs(a[:, None] - b[None, :]), axis=1)),
-               np.max(np.min(np.abs(b[:, None] - a[None, :]), axis=1)))
+    return max(
+        np.max(np.min(np.abs(a[:, None] - b[None, :]), axis=1)),
+        np.max(np.min(np.abs(b[:, None] - a[None, :]), axis=1)),
+    )
 
 
 KEEP = ng.RTD(order=1, coherences="keep")
@@ -120,9 +141,7 @@ def test_memory_poles_use_the_true_laplace_derivative(point):
     step = 1e-6
     derivative = (born_kernel(step, *point) - born_kernel(-step, *point)) / (2 * step)
     k0 = born_kernel(0.0, *point)
-    expected = np.linalg.eigvals(
-        np.linalg.solve(np.eye(len(k0)) - derivative, k0)
-    )
+    expected = np.linalg.eigvals(np.linalg.solve(np.eye(len(k0)) - derivative, k0))
     spectrum = ng.relaxation_spectrum(system(*point), KEEP, memory=True)
     assert same_set(spectrum.eigenvalues, expected) < 1e-10
     # And the memory is not negligible here, so the check has teeth.
@@ -135,8 +154,9 @@ def test_noninteracting_poles_are_exact_with_memory(bias):
     g = np.linalg.eigvalsh(GAMMA_L + GAMMA_R)
     exact = [0.0, -g[0], -g[1], -(g[0] + g[1]) / 2, -(g[0] + g[1])]
     for memory in (False, True):
-        spectrum = ng.relaxation_spectrum(system(-0.3, 0.0, bias, 0.05), "RTD2",
-                                          memory=memory)
+        spectrum = ng.relaxation_spectrum(
+            system(-0.3, 0.0, bias, 0.05), "RTD2", memory=memory
+        )
         assert same_set(spectrum.eigenvalues, exact) < 1e-12
 
 

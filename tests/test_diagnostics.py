@@ -6,6 +6,7 @@ corrupting a result, because a genuine violation would be a bug elsewhere and
 could not be summoned on demand; the two domain screens are driven by real
 operating points, because those fail on their own.
 """
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -28,9 +29,9 @@ from qmeqng.diagnostics import (
 def _with_density(result, density):
     """The same result with its density matrix replaced, to break a screen."""
     return replace(
-        result, state=StationaryState(result.system, density, result.escape_rates),
+        result,
+        state=StationaryState(result.system, density, result.escape_rates),
     )
-
 
 
 @pytest.fixture(scope="module")
@@ -130,10 +131,14 @@ def test_the_covariance_screens_are_absent_without_counting():
 def test_the_conservation_screens_are_absent_for_arbitrary_counters():
     """There is no law that says a spin current sums to zero over counters."""
     system = systems.interacting_dot(scale=0.02)
-    result = solve(system, "RTD2", counters={
-        "charge": {name: 1.0 for name in system.channel_names if "L" in name},
-        "spin": {"L.up": +0.5, "L.dn": -0.5},
-    })
+    result = solve(
+        system,
+        "RTD2",
+        counters={
+            "charge": {name: 1.0 for name in system.channel_names if "L" in name},
+            "spin": {"L.up": +0.5, "L.dn": -0.5},
+        },
+    )
     diagnostics = result.diagnostics
     assert diagnostics.current_imbalance is None
     assert diagnostics.covariance_row_sum is None
@@ -159,8 +164,7 @@ def test_a_small_splitting_is_reported_only_when_coherences_are_eliminated():
     assert strict.eliminated_coherences > 0
     assert strict.diagnostics.min_gap_ratio < 5.0
     assert any(
-        "same-charge splitting" in line
-        for line in strict.diagnostics.problems()
+        "same-charge splitting" in line for line in strict.diagnostics.problems()
     )
 
     retained = solve(system, RTD(order=2, coherences="keep"))
@@ -170,8 +174,7 @@ def test_a_small_splitting_is_reported_only_when_coherences_are_eliminated():
         strict.diagnostics.min_gap_ratio, rel=1e-9
     )
     assert not any(
-        "same-charge splitting" in line
-        for line in retained.diagnostics.problems()
+        "same-charge splitting" in line for line in retained.diagnostics.problems()
     )
 
 
@@ -216,8 +219,9 @@ def test_an_undriven_degenerate_pair_is_not_reported():
     """A spin doublet at zero field is exactly degenerate, but spin-conserving
     leads never drive the coherence between its two states, so dropping it
     loses nothing -- and the most ordinary model there is must not be flagged."""
-    system = systems.anderson_dot(level=-0.5, splitting=0.0, charging=4.0,
-                                  bias=0.4, temperature=0.1, gamma=0.02)
+    system = systems.anderson_dot(
+        level=-0.5, splitting=0.0, charging=4.0, bias=0.4, temperature=0.1, gamma=0.02
+    )
     result = solve(system, DROPPING_RTD1, counting=False)
     assert result.dropped_coherences > 0
     assert result.dropped_coherence_weight == 0.0
@@ -233,12 +237,26 @@ def test_a_conserved_quantity_hidden_by_dropping_coherences_is_reported():
     current -- which only its diagnostics can then flag."""
     import qmeqng as ng
 
-    hopping = {("s1", "s2"): 0.3, ("s2", "s3"): 0.3, ("s3", "s4"): 0.3, ("s4", "s1"): 0.3}
-    ring = ng.Hubbard(sites=("s1", "s2", "s3", "s4"), energy=-0.5, hopping=hopping, spinful=False)
-    leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.05, coupling={"s1": 0.06}, spinful=False),
-        ng.Lead("R", mu=0.0, temperature=0.05, coupling={"s3": 0.06}, spinful=False),
-    ], bias=0.4)
+    hopping = {
+        ("s1", "s2"): 0.3,
+        ("s2", "s3"): 0.3,
+        ("s3", "s4"): 0.3,
+        ("s4", "s1"): 0.3,
+    }
+    ring = ng.Hubbard(
+        sites=("s1", "s2", "s3", "s4"), energy=-0.5, hopping=hopping, spinful=False
+    )
+    leads = ng.biased(
+        [
+            ng.Lead(
+                "L", mu=0.0, temperature=0.05, coupling={"s1": 0.06}, spinful=False
+            ),
+            ng.Lead(
+                "R", mu=0.0, temperature=0.05, coupling={"s3": 0.06}, spinful=False
+            ),
+        ],
+        bias=0.4,
+    )
     system = ring.wire(leads)
     for method in ("Redfield", "RTD1"):
         with pytest.raises(ng.StationaryStateError):
@@ -252,8 +270,11 @@ def test_the_dropped_weight_falls_as_the_splitting_opens():
     """A driven coherence settles at about ``Gamma / splitting`` of the
     populations, which is what lets it share the gap condition's threshold."""
     weights = [
-        solve(systems.quasi_degenerate(splitting=splitting, scale=0.05),
-              DROPPING_RTD1, counting=False).dropped_coherence_weight
+        solve(
+            systems.quasi_degenerate(splitting=splitting, scale=0.05),
+            DROPPING_RTD1,
+            counting=False,
+        ).dropped_coherence_weight
         for splitting in (1.0e-4, 1.0e-2, 1.0e-1)
     ]
     assert weights[0] > weights[1] > weights[2]
@@ -269,8 +290,7 @@ def test_a_gkls_generator_eliminates_nothing():
 
 def test_the_limits_are_arguments_not_constants(clean):
     """A caller caching a reference key wants a stricter bound than a sweep."""
-    diagnostics = _with_density(clean, _slightly_negative(clean.density)
-    ).diagnostics
+    diagnostics = _with_density(clean, _slightly_negative(clean.density)).diagnostics
     assert diagnostics.problems() == []
     assert diagnostics.problems(max_negativity=1.0e-9) != []
     with pytest.raises(DomainError, match="physical region"):
@@ -303,19 +323,25 @@ def test_the_splitting_ratio_matches_the_retention_comparison():
     basis = PairBasis.from_charges(system.charges)
     for threshold in (0.5 * ratio, 2.0 * ratio):
         keep = retention_mask(
-            basis, system.energies, result.escape_rates,
-            mode="auto", threshold=threshold,
+            basis,
+            system.energies,
+            result.escape_rates,
+            mode="auto",
+            threshold=threshold,
         )
-        retains_something = bool(keep[basis.n_populations:].any())
+        retains_something = bool(keep[basis.n_populations :].any())
         assert retains_something == (threshold > ratio)
 
 
 def test_a_system_with_no_coherences_has_an_unbounded_ratio():
     """No charge sector holds two states, so there is no ratio to bound."""
     system = systems.single_level().at(1.0)
-    assert splitting_over_broadening(
-        system.energies, system.charges, np.ones(system.n_states)
-    ) == np.inf
+    assert (
+        splitting_over_broadening(
+            system.energies, system.charges, np.ones(system.n_states)
+        )
+        == np.inf
+    )
 
 
 def test_every_field_is_reachable_from_a_solve(clean):

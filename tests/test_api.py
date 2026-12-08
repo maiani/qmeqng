@@ -3,6 +3,7 @@
 Each of these corresponds to a numbered friction point in QmeQ's API that the
 design set out to remove, so each is a promise this package makes and can break.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -140,21 +141,25 @@ def test_counting_can_be_skipped_and_then_there_is_no_noise(system):
 
 
 def test_the_result_says_how_many_coherences_it_retained(system):
-    assert ng.solve(
-        system, ng.RTD(order=2, coherences="eliminate"), counting=False
-    ).retained_coherences == 0
-    assert ng.solve(
-        system, ng.RTD(order=2, coherences="keep"), counting=False
-    ).retained_coherences == 2
+    assert (
+        ng.solve(
+            system, ng.RTD(order=2, coherences="eliminate"), counting=False
+        ).retained_coherences
+        == 0
+    )
+    assert (
+        ng.solve(
+            system, ng.RTD(order=2, coherences="keep"), counting=False
+        ).retained_coherences
+        == 2
+    )
 
 
 def test_redfield_is_a_name_for_a_configuration_not_a_second_implementation(
     system,
 ):
     named = ng.solve(system, "Redfield", counting=False)
-    spelled = ng.solve(
-        system, ng.RTD(order=1, coherences="keep"), counting=False
-    )
+    spelled = ng.solve(system, ng.RTD(order=1, coherences="keep"), counting=False)
     assert named.current["c0"] == pytest.approx(spelled.current["c0"], rel=1e-14)
     assert (named.method, spelled.method) == ("Redfield", "RTD1")
 
@@ -186,13 +191,11 @@ def test_a_degenerate_spectrum_is_told_what_to_do_about_it():
     drops the one about retaining coherences when they were already retained.
     """
     space = ng.FockSpace(["up", "dn"])
-    hamiltonian = (
-        -1.2 * (space.n("up") + space.n("dn"))
-        + 4.0 * space.n("up") * space.n("dn")
-    )
+    hamiltonian = -1.2 * (space.n("up") + space.n("dn")) + 4.0 * space.n(
+        "up"
+    ) * space.n("dn")
     channels = [
-        ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.05,
-                   coupling={spin: 0.1})
+        ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.05, coupling={spin: 0.1})
         for lead, mu in (("L", +0.15), ("R", -0.15))
         for spin in ("up", "dn")
     ]
@@ -214,10 +217,27 @@ def test_a_degenerate_spectrum_is_told_what_to_do_about_it():
 
 def test_the_public_names_are_the_documented_ones():
     for name in (
-        "Channel", "Davies", "FockSpace", "Hubbard", "Kernel", "Lead",
-        "MethodError", "Operator", "PairBasis", "RTD", "Redfield", "Result",
-        "System", "SystemError", "ULE", "biased", "channels_of", "counters_of",
-        "dark_mode_number", "solve", "spin_orbital_names",
+        "Channel",
+        "Davies",
+        "FockSpace",
+        "Hubbard",
+        "Kernel",
+        "Lead",
+        "MethodError",
+        "Operator",
+        "PairBasis",
+        "RTD",
+        "Redfield",
+        "Result",
+        "System",
+        "SystemError",
+        "ULE",
+        "biased",
+        "channels_of",
+        "counters_of",
+        "dark_mode_number",
+        "solve",
+        "spin_orbital_names",
     ):
         assert hasattr(ng, name), name
     assert sorted(ng.__all__) == sorted(set(ng.__all__))

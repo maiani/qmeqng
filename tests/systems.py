@@ -9,6 +9,7 @@ outside, by published closed forms rather than by a solver -- see
 ``test_analytic_oracles.py``, and :func:`spin_valve` and :func:`anderson_dot`
 below, which exist for exactly that.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -31,7 +32,7 @@ class Noninteracting:
     space: FockSpace
     hamiltonian: object
     single_particle: np.ndarray
-    coupling: np.ndarray          # (n_channels, n_modes)
+    coupling: np.ndarray  # (n_channels, n_modes)
     mu: np.ndarray
     temperature: np.ndarray
 
@@ -62,10 +63,8 @@ def _quadratic(space: FockSpace, single_particle: np.ndarray):
     modes = list(space.modes)
     return sum(
         (
-            single_particle[i, j] * (
-                space.n(modes[i]) if i == j
-                else space.transfer(modes[i], modes[j])
-            )
+            single_particle[i, j]
+            * (space.n(modes[i]) if i == j else space.transfer(modes[i], modes[j]))
             for i in range(len(modes))
             for j in range(len(modes))
         ),
@@ -132,8 +131,12 @@ def two_levels(
 
 
 def degenerate_pair(
-    splitting: float = 0.0, *, phases: bool = False, gate: float = 0.15,
-    bias: float = 1.2, temperature=0.5,
+    splitting: float = 0.0,
+    *,
+    phases: bool = False,
+    gate: float = 0.15,
+    bias: float = 1.2,
+    temperature=0.5,
 ) -> Noninteracting:
     """Two levels split by ``splitting``, both reached by both leads.
 
@@ -178,7 +181,9 @@ def degenerate_pair(
 
 
 def rotate_modes(
-    model: Noninteracting, angle: float, phase: float,
+    model: Noninteracting,
+    angle: float,
+    phase: float,
 ) -> Noninteracting:
     """The same dot in a rotated single-particle basis.
 
@@ -188,10 +193,13 @@ def rotate_modes(
     coherence blocks that needs no reference solver.
     """
     cos, sin = np.cos(angle), np.sin(angle)
-    unitary = np.array([
-        [cos, -sin * np.exp(1j * phase)],
-        [sin * np.exp(-1j * phase), cos],
-    ], dtype=complex)
+    unitary = np.array(
+        [
+            [cos, -sin * np.exp(1j * phase)],
+            [sin * np.exp(-1j * phase), cos],
+        ],
+        dtype=complex,
+    )
     single_particle = unitary.conj().T @ model.single_particle @ unitary
     return replace(
         model,
@@ -222,7 +230,9 @@ def time_reversed(model: Noninteracting) -> Noninteracting:
 
 
 def three_leads(
-    *, phases: bool = True, temperature=(0.40, 0.65, 0.95),
+    *,
+    phases: bool = True,
+    temperature=(0.40, 0.65, 0.95),
 ) -> Noninteracting:
     """Two levels, three leads, three temperatures, complex amplitudes.
 
@@ -241,9 +251,7 @@ def three_leads(
     space = FockSpace(["a", "b"])
     energies = np.array([0.35, -0.22])
     hop = 0.18 + (0.11j if phases else 0.0)
-    coupling = np.array(
-        [[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex
-    )
+    coupling = np.array([[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex)
     if phases:
         coupling[0, 1] *= np.exp(0.7j)
         coupling[1, 0] *= np.exp(-0.4j)
@@ -325,10 +333,18 @@ def serial_double_dot(
         + charging * space.n("a") * space.n("b")
     )
     channels = [
-        Channel("L", mu=+0.5 * bias, temperature=temperature,
-                coupling={"a": np.sqrt(gamma_left)}),
-        Channel("R", mu=-0.5 * bias, temperature=temperature,
-                coupling={"b": np.sqrt(gamma_right)}),
+        Channel(
+            "L",
+            mu=+0.5 * bias,
+            temperature=temperature,
+            coupling={"a": np.sqrt(gamma_left)},
+        ),
+        Channel(
+            "R",
+            mu=-0.5 * bias,
+            temperature=temperature,
+            coupling={"b": np.sqrt(gamma_right)},
+        ),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
 
@@ -346,9 +362,8 @@ def spin_operators() -> tuple[object, object]:
     opposite one also reproduces ``|S|`` and fails only the *sign* of the
     precession angle in :func:`spin_valve`.
     """
-    spin_y = (
-        -0.5j * SPIN_SPACE.transfer("up", "dn")
-        + 0.5j * SPIN_SPACE.transfer("dn", "up")
+    spin_y = -0.5j * SPIN_SPACE.transfer("up", "dn") + 0.5j * SPIN_SPACE.transfer(
+        "dn", "up"
     )
     spin_z = 0.5 * (SPIN_SPACE.n("up") - SPIN_SPACE.n("dn"))
     return spin_y, spin_z
@@ -393,10 +408,9 @@ def spin_valve(
     finite angle there.
     """
     space = SPIN_SPACE
-    hamiltonian = (
-        level * (space.n("up") + space.n("dn"))
-        + charging * space.n("up") * space.n("dn")
-    )
+    hamiltonian = level * (space.n("up") + space.n("dn")) + charging * space.n(
+        "up"
+    ) * space.n("dn")
     channels = []
     for lead, orientation in (("L", +1.0), ("R", -1.0)):
         quarter = orientation * angle / 4.0
@@ -407,15 +421,17 @@ def spin_valve(
             if weight == 0.0:
                 continue
             amplitude = np.sqrt(0.5 * gamma * weight)
-            channels.append(Channel(
-                f"{lead}.{band}",
-                mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
-                temperature=temperature,
-                coupling={
-                    "up": amplitude * np.exp(-1j * quarter),
-                    "dn": parity * amplitude * np.exp(+1j * quarter),
-                },
-            ))
+            channels.append(
+                Channel(
+                    f"{lead}.{band}",
+                    mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
+                    temperature=temperature,
+                    coupling={
+                        "up": amplitude * np.exp(-1j * quarter),
+                        "dn": parity * amplitude * np.exp(+1j * quarter),
+                    },
+                )
+            )
     with warnings.catch_warnings():
         # The one-electron sector is exactly degenerate by construction; the
         # coherence between its two states is the observable here, so the
@@ -494,8 +510,10 @@ def valley_doublet(
             f"{lead}{index}",
             mu=(+0.5 * bias if lead == "L" else -0.5 * bias),
             temperature=0.05,
-            coupling={"a": amplitude * (cos * a - sin * sign * b),
-                      "b": amplitude * (sin * a + cos * sign * b)},
+            coupling={
+                "a": amplitude * (cos * a - sin * sign * b),
+                "b": amplitude * (sin * a + cos * sign * b),
+            },
         )
         for lead, sign in (("L", 1.0), ("R", -1.0))
         for index, (a, b) in enumerate(((0.09, 0.035), (0.02, 0.05)))
@@ -524,13 +542,21 @@ def quasi_degenerate(
     )
     amplitude = np.sqrt(scale)
     channels = [
-        Channel("L", mu=+0.4, temperature=0.02,
-                coupling={"a": amplitude * 0.04, "b": amplitude * 0.04}),
-        Channel("R", mu=-0.4, temperature=0.02,
-                coupling={
-                    "a": amplitude * 0.04,
-                    "b": (-0.6j if phases else -1.0) * amplitude * 0.04,
-                }),
+        Channel(
+            "L",
+            mu=+0.4,
+            temperature=0.02,
+            coupling={"a": amplitude * 0.04, "b": amplitude * 0.04},
+        ),
+        Channel(
+            "R",
+            mu=-0.4,
+            temperature=0.02,
+            coupling={
+                "a": amplitude * 0.04,
+                "b": (-0.6j if phases else -1.0) * amplitude * 0.04,
+            },
+        ),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
 
@@ -553,7 +579,8 @@ def double_dot(
 
     magnitude = 0.15
     dot = ng.Hubbard(
-        sites=("1", "2"), spinful=True,
+        sites=("1", "2"),
+        spinful=True,
         energy={"1": 0.1, "2": -0.1},
         hopping={("1", "2"): magnitude},
         charging=1.0,
@@ -564,7 +591,9 @@ def double_dot(
     leads = ng.biased(
         [
             ng.Lead(
-                "L", mu=0.0, temperature=0.05,
+                "L",
+                mu=0.0,
+                temperature=0.05,
                 coupling={
                     "1": amplitude * 0.09 * np.exp(0.29j),
                     "2": amplitude * 0.0325,
@@ -572,7 +601,9 @@ def double_dot(
                 spinful=True,
             ),
             ng.Lead(
-                "R", mu=0.0, temperature=0.05,
+                "R",
+                mu=0.0,
+                temperature=0.05,
                 coupling={
                     "1": amplitude * 0.0325 * np.exp(-0.41j),
                     "2": amplitude * 0.09,
@@ -617,7 +648,8 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
     left = coupling(device["gL_magnitudes"], device["flux_L"])
     right = coupling(device["gR_magnitudes"], device["flux_R"])
     dot = ng.Hubbard(
-        sites=("1", "2"), spinful=True,
+        sites=("1", "2"),
+        spinful=True,
         energy={"1": device["epsilon1"], "2": device["epsilon2"]},
         hopping={("1", "2"): device["tc_magnitude"]},
         charging={"1": device["U"][0], "2": device["U"][1]},
@@ -628,20 +660,24 @@ def from_reference_row(row, devices) -> tuple[System, dict, float]:
     leads = ng.biased(
         [
             ng.Lead(
-                "L", mu=0.0, temperature=device["temperature"],
-                coupling={"1": scale * left[0], "2": scale * left[1]}, spinful=True,
+                "L",
+                mu=0.0,
+                temperature=device["temperature"],
+                coupling={"1": scale * left[0], "2": scale * left[1]},
+                spinful=True,
             ),
             ng.Lead(
-                "R", mu=0.0, temperature=device["temperature"],
-                coupling={"1": scale * right[0], "2": scale * right[1]}, spinful=True,
+                "R",
+                mu=0.0,
+                temperature=device["temperature"],
+                coupling={"1": scale * right[0], "2": scale * right[1]},
+                spinful=True,
             ),
         ],
         bias=row["bias"],
         thermal_bias=row["thermal_bias"],
     )
-    return dot.wire(leads).system(), dot, {
-        "1": scale * right[0], "2": scale * right[1]
-    }
+    return dot.wire(leads).system(), dot, {"1": scale * right[0], "2": scale * right[1]}
 
 
 REFERENCE_COUNTERS = {
@@ -684,13 +720,20 @@ def spin_blockade(bias: float = 0.6) -> System:
     import qmeqng as ng
 
     dot = ng.Hubbard(
-        sites=("1", "2"), spinful=True, energy={"1": 0.0, "2": -1.0},
-        hopping={("1", "2"): 0.02}, charging={"1": 3.0, "2": 2.0},
-        interaction=1.0, zeeman={"1": (0.003, 0.0, 0.0), "2": (0.0, 0.0, 0.003)},
+        sites=("1", "2"),
+        spinful=True,
+        energy={"1": 0.0, "2": -1.0},
+        hopping={("1", "2"): 0.02},
+        charging={"1": 3.0, "2": 2.0},
+        interaction=1.0,
+        zeeman={"1": (0.003, 0.0, 0.0), "2": (0.0, 0.0, 0.003)},
     ).gated(1.0)
     leads = ng.biased(
-        [ng.Lead("L", mu=0.0, temperature=0.01, coupling={"1": 0.03}, spinful=True),
-         ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03}, spinful=True)],
-        bias=bias, thermal_bias=0.0,
+        [
+            ng.Lead("L", mu=0.0, temperature=0.01, coupling={"1": 0.03}, spinful=True),
+            ng.Lead("R", mu=0.0, temperature=0.01, coupling={"2": 0.03}, spinful=True),
+        ],
+        bias=bias,
+        thermal_bias=0.0,
     )
     return dot.wire(leads).system()

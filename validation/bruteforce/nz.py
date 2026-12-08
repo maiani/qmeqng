@@ -58,6 +58,7 @@ outer vertices, and it is asserted rather than assumed.
   dot from channel ``c`` therefore carries ``e^{+i eta u_c}``.
 * Currents are **positive into the dot**.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -96,8 +97,7 @@ def annihilation_operators(n_modes: int) -> list[np.ndarray]:
                 continue
             # The Jordan-Wigner sign counts the occupied modes before this one.
             preceding = sum(
-                1 for earlier in range(mode)
-                if state & (1 << (n_modes - 1 - earlier))
+                1 for earlier in range(mode) if state & (1 << (n_modes - 1 - earlier))
             )
             matrix[state & ~bit, state] = (-1.0) ** preceding
         operators.append(matrix)
@@ -168,7 +168,7 @@ class FiniteLeadModel:
             )
         operators = annihilation_operators(n_total)
         self._dot = operators[: self.n_dot_modes]
-        self._lead = operators[self.n_dot_modes:]
+        self._lead = operators[self.n_dot_modes :]
         n_channels = 1 + max((mode.channel for mode in self.modes), default=0)
         if self.weights is None:
             self.weights = np.ones(n_channels)
@@ -179,9 +179,7 @@ class FiniteLeadModel:
             for index, mode in enumerate(self.modes)
         )
         identity_leads = np.eye(self.dimension // self.dot_dimension)
-        self._free = (
-            np.kron(self.dot_hamiltonian, identity_leads) + lead_hamiltonian
-        )
+        self._free = np.kron(self.dot_hamiltonian, identity_leads) + lead_hamiltonian
         # The reservoirs' state: a product of independent mode occupations, and
         # diagonal, which is what makes `P L_T P = 0`.
         lead_state = np.array([[1.0]])
@@ -212,10 +210,10 @@ class FiniteLeadModel:
             # term carries it unconjugated. Writing conj(g) here instead maps
             # the model to its time reverse: same spectrum, same |g|^2, same
             # rates, opposite flux, and no real-amplitude test can see it.
-            entering = sum(
-                mode.coupling[p] * self._dot[p].T
-                for p in range(self.n_dot_modes)
-            ) @ self._lead[index]
+            entering = (
+                sum(mode.coupling[p] * self._dot[p].T for p in range(self.n_dot_modes))
+                @ self._lead[index]
+            )
             total += phase * entering + np.conj(phase) * entering.conj().T
         return total
 
@@ -241,9 +239,11 @@ class FiniteLeadModel:
         """
         values, vectors = self._free_eigensystem
         rotated = vectors.conj().T @ operator @ vectors
-        return vectors @ (
-            rotated / (laplace + 1j * (values[:, None] - values[None, :]))
-        ) @ vectors.conj().T
+        return (
+            vectors
+            @ (rotated / (laplace + 1j * (values[:, None] - values[None, :])))
+            @ vectors.conj().T
+        )
 
     def tunnelling_liouvillian(
         self, operator: np.ndarray, counting: float = 0.0
@@ -378,12 +378,8 @@ class FiniteLeadModel:
         backward = sp.csr_matrix(coupling * self.tunnelling(-counting / 2.0))
         liouvillian = -1j * (
             sp.kron(free, identity) - sp.kron(identity, free.T)
-        ) - 1j * (
-            sp.kron(forward, identity) - sp.kron(identity, backward.T)
-        )
-        shifted = (
-            laplace * sp.identity(self.dimension**2) - liouvillian
-        ).tocsc()
+        ) - 1j * (sp.kron(forward, identity) - sp.kron(identity, backward.T))
+        shifted = (laplace * sp.identity(self.dimension**2) - liouvillian).tocsc()
         factorised = spla.splu(shifted)
         size = self.dot_dimension**2
         resolvent = np.zeros((size, size), dtype=complex)

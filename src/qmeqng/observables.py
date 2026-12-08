@@ -48,6 +48,7 @@ invertible without perturbing its action on the complement, which is both exact
 and better conditioned than a least-squares pseudo-inverse of a matrix whose
 nonzero singular values all scale with ``Gamma``.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -291,13 +292,15 @@ def energy_current(
     trace = trace_row(kernel)
     selector = kernel.unsigned_moment(np.asarray(weights, dtype=float))
     energy_row = _population_row(kernel, epsilon[kernel.basis.populations])
-    return float(np.real(
-        energy_row @ selector @ state - trace @ selector @ (epsilon * state)
-    ))
+    return float(
+        np.real(energy_row @ selector @ state - trace @ selector @ (epsilon * state))
+    )
 
 
 def heat_current(
-    energy: float, weights: np.ndarray, channel_currents: np.ndarray,
+    energy: float,
+    weights: np.ndarray,
+    channel_currents: np.ndarray,
     mu: np.ndarray,
 ) -> float:
     """``Q = E - sum_c w_c mu_c I_c``.
@@ -324,8 +327,14 @@ def heat_current(
         ``Q = E - sum_c w_c mu_c I_c``.
     """
     weights = np.asarray(weights, dtype=float)
-    return float(energy - np.sum(weights * np.asarray(mu, dtype=float)
-                                 * np.asarray(channel_currents, dtype=float)))
+    return float(
+        energy
+        - np.sum(
+            weights
+            * np.asarray(mu, dtype=float)
+            * np.asarray(channel_currents, dtype=float)
+        )
+    )
 
 
 def line_energy_current(
@@ -361,10 +370,11 @@ def line_energy_current(
     float
         The energy current into the device through the weighted channels.
     """
-    return float(np.real(
-        trace_row(kernel) @ kernel.moment(np.asarray(weights, dtype=float))
-        @ state
-    ))
+    return float(
+        np.real(
+            trace_row(kernel) @ kernel.moment(np.asarray(weights, dtype=float)) @ state
+        )
+    )
 
 
 def rtd2_energy_currents(
@@ -410,10 +420,9 @@ def rtd2_energy_currents(
             "build the System with System.from_hamiltonian or supply couplings"
         )
     energy_row = _population_row(kernel, system.energies)
-    device_term = np.array([
-        float(np.real(energy_row @ block @ state))
-        for block in kernel.lead_blocks
-    ])
+    device_term = np.array(
+        [float(np.real(energy_row @ block @ state)) for block in kernel.lead_blocks]
+    )
     density = kernel.basis.unpack(state, system.n_states)
     return device_term + _contact_energy_currents(density, system)
 
@@ -487,7 +496,8 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                 # Part 2: rho on the upper sector, through b down; it is also
                 # the G^< weight l_ab.
                 for kets, others, from_upper in (
-                    (lower, upper, False), (upper, lower, True),
+                    (lower, upper, False),
+                    (upper, lower, True),
                 ):
                     for a in kets:
                         for a_prime in kets:
@@ -499,18 +509,37 @@ def _contact_energy_currents(density: np.ndarray, system: System) -> np.ndarray:
                                 # of the creation one it reverses.
                                 if from_upper:
                                     r = weight * c_b[a, b] * np.conj(c_a[a_prime, b])
-                                    delta = 0.5 * (energies[a] + energies[a_prime]) - energies[b]
+                                    delta = (
+                                        0.5 * (energies[a] + energies[a_prime])
+                                        - energies[b]
+                                    )
                                 else:
                                     r = weight * np.conj(c_a[b, a]) * c_b[b, a_prime]
-                                    delta = energies[b] - 0.5 * (energies[a] + energies[a_prime])
+                                    delta = energies[b] - 0.5 * (
+                                        energies[a] + energies[a_prime]
+                                    )
                                 if r == 0.0:
                                     continue
-                                x_a = (delta - system.mu[alpha]) / system.temperature[alpha]
-                                x_b = (delta - system.mu[beta]) / system.temperature[beta]
-                                bracket = 0.5 * r * (
-                                    specfunc.phi(x_a) - specfunc.phi(x_b)
-                                    + np.log(system.temperature[beta] / system.temperature[alpha])
-                                    - 1j * np.pi * (specfunc.fermi(x_a) + specfunc.fermi(x_b))
+                                x_a = (delta - system.mu[alpha]) / system.temperature[
+                                    alpha
+                                ]
+                                x_b = (delta - system.mu[beta]) / system.temperature[
+                                    beta
+                                ]
+                                bracket = (
+                                    0.5
+                                    * r
+                                    * (
+                                        specfunc.phi(x_a)
+                                        - specfunc.phi(x_b)
+                                        + np.log(
+                                            system.temperature[beta]
+                                            / system.temperature[alpha]
+                                        )
+                                        - 1j
+                                        * np.pi
+                                        * (specfunc.fermi(x_a) + specfunc.fermi(x_b))
+                                    )
                                 )
                                 if from_upper:
                                     bracket = bracket + 0.5j * np.pi * r
@@ -563,24 +592,30 @@ def energy_and_heat(
     """
     weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
     trace = trace_row(kernel)
-    per_channel = np.array([
-        float(np.real(trace @ kernel.moment(indicator) @ state))
-        for indicator in np.eye(kernel.n_channels)
-    ])
+    per_channel = np.array(
+        [
+            float(np.real(trace @ kernel.moment(indicator) @ state))
+            for indicator in np.eye(kernel.n_channels)
+        ]
+    )
     if second_order:
         per_channel_energy = rtd2_energy_currents(kernel, state, system)
         energies = weight_set @ per_channel_energy
     else:
-        energies = np.array([
-            line_energy_current(line_kernel, state, row)
-            if line_kernel is not None
-            else energy_current(kernel, state, row, system.energies)
-            for row in weight_set
-        ])
-    heats = np.array([
-        heat_current(value, row, per_channel, system.mu)
-        for value, row in zip(energies, weight_set)
-    ])
+        energies = np.array(
+            [
+                line_energy_current(line_kernel, state, row)
+                if line_kernel is not None
+                else energy_current(kernel, state, row, system.energies)
+                for row in weight_set
+            ]
+        )
+    heats = np.array(
+        [
+            heat_current(value, row, per_channel, system.mu)
+            for value, row in zip(energies, weight_set)
+        ]
+    )
     return energies, heats
 
 
@@ -606,11 +641,13 @@ def cumulants(
     """
     weight_set = np.atleast_2d(np.asarray(weight_set, dtype=float))
     firsts = [
-        (kernel.moment(row), kernel.moment(row, derivative=True))
-        for row in weight_set
+        (kernel.moment(row), kernel.moment(row, derivative=True)) for row in weight_set
     ]
     return _means_and_covariance(
-        kernel, generator, state, firsts,
+        kernel,
+        generator,
+        state,
+        firsts,
         lambda a, b: kernel.second_moment(weight_set[a], weight_set[b]),
     )
 
@@ -648,14 +685,14 @@ def _means_and_covariance(
     trace = trace_row(kernel)
     resolvent = pseudo_inverse(generator, state, trace)
     derivative = kernel.total_derivative
-    means = np.array(
-        [float(np.real(trace @ moment @ state)) for moment, _ in firsts]
-    )
+    means = np.array([float(np.real(trace @ moment @ state)) for moment, _ in firsts])
     # B_X in the stored orientation, one per counter.
-    memory = np.array([
-        complex(trace @ (moment_dz - moment @ resolvent @ derivative) @ state)
-        for moment, moment_dz in firsts
-    ])
+    memory = np.array(
+        [
+            complex(trace @ (moment_dz - moment @ resolvent @ derivative) @ state)
+            for moment, moment_dz in firsts
+        ]
+    )
     if extra_memory is not None:
         memory += extra_memory
     n_counters = len(firsts)
@@ -671,16 +708,17 @@ def _means_and_covariance(
                 @ (moment_a @ resolvent @ moment_b + moment_b @ resolvent @ moment_a)
                 @ state
             )
-            value += LAPLACE_ORIENTATION * (
-                means[a] * memory[b] + means[b] * memory[a]
-            )
+            value += LAPLACE_ORIENTATION * (means[a] * memory[b] + means[b] * memory[a])
             covariance[a, b] = covariance[b, a] = value.real
     return means, covariance
 
 
 def _leading_eigenvalue(
-    tilted: np.ndarray, tilted_dz: np.ndarray, start: complex,
-    tolerance: float = 1e-15, iterations: int = 200,
+    tilted: np.ndarray,
+    tilted_dz: np.ndarray,
+    start: complex,
+    tolerance: float = 1e-15,
+    iterations: int = 200,
 ) -> complex:
     """The pole ``z = lambda`` of ``[z - K(z)]^{-1}`` continued from ``start``.
 
@@ -707,7 +745,11 @@ Tilt = Callable[[complex], tuple[np.ndarray, np.ndarray]]
 
 
 def counting_cumulants(
-    tilt: Tilt, order: int, *, radius: float = 0.3, nodes: int = 32,
+    tilt: Tilt,
+    order: int,
+    *,
+    radius: float = 0.3,
+    nodes: int = 32,
 ) -> np.ndarray:
     """Stationary cumulants ``C_1 .. C_order`` along one counting direction.
 
@@ -740,6 +782,7 @@ def counting_cumulants(
     """
     angles = 2.0 * np.pi * np.arange(nodes) / nodes
     values = np.empty(nodes, dtype=complex)
+
     # Walk out along the real axis first so the branch is the one at s = 0,
     # then around the circle.
     def follow(s: complex, estimate: complex) -> complex:
@@ -757,13 +800,11 @@ def counting_cumulants(
     modes = np.fft.fft(values) / nodes
     orders = np.arange(1, order + 1)
     factorials = np.array([math.factorial(int(m)) for m in orders], dtype=float)
-    taylor = modes[1:order + 1] / radius**orders
+    taylor = modes[1 : order + 1] / radius**orders
     return np.real((-1.0j) ** orders * factorials * taylor)
 
 
-def higher_cumulants(
-    kernel: Kernel, weight_set: np.ndarray, order: int
-) -> np.ndarray:
+def higher_cumulants(kernel: Kernel, weight_set: np.ndarray, order: int) -> np.ndarray:
     """``C_1 .. C_order`` of every counter, from :func:`counting_cumulants`.
 
     Parameters
@@ -780,10 +821,12 @@ def higher_cumulants(
     numpy.ndarray
         Real, ``(n_counters, order)``.
     """
-    return np.array([
-        counting_cumulants(charge_tilt(kernel, row), order)
-        for row in np.atleast_2d(np.asarray(weight_set, dtype=float))
-    ])
+    return np.array(
+        [
+            counting_cumulants(charge_tilt(kernel, row), order)
+            for row in np.atleast_2d(np.asarray(weight_set, dtype=float))
+        ]
+    )
 
 
 def charge_tilt(kernel: Kernel, weights: np.ndarray) -> Tilt:
@@ -889,7 +932,10 @@ def energy_counters(
 
 
 def device_energy_covariance(
-    kernel: Kernel, generator: np.ndarray, state: np.ndarray, counters: list,
+    kernel: Kernel,
+    generator: np.ndarray,
+    state: np.ndarray,
+    counters: list,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Means and covariance of counters on charge and the device-energy field.
 
@@ -944,10 +990,12 @@ def device_energy_covariance(
         return total
 
     return _means_and_covariance(
-        kernel, generator, state,
+        kernel,
+        generator,
+        state,
         [first(*counter) for counter in counters],
         lambda i, j: second(counters[i], counters[j]),
-        None if moments.contact_dz_trace is None else np.array([
-            b @ moments.contact_dz_trace @ state for _, b in counters
-        ]),
+        None
+        if moments.contact_dz_trace is None
+        else np.array([b @ moments.contact_dz_trace @ state for _, b in counters]),
     )

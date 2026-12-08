@@ -32,6 +32,7 @@ move one side and not the other.
 Marked ``qmeq`` and skipped when QmeQ is absent -- it is an author-side
 comparison, never an install dependency.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -68,8 +69,12 @@ SPINLESS_DOUBLE_DOT = dict(
 COMPLEX_DOUBLE_DOT = dict(
     SPINLESS_DOUBLE_DOT,
     hsingle={(0, 0): -1.0, (1, 1): -1.2, (0, 1): 0.4 * np.exp(0.7j)},
-    tleads={(0, 0): 0.2, (0, 1): 0.05 * np.exp(-0.4j),
-            (1, 0): 0.06 * np.exp(1.1j), (1, 1): 0.25},
+    tleads={
+        (0, 0): 0.2,
+        (0, 1): 0.05 * np.exp(-0.4j),
+        (1, 0): 0.06 * np.exp(1.1j),
+        (1, 1): 0.25,
+    },
 )
 
 MODELS = {
@@ -96,7 +101,10 @@ def qmeq_current(model, kerntype: str) -> np.ndarray:
     """
     approach = kerntype.removeprefix("py")
     builder = qmeq.Builder(
-        **model, dband=1.0e6, kerntype=kerntype, itype=1,
+        **model,
+        dband=1.0e6,
+        kerntype=kerntype,
+        itype=1,
         principal_part="omit" if approach == "Pauli" else "digamma",
     )
     builder.solve()
@@ -195,8 +203,7 @@ def test_the_cut_placement_is_a_different_kernel_from_either():
         )
         reference = ours(model, ng.Redfield())
         deviations.append(
-            np.abs(ours(model, cut) - reference).max()
-            / np.abs(reference).max()
+            np.abs(ours(model, cut) - reference).max() / np.abs(reference).max()
         )
     deviations = np.array(deviations)
     exponent = float(
@@ -235,8 +242,7 @@ def test_the_nonsecular_closures_differ_only_in_the_nonsecular_sector(name):
     for scale in (1.0, 0.25):
         scaled = dict(
             model,
-            tleads={key: scale * value
-                    for key, value in model["tleads"].items()},
+            tleads={key: scale * value for key, value in model["tleads"].items()},
         )
         gap = np.abs(ours(scaled, ng.ULE()) - qmeq_current(scaled, "pyPauli"))
         golden = np.abs(qmeq_current(scaled, "pyPauli")).max()
@@ -271,12 +277,12 @@ def test_a_gauge_transformation_of_the_qmeq_inputs_changes_nothing():
             for (p, q), value in model["hsingle"].items()
         },
         tleads={
-            (lead, p): value * phases[p]
-            for (lead, p), value in model["tleads"].items()
+            (lead, p): value * phases[p] for (lead, p), value in model["tleads"].items()
         },
     )
     assert np.allclose(ours(rotated, ng.RTD(order=1)), plain, atol=1e-12), (
-        ours(rotated, ng.RTD(order=1)), plain,
+        ours(rotated, ng.RTD(order=1)),
+        plain,
     )
 
 
@@ -294,6 +300,7 @@ def test_unsupported_qmeq_arguments_are_refused_with_a_reason():
 # by accident: two independently written second-order diagrammatic kernels,
 # with different index conventions, different integral representations and no
 # shared line of code, produce the same number.
+
 
 def _two_level(scale: float, *, phases: bool, conjugate: bool = False) -> dict:
     """A non-interacting two-level model at tunnel amplitude ``sqrt(scale)``.
@@ -320,8 +327,11 @@ def _two_level(scale: float, *, phases: bool, conjugate: bool = False) -> dict:
         hsingle={(0, 0): 0.35, (1, 1): -0.22, (0, 1): hop},
         coulomb={},
         nleads=2,
-        tleads={(lead, mode): amplitude[lead, mode]
-                for lead in range(2) for mode in range(2)},
+        tleads={
+            (lead, mode): amplitude[lead, mode]
+            for lead in range(2)
+            for mode in range(2)
+        },
         mulst={0: 0.6, 1: -0.6},
         tlst={0: 0.5, 1: 0.5},
     )
@@ -387,7 +397,11 @@ def _biased_two_level(scale: float, temperatures: tuple[float, float]) -> dict:
 def qmeq_noise(model) -> float:
     """QmeQ's ``pyRTDnoise`` zero-frequency noise of lead 0, same conventions."""
     builder = qmeq.Builder(
-        **model, dband=1.0e6, kerntype="pyRTDnoise", itype=1, countingleads=(0,),
+        **model,
+        dband=1.0e6,
+        kerntype="pyRTDnoise",
+        itype=1,
+        countingleads=(0,),
     )
     builder.solve()
     return float(np.real(builder.appr.current_noise[1]))
@@ -440,7 +454,10 @@ def test_the_second_order_kernels_agree_at_a_thermal_bias():
             mine = ours(model, ng.RTD(order=2, coherences="eliminate"))[0]
             for bandwidth in (1.0e4, 1.0e6):
                 builder = qmeq.Builder(
-                    **model, dband=bandwidth, kerntype="pyRTD", itype=1,
+                    **model,
+                    dband=bandwidth,
+                    kerntype="pyRTD",
+                    itype=1,
                     principal_part="digamma",
                 )
                 builder.solve()
@@ -531,7 +548,10 @@ def test_the_lindblad_kernels_are_the_same_kernel(name, principal_part, lamb_shi
     """
     model = MODELS[name]
     builder = qmeq.Builder(
-        **model, dband=1.0e6, kerntype="pyLindblad", itype=1,
+        **model,
+        dband=1.0e6,
+        kerntype="pyLindblad",
+        itype=1,
         principal_part=principal_part,
     )
     builder.solve()

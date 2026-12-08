@@ -54,6 +54,7 @@ the conditioning of the problem, not a property of either route through it.
 Nothing here is a different approximation from :func:`~qmeqng.methods.solve` --
 same diagrams, same integrals, same reduction, same stationary solve.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -130,8 +131,10 @@ def solve_coupling_sweep(
         system = system.system()
     return [
         solve(
-            system.with_coupling_scale(scale), method,
-            counters=counters, counting=counting,
+            system.with_coupling_scale(scale),
+            method,
+            counters=counters,
+            counting=counting,
         )
         for scale in scales
     ]
@@ -178,8 +181,15 @@ def _rtd_sweep(
         first = _rtd_first_order(one, layout)
         results.append(
             _rtd_result(
-                one, method, names_and_weights, counting, False, "cut",
-                layout, first, second,
+                one,
+                method,
+                names_and_weights,
+                counting,
+                False,
+                "cut",
+                layout,
+                first,
+                second,
             )
         )
     return results

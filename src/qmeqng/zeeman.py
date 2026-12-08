@@ -5,6 +5,7 @@ Shared by :class:`~qmeqng.hubbard.Hubbard`, whose sites take a field, and
 along ``z``, three components are the full vector, and either enters as
 ``(1/2) B . sigma``.
 """
+
 from __future__ import annotations
 
 import math

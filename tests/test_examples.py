@@ -15,6 +15,7 @@ Executing needs the ``notebooks`` extra (``pip install -e ".[notebooks]"``) and
 a ``python3`` Jupyter kernel; without them those tests skip. The structural
 checks read the notebooks as JSON and run everywhere.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -65,9 +66,9 @@ def test_the_committed_outputs_come_from_the_committed_code(name):
     ``scripts/execute_notebooks.py`` after editing one.
     """
     code = [cell for cell in _cells(name) if cell["cell_type"] == "code"]
-    assert [cell["execution_count"] for cell in code] == list(range(1, len(code) + 1)), (
-        f"{name} was not executed top to bottom; run scripts/execute_notebooks.py"
-    )
+    assert [cell["execution_count"] for cell in code] == list(
+        range(1, len(code) + 1)
+    ), f"{name} was not executed top to bottom; run scripts/execute_notebooks.py"
     sources = ["".join(cell["source"]) for cell in code]
     digest = hashlib.sha256("\n\0\n".join(sources).encode()).hexdigest()
     recorded = _notebook(name)["metadata"].get("qmeqng", {}).get("code_sha256")
@@ -96,15 +97,21 @@ def test_the_tutorial_runs(name, tmp_path, monkeypatch):
 
     # The kernel starts in a temporary directory, where a relative PYTHONPATH
     # would point nowhere.
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
-        str(Path(entry).resolve())
-        for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if entry
-    ))
+    monkeypatch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join(
+            str(Path(entry).resolve())
+            for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+            if entry
+        ),
+    )
     notebook = nbformat.read(EXAMPLES / name, as_version=4)
     # A temporary working directory, so that anything a tutorial writes lands
     # there rather than in the repository.
     client = nbclient.NotebookClient(
-        notebook, timeout=TIMEOUT, kernel_name="python3",
+        notebook,
+        timeout=TIMEOUT,
+        kernel_name="python3",
         resources={"metadata": {"path": str(tmp_path)}},
     )
     if name not in NOT_YET_IMPLEMENTED:

@@ -83,6 +83,7 @@ The API and the reasoning behind it are in ``docs/api.md``; the derivations of
 record are the ``qmeq-explainer`` note, which the source cites by LaTeX label so
 the references cannot rot.
 """
+
 # -- high-level layer: models, leads, and the observables they suggest -------
 from .hubbard import Hubbard, dark_mode_number
 from .leads import Lead, biased, channels_of, counters_of
@@ -95,8 +96,16 @@ from .system import Channel, SuperconductingChannel, System, SystemError
 
 # -- methods and the front door ---------------------------------------------
 from .methods import (
-    NEGF, Davies, MethodError, RTD, Redfield, RelaxationSpectrum, Result, ULE,
-    relaxation_spectrum, solve,
+    NEGF,
+    Davies,
+    MethodError,
+    RTD,
+    Redfield,
+    RelaxationSpectrum,
+    Result,
+    ULE,
+    relaxation_spectrum,
+    solve,
 )
 from .observables import StationaryStateError
 from .sweep import solve_coupling_sweep

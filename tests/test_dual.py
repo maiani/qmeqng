@@ -4,6 +4,7 @@ The duals are how the second-order closed forms and the pole expansion are
 differentiated without a second copy of either. If they are wrong, ``dK/dz`` is
 wrong everywhere and nothing else in the suite would say so directly.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -86,9 +87,7 @@ def test_complex_digamma_differentiates_correctly():
 def test_arithmetic_obeys_the_product_and_quotient_rules():
     a = ad.Dual.seed(np.array([2.0, -1.5]), 1.0)
     b = ad.Dual.seed(np.array([0.7, 3.1]), 2.0)
-    assert np.allclose(
-        (a * b).tangent, a.tangent * b.value + a.value * b.tangent
-    )
+    assert np.allclose((a * b).tangent, a.tangent * b.value + a.value * b.tangent)
     assert np.allclose(
         (a / b).tangent,
         (a.tangent * b.value - a.value * b.tangent) / b.value**2,

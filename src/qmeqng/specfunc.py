@@ -23,6 +23,7 @@ Two parities are used constantly and are asserted in ``tests/test_specfunc.py``:
 inspection and it is what makes the electron and hole vertex weights collapse
 into one formula in ``rtd/first_order.py``.
 """
+
 from __future__ import annotations
 
 import functools
@@ -44,8 +45,13 @@ _SHIFT_THRESHOLD = 16.0
 
 # Bernoulli numbers B_2, B_4, ... for the asymptotic series.
 _BERNOULLI = (
-    1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0,
-    5.0 / 66.0, -691.0 / 2730.0, 7.0 / 6.0,
+    1.0 / 6.0,
+    -1.0 / 30.0,
+    1.0 / 42.0,
+    -1.0 / 30.0,
+    5.0 / 66.0,
+    -691.0 / 2730.0,
+    7.0 / 6.0,
 )
 
 
@@ -221,9 +227,7 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
         Complex, shaped like ``z``.
     """
     if order < 1:
-        raise ValueError(
-            "order must be at least 1; use scipy.special.psi for order 0"
-        )
+        raise ValueError("order must be at least 1; use scipy.special.psi for order 0")
     argument = np.array(z, dtype=complex, copy=True, ndmin=0)
     scalar_input = argument.ndim == 0
     # Flat throughout: the gather below indexes elements, not rows, and callers
@@ -244,9 +248,7 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
         active = np.arange(small.size)
         while active.size:
             values = small[active]
-            gathered[active] -= (
-                (-1.0) ** order * factorial / values ** (order + 1)
-            )
+            gathered[active] -= (-1.0) ** order * factorial / values ** (order + 1)
             values = values + 1.0
             small[active] = values
             active = active[np.abs(values) < _SHIFT_THRESHOLD]
@@ -260,7 +262,7 @@ def polygamma_complex(z: np.ndarray | complex, order: int) -> np.ndarray:
     series = leading
     for coefficient in rest:
         series = series * square + coefficient
-    series *= inverse ** order
+    series *= inverse**order
     series += factorial * 0.5 * inverse ** (order + 1)
 
     result = accumulated + (-1.0) ** (order - 1) * series
@@ -295,10 +297,7 @@ def ozaki_poles_and_residues(contour_scale: float) -> np.ndarray:
     pole_count = int(max(np.roots(coefficients)))
     size = 2 * pole_count + 2
     off_diagonal = np.array(
-        [
-            1.0 / (2.0 * math.sqrt((2 * n - 1) * (2 * n + 1)))
-            for n in range(1, size)
-        ],
+        [1.0 / (2.0 * math.sqrt((2 * n - 1) * (2 * n + 1))) for n in range(1, size)],
         dtype=float,
     )
     matrix = np.diag(off_diagonal, 1) + np.diag(off_diagonal, -1)

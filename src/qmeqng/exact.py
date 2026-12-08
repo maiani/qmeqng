@@ -13,6 +13,7 @@ use directly, at any size, or a :class:`~qmeqng.system.System` built from a
 Hamiltonian, from which the terms are read. Energies are measured from the
 superconductors' chemical potential, and from zero without superconductors.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -39,7 +40,10 @@ KINDS = {"ee": (0, 0), "he": (1, 0), "eh": (0, 1), "hh": (1, 1)}
 def _model(source: Problem | System) -> nambu.NambuModel:
     try:
         return noninteracting.nambu_model(source)
-    except (noninteracting.InteractingSystemError, nambu.UnsupportedModelError) as error:
+    except (
+        noninteracting.InteractingSystemError,
+        nambu.UnsupportedModelError,
+    ) as error:
         raise MethodError(str(error)) from error
 
 
@@ -50,7 +54,8 @@ def _retarded(model: nambu.NambuModel, energies: np.ndarray) -> np.ndarray:
 
 
 def greens_function(
-    source: Problem | System, energies: Sequence[float] | np.ndarray,
+    source: Problem | System,
+    energies: Sequence[float] | np.ndarray,
 ) -> np.ndarray:
     """The retarded Green's function ``G^r(E)`` of the device, exactly.
 
@@ -84,7 +89,8 @@ def greens_function(
 
 
 def scattering_matrix(
-    source: Problem | System, energies: Sequence[float] | np.ndarray,
+    source: Problem | System,
+    energies: Sequence[float] | np.ndarray,
 ) -> ScatteringMatrix:
     """The scattering matrix of the normal channels, exactly.
 
@@ -182,7 +188,9 @@ class ScatteringMatrix:
         columns = [j + incoming * k for j in self._indices(from_)]
         return self.matrix[:, rows][:, :, columns]
 
-    def probability(self, to: ChannelSet, from_: ChannelSet, kind: str = "ee") -> np.ndarray:
+    def probability(
+        self, to: ChannelSet, from_: ChannelSet, kind: str = "ee"
+    ) -> np.ndarray:
         """``sum |S|^2`` over the channels of ``to`` and ``from_``.
 
         Parameters
@@ -223,7 +231,9 @@ class ScatteringMatrix:
         """
         shared = len(set(self._indices(to)) & set(self._indices(from_)))
         return (
-            shared - self.probability(to, from_, "ee") + self.probability(to, from_, "he")
+            shared
+            - self.probability(to, from_, "ee")
+            + self.probability(to, from_, "he")
         )
 
     def absorption(self, from_: ChannelSet) -> np.ndarray:

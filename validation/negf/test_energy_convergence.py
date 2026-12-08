@@ -14,6 +14,7 @@ what it does *not* inherit is whether the ``mu`` in the subtraction is the one
 in the Fermi function, which ``tests/test_energy_transport.py`` covers with the
 entropy production.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -21,7 +22,9 @@ import pytest
 
 import qmeqng as ng
 from qmeqng.negf import (
-    NoninteractingModel, current_analytic, lead_weights,
+    NoninteractingModel,
+    current_analytic,
+    lead_weights,
 )
 
 from systems import two_levels
@@ -63,13 +66,15 @@ def test_the_energy_current_converges_at_second_order(phases, method):
         result = ng.solve(system, method, counting=False, energy=True)
         name = system.channel_names[0]
 
-        charge_errors.append(abs(
-            result.current[name] - current_analytic(exact, weights)
-        ))
-        energy_errors.append(abs(
-            result.energy_current[name]
-            - current_analytic(exact, weights, energy_power=1)
-        ))
+        charge_errors.append(
+            abs(result.current[name] - current_analytic(exact, weights))
+        )
+        energy_errors.append(
+            abs(
+                result.energy_current[name]
+                - current_analytic(exact, weights, energy_power=1)
+            )
+        )
         currents.append(abs(result.energy_current[name]))
 
     assert _exponent(currents) == pytest.approx(1.0, abs=0.05)
@@ -89,8 +94,9 @@ def test_the_heat_integral_separates_exactly():
     weights = lead_weights(exact, 0)
     mu = float(exact.mu[0])
     combined = current_analytic(exact, weights, energy_power=1, mu_shift=mu)
-    separated = (current_analytic(exact, weights, energy_power=1)
-                 - mu * current_analytic(exact, weights))
+    separated = current_analytic(
+        exact, weights, energy_power=1
+    ) - mu * current_analytic(exact, weights)
     assert combined == pytest.approx(separated, rel=1e-9, abs=1e-15)
 
 
@@ -105,6 +111,5 @@ def test_the_heat_current_converges_at_second_order():
         reference = current_analytic(
             exact, weights, energy_power=1, mu_shift=float(exact.mu[0])
         )
-        errors.append(abs(result.heat_current[system.channel_names[0]]
-                          - reference))
+        errors.append(abs(result.heat_current[system.channel_names[0]] - reference))
     assert _exponent(errors) == pytest.approx(2.0, abs=0.1)

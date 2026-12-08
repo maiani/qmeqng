@@ -37,6 +37,7 @@ At uniform temperature the entropy production needs no energy current:
 state. That is what keeps this file to the charge cumulants the solver already
 provides.
 """
+
 from __future__ import annotations
 
 from functools import cache
@@ -45,7 +46,9 @@ import numpy as np
 import pytest
 
 from qmeqng.negf import (
-    NoninteractingModel, cumulants, lead_weights,
+    NoninteractingModel,
+    cumulants,
+    lead_weights,
 )
 
 
@@ -79,18 +82,21 @@ def uncertainty_coefficients(model, lead=0):
 def resonant_level_coefficients(level, width, temperature, bias):
     """Cached, because the sweeps below and the search at the end share points
     and each one is a pair of contour-integrated cumulants."""
-    return uncertainty_coefficients(two_terminal(
-        [[level]], [[np.sqrt(width), np.sqrt(width)]], temperature, bias
-    ))
+    return uncertainty_coefficients(
+        two_terminal([[level]], [[np.sqrt(width), np.sqrt(width)]], temperature, bias)
+    )
 
 
 @cache
 def serial_pair_coefficients(hopping, width, temperature, bias):
-    return uncertainty_coefficients(two_terminal(
-        [[0.0, hopping], [hopping, 0.0]],
-        [[np.sqrt(width), 0.0], [0.0, np.sqrt(width)]],
-        temperature, bias,
-    ))
+    return uncertainty_coefficients(
+        two_terminal(
+            [[0.0, hopping], [hopping, 0.0]],
+            [[np.sqrt(width), 0.0], [0.0, np.sqrt(width)]],
+            temperature,
+            bias,
+        )
+    )
 
 
 LEVEL_POINTS = [
@@ -111,9 +117,7 @@ PAIR_POINTS = [
 
 
 @pytest.mark.parametrize("level,width,temperature,bias", LEVEL_POINTS)
-def test_the_quantum_bound_holds_on_a_resonant_level(
-    level, width, temperature, bias
-):
+def test_the_quantum_bound_holds_on_a_resonant_level(level, width, temperature, bias):
     """``Q_qu >= 1`` for the exact solution of a single Lorentzian resonance.
 
     The sweep spans on- and off-resonance, widths from a fifth of the
@@ -127,9 +131,7 @@ def test_the_quantum_bound_holds_on_a_resonant_level(
 
 
 @pytest.mark.parametrize("hopping,width,temperature,bias", PAIR_POINTS)
-def test_the_quantum_bound_holds_on_a_serial_pair(
-    hopping, width, temperature, bias
-):
+def test_the_quantum_bound_holds_on_a_serial_pair(hopping, width, temperature, bias):
     """The same, with a two-peak transmission.
 
     Two narrow resonances inside the bias window is the crudest approach to the
@@ -141,24 +143,23 @@ def test_the_quantum_bound_holds_on_a_serial_pair(
 
 
 @pytest.mark.parametrize("level,width,temperature,bias", LEVEL_POINTS[:6])
-def test_the_quantum_bound_is_the_weaker_of_the_two(
-    level, width, temperature, bias
-):
+def test_the_quantum_bound_is_the_weaker_of_the_two(level, width, temperature, bias):
     """``Q_qu >= Q_cl``, because ``sinh(x) >= x``.
 
     An identity rather than a measurement, and it is asserted because it is the
     statement that makes the test below meaningful: the quantum bound can only
     add something where the classical one has already failed.
     """
-    classical, quantum = resonant_level_coefficients(
-        level, width, temperature, bias
-    )
+    classical, quantum = resonant_level_coefficients(level, width, temperature, bias)
     assert quantum >= classical - 1e-12 * abs(classical)
 
 
-@pytest.mark.xfail(strict=True, reason="no classical violation reached in the "
-                                       "single-level or serial-pair families; "
-                                       "see this module's docstring")
+@pytest.mark.xfail(
+    strict=True,
+    reason="no classical violation reached in the "
+    "single-level or serial-pair families; "
+    "see this module's docstring",
+)
 def test_the_classical_bound_fails_somewhere_in_these_families():
     """The point at which the quantum bound would become independent.
 

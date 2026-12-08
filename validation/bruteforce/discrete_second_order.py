@@ -53,6 +53,7 @@ coherence blocks are already built -- every outer-branch word as its own
 family, inserted once at its own row, column and sign -- from the package's own
 ``_rows_for``, ``_evaluate`` and ``_add_value``.
 """
+
 from __future__ import annotations
 
 from collections import Counter
@@ -101,7 +102,12 @@ def line_integrals_on(lead: DiscreteLead, laplace: float, record: Counter):
     filled = lead.filled()
 
     def evaluate(
-        exchange, energies, electron_hole, opening_branch, mu, temperature,
+        exchange,
+        energies,
+        electron_hole,
+        opening_branch,
+        mu,
+        temperature,
         shift,
     ):
         record["exchange" if exchange else "direct"] += energies.shape[1]
@@ -162,7 +168,9 @@ def substituted(lead: DiscreteLead, laplace: float):
         yield record
     finally:
         (
-            second_order.line_integrals, integrals.direct, integrals.exchange,
+            second_order.line_integrals,
+            integrals.direct,
+            integrals.exchange,
         ) = saved
 
 
@@ -175,9 +183,14 @@ def _outer_branch_families() -> list[diagrams.DiagramFamily]:
             orientation = tuple(
                 family.electron_hole[opening] for opening, _ in family.matching
             )
-            result.append(diagrams._build_family(
-                2, family.matching, branch, orientation,
-            ))
+            result.append(
+                diagrams._build_family(
+                    2,
+                    family.matching,
+                    branch,
+                    orientation,
+                )
+            )
     return result
 
 
@@ -207,13 +220,20 @@ def enumerated_population_block(
     for family in _outer_branch_families():
         for channels in product(range(system.n_channels), repeat=2):
             built = second_order._rows_for(
-                family, system, channels, system.charge_sectors, floor,
+                family,
+                system,
+                channels,
+                system.charge_sectors,
+                floor,
                 temperature,
             )
             if built is not None:
                 rows.append(built)
     values, derivatives = second_order._evaluate(
-        rows, temperature, counting, unequal=not system.equal_temperatures,
+        rows,
+        temperature,
+        counting,
+        unequal=not system.equal_temperatures,
     )
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
@@ -240,13 +260,17 @@ def enumerated_population_block(
             sign = float(family.branch[-1])
             targets = (row.states[family.row_ket], row.states[family.column_ket])
             second_order._add_value(
-                target(blocks, key), *targets, sign * values[slot][window],
+                target(blocks, key),
+                *targets,
+                sign * values[slot][window],
                 mirror,
             )
             if counting:
                 second_order._add_derivative(
-                    target(derivative_blocks, key), *targets,
-                    sign * derivatives[slot][window], mirror,
+                    target(derivative_blocks, key),
+                    *targets,
+                    sign * derivatives[slot][window],
+                    mirror,
                 )
     return blocks, derivative_blocks
 
@@ -272,7 +296,8 @@ def finite_mode_kernel(
     with substituted(lead, laplace) as record:
         blocks, derivatives = enumerated_population_block(system, basis)
         extra, extra_derivatives = second_order.coherence_blocks(
-            system, basis,
+            system,
+            basis,
             retained=retained,
             counting=True,
             amplitude_floor=second_order.AMPLITUDE_FLOOR_SCALE * temperature**2,
@@ -283,7 +308,9 @@ def finite_mode_kernel(
         for key, block in source.items():
             store[key] = store.get(key, 0.0) + block
     kernel = Kernel(
-        basis=basis, blocks=blocks, derivatives=derivatives,
+        basis=basis,
+        blocks=blocks,
+        derivatives=derivatives,
         n_channels=system.n_channels,
     )
     return kernel, record

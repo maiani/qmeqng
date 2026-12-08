@@ -18,6 +18,7 @@ charge noise there are three relations, each asserted as what it is:
 The model is the interacting double dot of ``test_energy_parity.py``, with
 and without a tunnel phase.
 """
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -35,22 +36,29 @@ qmeq = pytest.importorskip("qmeq", reason="author-side cross-check")
 LEVELS = (0.20, -0.35)
 HOP, CHARGING, BIAS, TEMP = 0.28, 3.0, 1.1, 0.25
 REAL = ({"a": 0.31, "b": 0.17}, {"a": 0.13, "b": 0.27})
-FLUX = ({"a": 0.31 + 0j, "b": 0.17 * np.exp(0.8j)},
-        {"a": 0.13 * np.exp(-0.5j), "b": 0.27 + 0j})
+FLUX = (
+    {"a": 0.31 + 0j, "b": 0.17 * np.exp(0.8j)},
+    {"a": 0.13 * np.exp(-0.5j), "b": 0.27 + 0j},
+)
 NAMES = ("L", "R")
 
 
 def _system(couplings, scale):
     space = FockSpace(["a", "b"])
     hamiltonian = (
-        LEVELS[0] * space.n("a") + LEVELS[1] * space.n("b")
-        + HOP * space.transfer("a", "b") + HOP * space.transfer("b", "a")
+        LEVELS[0] * space.n("a")
+        + LEVELS[1] * space.n("b")
+        + HOP * space.transfer("a", "b")
+        + HOP * space.transfer("b", "a")
         + CHARGING * space.n("a") * space.n("b")
     )
     channels = [
-        Channel(name, mu=mu, temperature=TEMP, coupling={
-            mode: np.sqrt(scale) * value for mode, value in coupling.items()
-        })
+        Channel(
+            name,
+            mu=mu,
+            temperature=TEMP,
+            coupling={mode: np.sqrt(scale) * value for mode, value in coupling.items()},
+        )
         for name, mu, coupling in zip(NAMES, (0.5 * BIAS, -0.5 * BIAS), couplings)
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
@@ -67,11 +75,19 @@ def _theirs(couplings, kerntype, scale):
     builder = qmeq.Builder(
         nsingle=2,
         hsingle={(0, 0): LEVELS[0], (1, 1): LEVELS[1], (0, 1): HOP},
-        coulomb={(0, 1, 1, 0): CHARGING}, nleads=2,
-        tleads={(lead, mode): couplings[lead][name] * factor
-                for lead in range(2) for mode, name in enumerate("ab")},
-        mulst={0: 0.5 * BIAS, 1: -0.5 * BIAS}, tlst={0: TEMP, 1: TEMP},
-        dband=1.0e5, kerntype=kerntype, itype=1, countingleads=[0, 1],
+        coulomb={(0, 1, 1, 0): CHARGING},
+        nleads=2,
+        tleads={
+            (lead, mode): couplings[lead][name] * factor
+            for lead in range(2)
+            for mode, name in enumerate("ab")
+        },
+        mulst={0: 0.5 * BIAS, 1: -0.5 * BIAS},
+        tlst={0: TEMP, 1: TEMP},
+        dband=1.0e5,
+        kerntype=kerntype,
+        itype=1,
+        countingleads=[0, 1],
         **extra,
     )
     builder.solve()
@@ -86,8 +102,10 @@ def _relative(ours, theirs):
 @pytest.mark.parametrize("couplings", [REAL, FLUX], ids=["real", "flux"])
 @pytest.mark.parametrize(
     "method,kerntype",
-    [(ng.Davies(lamb_shift="none"), "pyPauli"),
-     (ng.ULE(lamb_shift="none"), "pyLindblad")],
+    [
+        (ng.Davies(lamb_shift="none"), "pyPauli"),
+        (ng.ULE(lamb_shift="none"), "pyLindblad"),
+    ],
     ids=["davies", "ule"],
 )
 def test_the_lindblad_noise_matches_qmeq(couplings, method, kerntype):
@@ -98,9 +116,11 @@ def test_the_lindblad_noise_matches_qmeq(couplings, method, kerntype):
 
 @pytest.mark.qmeq
 @pytest.mark.parametrize("couplings", [REAL, FLUX], ids=["real", "flux"])
-@pytest.mark.parametrize("method,kerntype",
-                         [("RTD1", "pyPauli"), ("Redfield", "pyRedfield")],
-                         ids=["rtd1", "redfield"])
+@pytest.mark.parametrize(
+    "method,kerntype",
+    [("RTD1", "pyPauli"), ("Redfield", "pyRedfield")],
+    ids=["rtd1", "redfield"],
+)
 def test_the_first_order_noise_differs_from_qmeq_by_the_memory_term(
     couplings, method, kerntype, monkeypatch
 ):
@@ -125,12 +145,17 @@ def test_the_first_order_noise_differs_from_qmeq_by_the_memory_term(
         full = _covariance(ng.solve(_system(couplings, scale), method))
         theirs = _theirs(couplings, kerntype, scale)
         kernel = captured["kernel"]
-        markovian = replace(kernel, derivatives={
-            transfer: np.zeros_like(block)
-            for transfer, block in kernel.derivatives.items()
-        })
+        markovian = replace(
+            kernel,
+            derivatives={
+                transfer: np.zeros_like(block)
+                for transfer, block in kernel.derivatives.items()
+            },
+        )
         _, without = original(
-            markovian, captured["generator"], captured["state"],
+            markovian,
+            captured["generator"],
+            captured["state"],
             np.eye(len(NAMES)),
         )
         assert _relative(without, theirs) < 1e-12
@@ -151,8 +176,10 @@ def test_the_second_order_noise_differs_from_qmeq_at_gamma_cubed(couplings):
     """
     scales = (0.25, 0.0625)
     gaps = [
-        _relative(_covariance(ng.solve(_system(couplings, scale), "RTD2")),
-                  _theirs(couplings, "pyRTDnoise", scale))
+        _relative(
+            _covariance(ng.solve(_system(couplings, scale), "RTD2")),
+            _theirs(couplings, "pyRTDnoise", scale),
+        )
         for scale in scales
     ]
     assert gaps[1] > 1e-9

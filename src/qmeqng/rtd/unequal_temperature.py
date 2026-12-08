@@ -94,6 +94,7 @@ vectorised over rows, differentiated with :mod:`qmeqng.dual`, and restricted to
 in ``tests/test_rtd_unequal.py``, with this module's longer sums and adaptive
 tail as the reference.
 """
+
 from __future__ import annotations
 
 import math
@@ -187,9 +188,8 @@ def single_line(w: complex, mu: float, temperature: float) -> complex:
         Scalar.
     """
     sign = 1.0 if w.imag > 0.0 else -1.0
-    return (
-        psi(0.5 + sign * 1j * (w - mu) / (TWO_PI * temperature))
-        + sign * (2j * math.pi * fermi(w, mu, temperature) - 1j * math.pi / 2)
+    return psi(0.5 + sign * 1j * (w - mu) / (TWO_PI * temperature)) + sign * (
+        2j * math.pi * fermi(w, mu, temperature) - 1j * math.pi / 2
     )
 
 
@@ -211,17 +211,19 @@ def single_line_derivative(w: complex, mu: float, temperature: float) -> complex
     sign = 1.0 if w.imag > 0.0 else -1.0
     occupation = fermi(w, mu, temperature)
     return complex(
-        1j * sign / (TWO_PI * temperature)
-        * polygamma_complex(
-            0.5 + sign * 1j * (w - mu) / (TWO_PI * temperature), 1
-        )
+        1j
+        * sign
+        / (TWO_PI * temperature)
+        * polygamma_complex(0.5 + sign * 1j * (w - mu) / (TWO_PI * temperature), 1)
         - 2j * math.pi * sign * occupation * (1.0 - occupation) / temperature
     )
 
 
 def commensurate_temperatures(
-    temperatures: np.ndarray, *,
-    tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+    temperatures: np.ndarray,
+    *,
+    tolerance: float = RATIO_TOLERANCE,
+    cost_limit: int = COST_LIMIT,
 ) -> tuple[np.ndarray, float]:
     """Put every reservoir on one grid: ``(multiples, quantum)`` with
     ``T_i ~ n_i * tau``.
@@ -283,8 +285,11 @@ def commensurate_temperatures(
 
 
 def commensurate(
-    first: float, second: float, *,
-    tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+    first: float,
+    second: float,
+    *,
+    tolerance: float = RATIO_TOLERANCE,
+    cost_limit: int = COST_LIMIT,
 ) -> tuple[int, int, float]:
     """``(p, q, T2')`` with ``T1 / T2' = p / q`` exactly and ``T2' ~ T2``.
 
@@ -364,15 +369,20 @@ def _ladder_weight(w: complex, a1: complex, a3: complex, period: complex):
         # [explainer:eq:Sdeg]: the pole at a1 = a3 is removable and the limit is
         # a trigamma.
         return polygamma_complex((w - a1) / period, 1) / period**2
-    return (
-        psi((w - a3) / period) - psi((w - a1) / period)
-    ) / (period * (a1 - a3))
+    return (psi((w - a3) / period) - psi((w - a1) / period)) / (period * (a1 - a3))
 
 
 def two_fermi(
-    a1: complex, a2: complex, a3: complex,
-    mu1: float, t1: float, mu2: float, t2: float,
-    *, tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+    a1: complex,
+    a2: complex,
+    a3: complex,
+    mu1: float,
+    t1: float,
+    mu2: float,
+    t2: float,
+    *,
+    tolerance: float = RATIO_TOLERANCE,
+    cost_limit: int = COST_LIMIT,
 ) -> complex:
     """``P`` of [explainer:eq:Pclosed]: the piece the two periods obstruct.
 
@@ -400,33 +410,42 @@ def two_fermi(
     total = 0.0 + 0.0j
     for k in range(q):
         site = mu1 + 1j * math.pi * t1 * (2 * k + 1)
-        total -= t1 * fermi(a2 - site, mu2, t2) * _ladder_weight(
-            site, a1, a3, period
-        )
+        total -= t1 * fermi(a2 - site, mu2, t2) * _ladder_weight(site, a1, a3, period)
     for j in range(p):
         site = a2 - mu2 + 1j * math.pi * t2 * (2 * j + 1)
-        total += t2 * fermi(site, mu1, t1) * _ladder_weight(
-            site, a1, a3, period
-        )
+        total += t2 * fermi(site, mu1, t1) * _ladder_weight(site, a1, a3, period)
     return 2j * math.pi * total
 
 
 def _residue_term(
-    n: float, a1: complex, a3: complex,
-    mu1: float, t1: float, gamma: complex, ratio: float,
+    n: float,
+    a1: complex,
+    a3: complex,
+    mu1: float,
+    t1: float,
+    gamma: complex,
+    ratio: float,
 ) -> complex:
     site = mu1 + 1j * math.pi * t1 * (2.0 * n + 1.0)
     return (
-        -2j * math.pi * t1
+        -2j
+        * math.pi
+        * t1
         * psi(0.5 + 1j * gamma / (TWO_PI * t1 / ratio) + ratio * (n + 0.5))
         / ((site - a1) * (site - a3))
     )
 
 
 def residue_sum(
-    a1: complex, a2: complex, a3: complex,
-    mu1: float, t1: float, mu2: float, t2: float,
-    *, terms: int = RESIDUE_TERMS,
+    a1: complex,
+    a2: complex,
+    a3: complex,
+    mu1: float,
+    t1: float,
+    mu2: float,
+    t2: float,
+    *,
+    terms: int = RESIDUE_TERMS,
 ) -> complex:
     """``Q`` of [explainer:eq:Qsum], summed with an integral tail.
 
@@ -452,25 +471,21 @@ def residue_sum(
     """
     ratio = t1 / t2
     gamma = a2 - mu2 - mu1
-    head = sum(
-        _residue_term(n, a1, a3, mu1, t1, gamma, ratio) for n in range(terms)
-    )
+    head = sum(_residue_term(n, a1, a3, mu1, t1, gamma, ratio) for n in range(terms))
     edge = terms - 0.5
 
     def tail(part):
         return quad(
             lambda t: part(_residue_term(edge + t, a1, a3, mu1, t1, gamma, ratio)),
-            0.0, np.inf, limit=200,
+            0.0,
+            np.inf,
+            limit=200,
         )[0]
 
-    return head + tail(lambda value: value.real) + 1j * tail(
-        lambda value: value.imag
-    )
+    return head + tail(lambda value: value.real) + 1j * tail(lambda value: value.imag)
 
 
-def resolvent_pair(
-    a1: complex, a3: complex, mu1: float, t1: float
-) -> complex:
+def resolvent_pair(a1: complex, a3: complex, mu1: float, t1: float) -> complex:
     """``L`` of [explainer:eq:Ldef]: one line against two resolvents.
 
     Cutoff free, because each one-line integral carries the same bandwidth
@@ -493,15 +508,20 @@ def resolvent_pair(
     """
     if abs(a1 - a3) < COINCIDENCE_FLOOR:
         return single_line_derivative(a1, mu1, t1)
-    return (
-        single_line(a1, mu1, t1) - single_line(a3, mu1, t1)
-    ) / (a1 - a3)
+    return (single_line(a1, mu1, t1) - single_line(a3, mu1, t1)) / (a1 - a3)
 
 
 def master(
-    a1: complex, a2: complex, a3: complex,
-    mu1: float, t1: float, mu2: float, t2: float,
-    *, tolerance: float = RATIO_TOLERANCE, cost_limit: int = COST_LIMIT,
+    a1: complex,
+    a2: complex,
+    a3: complex,
+    mu1: float,
+    t1: float,
+    mu2: float,
+    t2: float,
+    *,
+    tolerance: float = RATIO_TOLERANCE,
+    cost_limit: int = COST_LIMIT,
     terms: int = RESIDUE_TERMS,
 ) -> tuple[complex, complex]:
     """``(cutoff-free part of M, L)`` [explainer:eq:MQPL].
@@ -535,9 +555,18 @@ def master(
     left = resolvent_pair(a1, a3, mu1, t1)
     value = (
         residue_sum(a1, a2, a3, mu1, t1, mu2, t2, terms=terms)
-        + 2j * math.pi * two_fermi(
-            a1, a2, a3, mu1, t1, mu2, t2,
-            tolerance=tolerance, cost_limit=cost_limit,
+        + 2j
+        * math.pi
+        * two_fermi(
+            a1,
+            a2,
+            a3,
+            mu1,
+            t1,
+            mu2,
+            t2,
+            tolerance=tolerance,
+            cost_limit=cost_limit,
         )
         - 1j * math.pi / 2 * left
     )
@@ -545,8 +574,14 @@ def master(
 
 
 def master_at_bandwidth(
-    a1: complex, a2: complex, a3: complex,
-    mu1: float, t1: float, mu2: float, t2: float, bandwidth: float,
+    a1: complex,
+    a2: complex,
+    a3: complex,
+    mu1: float,
+    t1: float,
+    mu2: float,
+    t2: float,
+    bandwidth: float,
     **options,
 ) -> complex:
     """``M(D)`` including the bandwidth term, for checking against quadrature.

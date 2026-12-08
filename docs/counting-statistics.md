@@ -25,8 +25,13 @@ leads = [
     ng.Lead("L", mu=0.4, temperature=0.2, coupling={"d": 0.05}, spinful=False),
     ng.Lead("R", mu=-0.4, temperature=0.2, coupling={"d": 0.04}, spinful=False),
 ]
-result = ng.solve(dot.wire(leads), "RTD1", counters=ng.counters_of(leads),
-                  energy=True, cumulant_order=3)
+result = ng.solve(
+    dot.wire(leads),
+    "RTD1",
+    counters=ng.counters_of(leads),
+    energy=True,
+    cumulant_order=3,
+)
 left = result.current["I_L"]
 auto = result.noise[("I_L", "I_L")]
 fano = auto / abs(left)

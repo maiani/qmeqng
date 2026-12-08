@@ -3,6 +3,7 @@
 Every one of these is a documented failure mode of the subject rather than a
 matter of taste, so each gets an assertion rather than a comment.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -79,7 +80,8 @@ def test_amplitudes_are_the_creation_matrix(space, hamiltonian, channels):
             for mode, weight in zip(space.modes, channel.amplitude_vector(space))
         )
         assert np.allclose(
-            system.amplitudes[index], vectors.conj().T @ creator @ vectors,
+            system.amplitudes[index],
+            vectors.conj().T @ creator @ vectors,
             atol=1e-15,
         )
     assert np.array_equal(
@@ -93,9 +95,7 @@ def test_scaled_amplitudes_carry_the_diagram_normalisation(
     space, hamiltonian, channels
 ):
     system = System.from_hamiltonian(space, hamiltonian, channels)
-    assert np.allclose(
-        system.scaled_amplitudes * SQRT_TWO_PI, system.amplitudes
-    )
+    assert np.allclose(system.scaled_amplitudes * SQRT_TWO_PI, system.amplitudes)
 
 
 def test_arrays_alone_make_a_valid_system():
@@ -125,21 +125,20 @@ def test_channel_lookup_and_temperature_checks(space, hamiltonian, channels):
 
 def test_non_hermitian_or_parity_breaking_hamiltonians_are_refused(space, channels):
     with pytest.raises(SystemError, match="not Hermitian"):
-        System.from_hamiltonian(
-            space, 0.3 * space.transfer("a", "b"), channels
-        )
+        System.from_hamiltonian(space, 0.3 * space.transfer("a", "b"), channels)
     with pytest.raises(SystemError, match="conserve fermion parity"):
-        System.from_hamiltonian(
-            space, space.cdag("a") + space.c("a"), channels
-        )
+        System.from_hamiltonian(space, space.cdag("a") + space.c("a"), channels)
 
 
 def _pairing_hamiltonian(space):
     """A number-breaking, parity-conserving term on top of the fixture's levels."""
     pairing = 0.2 * space.cdag("a") * space.cdag("b")
     return (
-        0.4 * space.n("a") - 0.15 * space.n("b")
-        + 0.9 * space.n("a") * space.n("b") + pairing + pairing.dag()
+        0.4 * space.n("a")
+        - 0.15 * space.n("b")
+        + 0.9 * space.n("a") * space.n("b")
+        + pairing
+        + pairing.dag()
     )
 
 
@@ -157,7 +156,8 @@ def test_a_pairing_hamiltonian_is_diagonalised_by_parity(space, channels):
     for column, parity in zip(vectors.T, system.parities, strict=True):
         assert np.abs(column[odd if parity == 0 else ~odd]).max() == 0.0
     assert np.allclose(
-        (vectors * system.energies) @ vectors.conj().T, hamiltonian.matrix,
+        (vectors * system.energies) @ vectors.conj().T,
+        hamiltonian.matrix,
         atol=1e-14,
     )
     assert np.array_equal(
@@ -188,8 +188,12 @@ def test_arrays_describe_a_parity_system():
     amplitude = np.zeros((1, 2, 2), dtype=complex)
     amplitude[0, 1, 0] = amplitude[0, 0, 1] = 0.3
     arguments = dict(
-        energies=np.array([0.0, 0.5]), charges=None, amplitudes=amplitude,
-        mu=np.array([0.1]), temperature=np.array([0.05]), channel_names=("only",),
+        energies=np.array([0.0, 0.5]),
+        charges=None,
+        amplitudes=amplitude,
+        mu=np.array([0.1]),
+        temperature=np.array([0.05]),
+        channel_names=("only",),
     )
     system = System(**arguments, parities=np.array([0, 1]))
     assert system.sectors.symmetry == "parity"
@@ -259,15 +263,19 @@ def test_a_degenerate_sector_warns_rather_than_failing(space, channels):
 # and produced a current of 1e-18, which reads as "no current" rather than as
 # "this input was never checked".
 
+
 def test_an_infinite_temperature_is_refused_like_a_negative_one():
     """``inf > 0`` passes an ordinary positivity test, and must not pass this."""
     with pytest.raises(SystemError, match="positive and finite"):
         Channel("L", mu=0.0, temperature=np.inf, coupling={"a": 0.1})
     with pytest.raises(SystemError, match="positive and finite"):
         System(
-            energies=np.array([0.0, 0.4]), charges=np.array([0, 1]),
-            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
-            temperature=np.array([np.inf]), channel_names=("c",),
+            energies=np.array([0.0, 0.4]),
+            charges=np.array([0, 1]),
+            amplitudes=np.zeros((1, 2, 2)),
+            mu=np.array([0.0]),
+            temperature=np.array([np.inf]),
+            channel_names=("c",),
         )
 
 
@@ -288,28 +296,40 @@ def test_the_documented_state_order_is_enforced_not_merely_documented():
     be told, because a hand-built system is where it can be violated."""
     with pytest.raises(SystemError, match="ordered by charge"):
         System(
-            energies=np.array([0.0, 0.4]), charges=np.array([1, 0]),
-            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
-            temperature=np.array([0.05]), channel_names=("c",),
+            energies=np.array([0.0, 0.4]),
+            charges=np.array([1, 0]),
+            amplitudes=np.zeros((1, 2, 2)),
+            mu=np.array([0.0]),
+            temperature=np.array([0.05]),
+            channel_names=("c",),
         )
     with pytest.raises(SystemError, match="energies must ascend"):
         System(
-            energies=np.array([0.0, 0.9, 0.4]), charges=np.array([0, 1, 1]),
-            amplitudes=np.zeros((1, 3, 3)), mu=np.array([0.0]),
-            temperature=np.array([0.05]), channel_names=("c",),
+            energies=np.array([0.0, 0.9, 0.4]),
+            charges=np.array([0, 1, 1]),
+            amplitudes=np.zeros((1, 3, 3)),
+            mu=np.array([0.0]),
+            temperature=np.array([0.05]),
+            channel_names=("c",),
         )
 
 
 def test_charges_are_particle_numbers():
     with pytest.raises(SystemError, match="non-negative integers"):
         System(
-            energies=np.array([0.0, 0.4]), charges=np.array([-1, 0]),
-            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
-            temperature=np.array([0.05]), channel_names=("c",),
+            energies=np.array([0.0, 0.4]),
+            charges=np.array([-1, 0]),
+            amplitudes=np.zeros((1, 2, 2)),
+            mu=np.array([0.0]),
+            temperature=np.array([0.05]),
+            channel_names=("c",),
         )
     with pytest.raises(SystemError, match="non-negative integers"):
         System(
-            energies=np.array([0.0, 0.4]), charges=np.array([0.0, 1.0]),
-            amplitudes=np.zeros((1, 2, 2)), mu=np.array([0.0]),
-            temperature=np.array([0.05]), channel_names=("c",),
+            energies=np.array([0.0, 0.4]),
+            charges=np.array([0.0, 1.0]),
+            amplitudes=np.zeros((1, 2, 2)),
+            mu=np.array([0.0]),
+            temperature=np.array([0.05]),
+            channel_names=("c",),
         )

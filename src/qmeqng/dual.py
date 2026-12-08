@@ -28,6 +28,7 @@ either way the mask is evaluated at the point of interest, ``z = 0``.
 ``tests/test_dual.py`` checks every operation against a central difference and
 against a closed-form derivative where one exists.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -114,9 +115,7 @@ class Dual:
 
     def __mul__(self, other: Dual | np.ndarray | float) -> Dual:
         value, tangent = self._split(other)
-        return Dual(
-            self.value * value, self.tangent * value + self.value * tangent
-        )
+        return Dual(self.value * value, self.tangent * value + self.value * tangent)
 
     __rmul__ = __mul__
 
@@ -131,8 +130,7 @@ class Dual:
         value, tangent = self._split(other)
         return Dual(
             value / self.value,
-            (tangent * self.value - value * self.tangent)
-            / (self.value * self.value),
+            (tangent * self.value - value * self.tangent) / (self.value * self.value),
         )
 
     def chain(self, value: np.ndarray, derivative: np.ndarray) -> Dual:
@@ -236,9 +234,7 @@ def primal(value: Dual | np.ndarray | float) -> np.ndarray:
     return value.value if isinstance(value, Dual) else np.asarray(value)
 
 
-def cumulative_sum(
-    value: Dual | np.ndarray, axis: int = -1
-) -> Dual | np.ndarray:
+def cumulative_sum(value: Dual | np.ndarray, axis: int = -1) -> Dual | np.ndarray:
     """``np.cumsum`` that carries the tangent, which is linear so it just sums.
 
     Parameters
@@ -255,9 +251,7 @@ def cumulative_sum(
     """
     if not isinstance(value, Dual):
         return np.cumsum(value, axis=axis)
-    return Dual(
-        np.cumsum(value.value, axis=axis), np.cumsum(value.tangent, axis=axis)
-    )
+    return Dual(np.cumsum(value.value, axis=axis), np.cumsum(value.tangent, axis=axis))
 
 
 def where(
@@ -292,6 +286,7 @@ def where(
 # -- the scalar functions the closed forms use, lifted to duals -------------
 # Each pairs a plain function with its derivative. Keeping them here rather
 # than inside `specfunc` leaves that module free of any dual awareness.
+
 
 def _lift(argument: Dual | np.ndarray, function, derivative) -> Dual | np.ndarray:
     """``function(argument)``, carrying the tangent through ``derivative``."""

@@ -59,6 +59,7 @@ the kernel below is the identity, and at ``f = 1`` it is
 they are integrated over :meth:`NoninteractingModel.transport_window`, a few
 temperatures around the chemical potentials, however wide the levels are.
 """
+
 from __future__ import annotations
 
 import math
@@ -305,15 +306,23 @@ def _integrate(
 ) -> np.ndarray:
     """``integrand`` over ``window``, broken at the model's features."""
     value, _ = quad_vec(
-        integrand, window[0], window[1], points=_breakpoints(model, window),
-        epsabs=epsabs, epsrel=epsrel, quadrature="gk21",
+        integrand,
+        window[0],
+        window[1],
+        points=_breakpoints(model, window),
+        epsabs=epsabs,
+        epsrel=epsrel,
+        quadrature="gk21",
     )
     return value
 
 
 def _log_det_contour(
-    model: NoninteractingModel, energy: float, weights: np.ndarray,
-    radius: float, nnodes: int,
+    model: NoninteractingModel,
+    energy: float,
+    weights: np.ndarray,
+    radius: float,
+    nnodes: int,
 ) -> np.ndarray:
     """``ln det M(lambda)`` on a circle of radius ``radius`` in complex lambda.
 
@@ -360,8 +369,12 @@ def _log_det_contour(
 
 
 def _cumulant_integrand(
-    model: NoninteractingModel, energy: float, weights: np.ndarray,
-    order: int, radius: float, nnodes: int,
+    model: NoninteractingModel,
+    energy: float,
+    weights: np.ndarray,
+    order: int,
+    radius: float,
+    nnodes: int,
 ) -> np.ndarray:
     """Taylor coefficients of the CGF at one energy, as cumulants.
 
@@ -378,9 +391,14 @@ def _cumulant_integrand(
 
 
 def cumulants(
-    model: NoninteractingModel, weights: Sequence[float] | np.ndarray,
-    order: int = 2, radius: float = 0.35, nnodes: int = 32,
-    window: Window | None = None, epsabs: float = 1e-13, epsrel: float = 1e-11,
+    model: NoninteractingModel,
+    weights: Sequence[float] | np.ndarray,
+    order: int = 2,
+    radius: float = 0.35,
+    nnodes: int = 32,
+    window: Window | None = None,
+    epsabs: float = 1e-13,
+    epsrel: float = 1e-11,
 ) -> np.ndarray:
     """Zero-frequency cumulants of the weighted transferred charge.
 
@@ -423,13 +441,19 @@ def cumulants(
         lambda energy: _cumulant_integrand(
             model, energy, weights, order, radius, nnodes
         ),
-        model, window, epsabs, epsrel,
+        model,
+        window,
+        epsabs,
+        epsrel,
     )
 
 
 def channel_covariance(
-    model: NoninteractingModel, energy: bool = False,
-    window: Window | None = None, epsabs: float = 1e-13, epsrel: float = 1e-11,
+    model: NoninteractingModel,
+    energy: bool = False,
+    window: Window | None = None,
+    epsabs: float = 1e-13,
+    epsrel: float = 1e-11,
 ) -> np.ndarray:
     """Zero-frequency covariance of the transfers of every channel, in one quadrature.
 
@@ -489,7 +513,11 @@ def channel_covariance(
 # B_{2k} / (2k), k = 1..6: the asymptotic series of the digamma function
 # [DLMF, Eq. 5.11.2].
 _DIGAMMA_SERIES = (
-    1.0 / 12.0, -1.0 / 120.0, 1.0 / 252.0, -1.0 / 240.0, 1.0 / 132.0,
+    1.0 / 12.0,
+    -1.0 / 120.0,
+    1.0 / 252.0,
+    -1.0 / 240.0,
+    1.0 / 132.0,
     -691.0 / 32760.0,
 )
 # Recurrence steps before the series: an argument whose spectrum has real part
@@ -508,9 +536,7 @@ def _digamma(argument: np.ndarray) -> np.ndarray:
     a non-normal ``W``, or one at an exceptional point, is not special.
     """
     identity = np.eye(argument.shape[0])
-    total = -sum(
-        np.linalg.inv(argument + k * identity) for k in range(_DIGAMMA_SHIFT)
-    )
+    total = -sum(np.linalg.inv(argument + k * identity) for k in range(_DIGAMMA_SHIFT))
     shifted = argument + _DIGAMMA_SHIFT * identity
     inverse = np.linalg.inv(shifted)
     square = inverse @ inverse
@@ -534,7 +560,9 @@ def _fermi_resolvent(h: np.ndarray, mu: float, temperature: float) -> np.ndarray
     return _digamma(argument) + constant * identity
 
 
-def _fermi_resolvents(model: NoninteractingModel) -> tuple[np.ndarray, list[np.ndarray]]:
+def _fermi_resolvents(
+    model: NoninteractingModel,
+) -> tuple[np.ndarray, list[np.ndarray]]:
     """``H = h - i Gamma / 2`` and every channel's ``K_c(H)``, computed once."""
     h = model.effective_hamiltonian()
     resolvents = [
@@ -545,7 +573,9 @@ def _fermi_resolvents(model: NoninteractingModel) -> tuple[np.ndarray, list[np.n
 
 
 def _occupation_moments(
-    model: NoninteractingModel, h: np.ndarray, resolvents: list[np.ndarray],
+    model: NoninteractingModel,
+    h: np.ndarray,
+    resolvents: list[np.ndarray],
     power: int,
 ) -> tuple[np.ndarray, list[np.ndarray]]:
     """``N^(p)`` and the ``A_c^(p)`` of the currents, for ``p = 0`` or ``1``.
@@ -568,11 +598,9 @@ def _occupation_moments(
     occupied = []
     for channel, k in enumerate(resolvents):
         partial = np.outer(a[:, channel], a[:, channel].conj())
-        source = (lift @ k @ partial - partial @ k.conj().T @ lift.conj().T)
+        source = lift @ k @ partial - partial @ k.conj().T @ lift.conj().T
         total += solve_sylvester(h, -h.conj().T, source / (2.0 * np.pi))
-        occupied.append(
-            1.0j * (lift @ k - k.conj().T @ lift.conj().T) / (2.0 * np.pi)
-        )
+        occupied.append(1.0j * (lift @ k - k.conj().T @ lift.conj().T) / (2.0 * np.pi))
     return total, occupied
 
 
@@ -629,16 +657,22 @@ def channel_currents(model: NoninteractingModel) -> tuple[np.ndarray, np.ndarray
     currents = []
     for power in (0, 1):
         total, occupied = _occupation_moments(model, h, resolvents, power)
-        currents.append(np.array([
-            np.real(a[:, c].conj() @ (occupied[c] - total) @ a[:, c])
-            for c in range(model.nchannels)
-        ]))
+        currents.append(
+            np.array(
+                [
+                    np.real(a[:, c].conj() @ (occupied[c] - total) @ a[:, c])
+                    for c in range(model.nchannels)
+                ]
+            )
+        )
     return currents[0], currents[1]
 
 
 def current_analytic(
-    model: NoninteractingModel, weights: Sequence[float] | np.ndarray,
-    energy_power: int = 0, mu_shift: float = 0.0,
+    model: NoninteractingModel,
+    weights: Sequence[float] | np.ndarray,
+    energy_power: int = 0,
+    mu_shift: float = 0.0,
 ) -> float:
     """First cumulant in closed form, as a cross-check on :func:`cumulants`.
 
@@ -686,7 +720,9 @@ def current_analytic(
 
 
 def lead_weights(
-    model: NoninteractingModel, lead: int, observable: str = "charge",
+    model: NoninteractingModel,
+    lead: int,
+    observable: str = "charge",
     spin_of_channel: Sequence[int] | np.ndarray | None = None,
 ) -> np.ndarray:
     """Counting weights for charge or ``S_z`` transfer at one lead.

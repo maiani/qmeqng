@@ -15,6 +15,7 @@ And the fluctuation--dissipation theorem fixes the *structure* at any ``U``:
 at equilibrium ``S_NN = 2T dI/dmu``, ``S_NQ = 2T^2 dI/dT`` and
 ``S_QQ = 2T^2 dJ_Q/dT``, lead by lead.
 """
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -34,14 +35,16 @@ PAIRS = [("N", "N"), ("N", "E"), ("N", "Q"), ("E", "E"), ("E", "Q"), ("Q", "Q")]
 def covariances(result, name):
     """The six covariances of one counter, as ``(N, E, Q)`` pairs."""
     noise = result.noise[(name, name)]
-    return np.array([
-        noise,
-        result.charge_energy_noise[(name, name)],
-        result.charge_heat_noise[(name, name)],
-        result.energy_noise[(name, name)],
-        _energy_heat(result, name),
-        result.heat_noise[(name, name)],
-    ])
+    return np.array(
+        [
+            noise,
+            result.charge_energy_noise[(name, name)],
+            result.charge_heat_noise[(name, name)],
+            result.energy_noise[(name, name)],
+            _energy_heat(result, name),
+            result.heat_noise[(name, name)],
+        ]
+    )
 
 
 def _energy_heat(result, name):
@@ -98,11 +101,14 @@ def _exact(model, scale):
     return _EXACT[key]
 
 
-@pytest.mark.parametrize("method", ["RTD1", ng.Davies(lamb_shift="none"),
-                                    ng.ULE(lamb_shift="none")],
-                         ids=["rtd1", "davies", "ule"])
-@pytest.mark.parametrize("model", [single_level(), two_levels(phases=True)],
-                         ids=["single", "flux"])
+@pytest.mark.parametrize(
+    "method",
+    ["RTD1", ng.Davies(lamb_shift="none"), ng.ULE(lamb_shift="none")],
+    ids=["rtd1", "davies", "ule"],
+)
+@pytest.mark.parametrize(
+    "model", [single_level(), two_levels(phases=True)], ids=["single", "flux"]
+)
 def test_first_order_energy_and_heat_noise_is_second_order_accurate(method, model):
     """Every covariance of ``N``, ``E`` and ``Q`` against the exact one.
 
@@ -114,9 +120,11 @@ def test_first_order_energy_and_heat_noise_is_second_order_accurate(method, mode
         system = model.at(scale)
         name = system.channel_names[0]
         approximate = ng.solve(system, method, energy=True)
-        errors.append(np.abs(
-            covariances(approximate, name) - covariances(_exact(model, scale), name)
-        ))
+        errors.append(
+            np.abs(
+                covariances(approximate, name) - covariances(_exact(model, scale), name)
+            )
+        )
     errors = np.array(errors)
     for column, pair in enumerate(PAIRS):
         order = np.polyfit(np.log(SCALES), np.log(errors[:, column]), 1)[0]
@@ -134,30 +142,38 @@ def fluctuation_dissipation(system, method, step=1e-4):
         temperatures = system.temperature.copy()
         temperatures[0] += dtemperature
         return ng.solve(
-            replace(system, mu=mu, temperature=temperatures), method,
-            energy=True, counting=False,
+            replace(system, mu=mu, temperature=temperatures),
+            method,
+            energy=True,
+            counting=False,
         )
 
     def derivative(quantity, **shift):
-        (key, value), = shift.items()
+        ((key, value),) = shift.items()
         plus, minus = at(**{key: value}), at(**{key: -value})
         return (quantity(plus) - quantity(minus)) / (2.0 * value)
 
-    charge = lambda r: r.current[name]           # noqa: E731
-    heat = lambda r: r.heat_current[name]        # noqa: E731
+    charge = lambda r: r.current[name]
+    heat = lambda r: r.heat_current[name]
     result = ng.solve(system, method, energy=True)
     return [
-        (result.noise[(name, name)],
-         2.0 * temperature * derivative(charge, dmu=step)),
-        (result.charge_heat_noise[(name, name)],
-         2.0 * temperature**2 * derivative(charge, dtemperature=step)),
-        (result.heat_noise[(name, name)],
-         2.0 * temperature**2 * derivative(heat, dtemperature=step)),
+        (result.noise[(name, name)], 2.0 * temperature * derivative(charge, dmu=step)),
+        (
+            result.charge_heat_noise[(name, name)],
+            2.0 * temperature**2 * derivative(charge, dtemperature=step),
+        ),
+        (
+            result.heat_noise[(name, name)],
+            2.0 * temperature**2 * derivative(heat, dtemperature=step),
+        ),
     ]
 
 
-@pytest.mark.parametrize("method", ["NEGF", "RTD1", ng.Davies(lamb_shift="none")],
-                         ids=["negf", "rtd1", "davies"])
+@pytest.mark.parametrize(
+    "method",
+    ["NEGF", "RTD1", ng.Davies(lamb_shift="none")],
+    ids=["negf", "rtd1", "davies"],
+)
 def test_the_fluctuation_dissipation_theorem_holds_exactly(method):
     """Charge, charge--heat and heat, at equilibrium with a flux.
 
@@ -220,25 +236,29 @@ def _unshared_chain(scale, mu=(0.6, -0.6), temperatures=(0.5, 0.5)):
 
 
 def _thermally_biased(scale):
-    return replace(
-        two_levels(phases=True).at(scale), temperature=np.array([0.7, 0.35])
-    )
+    return replace(two_levels(phases=True).at(scale), temperature=np.array([0.7, 0.35]))
 
 
 def _interacting_double_dot(scale):
     """Two levels at ``U = 3``, a flux, and both leads on both levels."""
     space = ng.FockSpace(["a", "b"])
     hamiltonian = (
-        0.2 * space.n("a") - 0.35 * space.n("b")
+        0.2 * space.n("a")
+        - 0.35 * space.n("b")
         + 0.28 * (space.transfer("a", "b") + space.transfer("b", "a"))
         + 3.0 * space.n("a") * space.n("b")
     )
-    couplings = ({"a": 0.31, "b": 0.17 * np.exp(0.8j)},
-                 {"a": 0.13 * np.exp(-0.5j), "b": 0.27})
+    couplings = (
+        {"a": 0.31, "b": 0.17 * np.exp(0.8j)},
+        {"a": 0.13 * np.exp(-0.5j), "b": 0.27},
+    )
     channels = [
-        ng.Channel(name, mu=0.0, temperature=0.25, coupling={
-            mode: np.sqrt(scale) * value for mode, value in coupling.items()
-        })
+        ng.Channel(
+            name,
+            mu=0.0,
+            temperature=0.25,
+            coupling={mode: np.sqrt(scale) * value for mode, value in coupling.items()},
+        )
         for name, coupling in zip(("L", "R"), couplings)
     ]
     return ng.System.from_hamiltonian(space, hamiltonian, channels)
@@ -250,9 +270,9 @@ EXACT_MODELS = {
     "no shared level": _unshared_chain,
     "shared level, flux": lambda scale: two_levels(phases=True).at(scale),
     "shared level, thermal bias": _thermally_biased,
-    "shared level, degenerate": lambda scale: degenerate_pair(
-        0.0, phases=True
-    ).at(scale),
+    "shared level, degenerate": lambda scale: degenerate_pair(0.0, phases=True).at(
+        scale
+    ),
 }
 
 
@@ -350,25 +370,33 @@ def test_the_contact_moments_carry_no_band_edge(monkeypatch):
     from qmeqng.kernel import PairBasis
     from qmeqng.rtd import contact
 
-    system = replace(_interacting_double_dot(0.05), temperature=np.array([0.3, 0.2]),
-                     mu=np.array([0.4, -0.4]))
+    system = replace(
+        _interacting_double_dot(0.05),
+        temperature=np.array([0.3, 0.2]),
+        mu=np.array([0.4, -0.4]),
+    )
     basis = PairBasis.from_charges(system.charges)
     reference = contact.contact_moments(system, basis)
     original = contact._principal_value
     monkeypatch.setattr(
-        contact, "_principal_value",
+        contact,
+        "_principal_value",
         lambda *args: original(*args) - 4.2,
     )
     shifted = contact.contact_moments(system, basis)
     for field in ("first", "charge_energy", "second"):
         difference = getattr(shifted, field) - getattr(reference, field)
-        assert np.abs(difference).max() < 1e-14 * np.abs(getattr(reference, field)).max()
+        assert (
+            np.abs(difference).max() < 1e-14 * np.abs(getattr(reference, field)).max()
+        )
 
 
 @pytest.mark.parametrize(
     "setting,value", [("_REACH", 90.0), ("_EPSABS", 1e-16), ("_EPSREL", 1e-13)]
 )
-def test_contact_quadrature_refinement_preserves_each_moment(setting, value, monkeypatch):
+def test_contact_quadrature_refinement_preserves_each_moment(
+    setting, value, monkeypatch
+):
     """Refining the product integral and free-contact noise preserves the blocks.
 
     The interacting, complex-amplitude fixture has unequal lead temperatures.
@@ -378,24 +406,34 @@ def test_contact_quadrature_refinement_preserves_each_moment(setting, value, mon
     from qmeqng.kernel import PairBasis
     from qmeqng.rtd import contact
 
-    system = replace(_interacting_double_dot(0.05), temperature=np.array([0.3, 0.2]),
-                     mu=np.array([0.4, -0.4]))
+    system = replace(
+        _interacting_double_dot(0.05),
+        temperature=np.array([0.3, 0.2]),
+        mu=np.array([0.4, -0.4]),
+    )
     basis = PairBasis.from_charges(system.charges)
     reference = contact.contact_moments(system, basis)
     monkeypatch.setattr(contact, setting, value)
     refined = contact.contact_moments(system, basis)
     for field in ("first", "charge_energy", "second"):
-        np.testing.assert_allclose(getattr(refined, field), getattr(reference, field),
-                                   rtol=1e-9, atol=1e-14, err_msg=f"{setting}: {field}")
+        np.testing.assert_allclose(
+            getattr(refined, field),
+            getattr(reference, field),
+            rtol=1e-9,
+            atol=1e-14,
+            err_msg=f"{setting}: {field}",
+        )
 
 
 # The population-only first-order closure: spin blockade has spin pairs split by
 # about Gamma, which the default retains, and a retained *split* pair's line
 # energy is pinned at the cut, so the lead symmetry then holds only to O(dE)
 # (docs/derivations.md §4.12).
-@pytest.mark.parametrize("method", [ng.RTD(order=1, coherences="eliminate"),
-                                    ng.Davies(lamb_shift="none")],
-                         ids=["rtd1", "davies"])
+@pytest.mark.parametrize(
+    "method",
+    [ng.RTD(order=1, coherences="eliminate"), ng.Davies(lamb_shift="none")],
+    ids=["rtd1", "davies"],
+)
 def test_the_energy_covariances_are_the_same_at_both_leads(method):
     """``S_{N_L E_L} = S_{N_R E_R}`` and ``S_{E_L E_L} = S_{E_R E_R}``, exactly.
 
@@ -405,18 +443,21 @@ def test_the_energy_covariances_are_the_same_at_both_leads(method):
     zero and a counting contour of fixed radius changes eigenvalue branch.
     """
     system = spin_blockade()
-    counters = {
-        lead: {f"{lead}.up": 1.0, f"{lead}.dn": 1.0} for lead in ("L", "R")
-    }
+    counters = {lead: {f"{lead}.up": 1.0, f"{lead}.dn": 1.0} for lead in ("L", "R")}
     result = ng.solve(system, method, counters=counters, energy=True)
-    mu = {"L": system.mu[system.channel_names.index("L.up")],
-          "R": system.mu[system.channel_names.index("R.up")]}
+    mu = {
+        "L": system.mu[system.channel_names.index("L.up")],
+        "R": system.mu[system.channel_names.index("R.up")],
+    }
     charge_energy = {
-        lead: result.charge_heat_noise[(lead, lead)] + mu[lead] * result.noise[(lead, lead)]
+        lead: result.charge_heat_noise[(lead, lead)]
+        + mu[lead] * result.noise[(lead, lead)]
         for lead in ("L", "R")
     }
     energy = {lead: result.energy_noise[(lead, lead)] for lead in ("L", "R")}
-    scale = max(abs(result.noise[("L", "L")]) * max(abs(v) for v in mu.values()),
-                *map(abs, energy.values()))
+    scale = max(
+        abs(result.noise[("L", "L")]) * max(abs(v) for v in mu.values()),
+        *map(abs, energy.values()),
+    )
     assert charge_energy["L"] == pytest.approx(charge_energy["R"], abs=1e-8 * scale)
     assert energy["L"] == pytest.approx(energy["R"], abs=1e-8 * scale)

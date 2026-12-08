@@ -3,6 +3,7 @@
 Four structural identities plus the golden rule. The coherence-diagonal rule is
 the one that checks the ``nn`` block.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -12,7 +13,9 @@ from qmeqng import specfunc
 from qmeqng.fockspace import FockSpace
 from qmeqng.kernel import PairBasis
 from qmeqng.rtd.first_order import (
-    first_order_kernel, vertex_weight, vertex_weight_dz,
+    first_order_kernel,
+    vertex_weight,
+    vertex_weight_dz,
 )
 from qmeqng.system import Channel, System
 
@@ -60,8 +63,7 @@ def test_population_block_is_the_golden_rule(system, kernel):
                 if system.charges[upper] != system.charges[lower] + 1:
                     continue
                 argument = (
-                    system.energies[upper] - system.energies[lower]
-                    - system.mu[channel]
+                    system.energies[upper] - system.energies[lower] - system.mu[channel]
                 ) / system.temperature[channel]
                 weight = abs(amplitude[upper, lower]) ** 2
                 block[upper, lower] -= weight * specfunc.fermi(argument)
@@ -86,9 +88,9 @@ def test_coherence_diagonal_is_half_the_two_outflow_rates(system, kernel):
     """
     populations = kernel.basis.populations
     outflow = -np.real(np.diag(kernel.total[populations, populations]))
-    pairs = kernel.basis.pairs[kernel.basis.n_populations:]
+    pairs = kernel.basis.pairs[kernel.basis.n_populations :]
     predicted = -0.5 * (outflow[pairs[:, 0]] + outflow[pairs[:, 1]])
-    got = np.real(np.diag(kernel.total)[kernel.basis.n_populations:])
+    got = np.real(np.diag(kernel.total)[kernel.basis.n_populations :])
     assert np.allclose(got, predicted, rtol=1e-12, atol=1e-18)
 
 
@@ -115,7 +117,8 @@ def test_unequal_lead_temperatures_cost_nothing_at_this_order():
     channels, so a thermal bias needs no approximation here."""
     fock = FockSpace(["a"])
     warm = System.from_hamiltonian(
-        fock, 0.2 * fock.n("a"),
+        fock,
+        0.2 * fock.n("a"),
         [
             Channel("L", mu=+0.3, temperature=0.09, coupling={"a": 0.2}),
             Channel("R", mu=-0.3, temperature=0.04, coupling={"a": 0.15}),
@@ -149,9 +152,7 @@ def test_vertex_weight_collapses_the_four_cases(branch, electron_hole):
     scaled = np.array([-2.0, 0.3, 1.7])
     got = vertex_weight(branch, electron_hole, scaled)
     argument = electron_hole * scaled
-    expected = np.pi * specfunc.fermi(argument) + branch * 1j * specfunc.phi(
-        argument
-    )
+    expected = np.pi * specfunc.fermi(argument) + branch * 1j * specfunc.phi(argument)
     assert np.allclose(got, expected)
 
 
@@ -168,24 +169,26 @@ def cut_convention_nn(system, basis, derivative=False):
     [explainer:sec:cutplacement].
     """
     energies, charges = system.energies, system.charges
-    pairs = [tuple(int(index) for index in pair)
-             for pair in basis.pairs[basis.n_populations:]]
+    pairs = [
+        tuple(int(index) for index in pair)
+        for pair in basis.pairs[basis.n_populations :]
+    ]
     raising = charges[:, None] == charges[None, :] + 1
     transition = np.where(raising, energies[:, None] - energies[None, :], 0.0)
     block = np.zeros((len(pairs), len(pairs)), dtype=complex)
 
     for channel in range(system.n_channels):
         amplitude = np.where(raising, system.scaled_amplitudes[channel], 0.0)
-        scaled = (transition - system.mu[channel]) / float(
-            system.temperature[channel]
-        )
+        scaled = (transition - system.mu[channel]) / float(system.temperature[channel])
         temperature = float(system.temperature[channel])
         weight = {
             (branch, line): (
                 vertex_weight_dz(branch, line, scaled, temperature)
-                if derivative else vertex_weight(branch, line, scaled)
+                if derivative
+                else vertex_weight(branch, line, scaled)
             )
-            for branch in (+1, -1) for line in (+1, -1)
+            for branch in (+1, -1)
+            for line in (+1, -1)
         }
         for row, (a, b) in enumerate(pairs):
             for column, (ap, bp) in enumerate(pairs):
@@ -193,33 +196,47 @@ def cut_convention_nn(system, basis, derivative=False):
                 # Sandwich terms: the ket vertex moves a' -> a against the
                 # untouched bra b', and the bra vertex b' -> b against a'.
                 if charges[a] == charges[ap] + 1:
-                    value += amplitude[a, ap] * np.conj(amplitude[b, bp]) * (
-                        weight[(-1, +1)][a, bp] + weight[(+1, +1)][b, ap]
+                    value += (
+                        amplitude[a, ap]
+                        * np.conj(amplitude[b, bp])
+                        * (weight[(-1, +1)][a, bp] + weight[(+1, +1)][b, ap])
                     )
                 if charges[a] == charges[ap] - 1:
-                    value += np.conj(amplitude[ap, a]) * amplitude[bp, b] * (
-                        weight[(-1, -1)][bp, a] + weight[(+1, -1)][ap, b]
+                    value += (
+                        np.conj(amplitude[ap, a])
+                        * amplitude[bp, b]
+                        * (weight[(-1, -1)][bp, a] + weight[(+1, -1)][ap, b])
                     )
                 # Same-side terms: the virtual excursion is on one side, so the
                 # cut stands against the index on the other side.
                 if b == bp:
                     for v in range(system.n_states):
                         if charges[v] == charges[a] + 1:
-                            value -= (np.conj(amplitude[v, a])
-                                      * amplitude[v, ap] * weight[(-1, +1)][v, bp])
+                            value -= (
+                                np.conj(amplitude[v, a])
+                                * amplitude[v, ap]
+                                * weight[(-1, +1)][v, bp]
+                            )
                         if charges[v] == charges[a] - 1:
-                            value -= (amplitude[a, v]
-                                      * np.conj(amplitude[ap, v])
-                                      * weight[(-1, -1)][bp, v])
+                            value -= (
+                                amplitude[a, v]
+                                * np.conj(amplitude[ap, v])
+                                * weight[(-1, -1)][bp, v]
+                            )
                 if a == ap:
                     for v in range(system.n_states):
                         if charges[v] == charges[b] + 1:
-                            value -= (np.conj(amplitude[v, bp])
-                                      * amplitude[v, b] * weight[(+1, +1)][v, ap])
+                            value -= (
+                                np.conj(amplitude[v, bp])
+                                * amplitude[v, b]
+                                * weight[(+1, +1)][v, ap]
+                            )
                         if charges[v] == charges[b] - 1:
-                            value -= (amplitude[bp, v]
-                                      * np.conj(amplitude[b, v])
-                                      * weight[(+1, -1)][ap, v])
+                            value -= (
+                                amplitude[bp, v]
+                                * np.conj(amplitude[b, v])
+                                * weight[(+1, -1)][ap, v]
+                            )
                 block[row, column] += value
     return block
 
@@ -236,8 +253,7 @@ def test_coherence_block_reads_its_argument_off_the_cut():
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
     got = kernel.total[basis.coherences, basis.coherences]
-    assert np.allclose(got, cut_convention_nn(system, basis),
-                       rtol=1e-10, atol=1e-16)
+    assert np.allclose(got, cut_convention_nn(system, basis), rtol=1e-10, atol=1e-16)
 
 
 def test_the_coherence_block_derivative_is_built_at_the_cut_too():

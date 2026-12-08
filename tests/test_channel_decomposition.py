@@ -50,6 +50,7 @@ The residuals are exact rather than asymptotic: the same diagram rows are
 evaluated by the same integrals either way, so the two sides agree to the last
 bit and the tolerances below are roundoff on the block scale.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -123,9 +124,7 @@ def embed(
     """
     blocks: Blocks = {}
     derivatives: Blocks = {}
-    for source, target in (
-        (kernel.blocks, blocks), (kernel.derivatives, derivatives)
-    ):
+    for source, target in ((kernel.blocks, blocks), (kernel.derivatives, derivatives)):
         for transfer, block in source.items():
             full = [0] * n_channels
             for position, channel in enumerate(keep):
@@ -158,8 +157,7 @@ def residual(left: Store, right: Store) -> float:
 def magnitude(store: Store) -> float:
     """The largest entry of any block, as the scale a residual is read against."""
     return max(
-        (float(np.abs(np.asarray(block)).max(initial=0.0))
-         for block in store.values()),
+        (float(np.abs(np.asarray(block)).max(initial=0.0)) for block in store.values()),
         default=0.0,
     )
 
@@ -177,9 +175,7 @@ def mobius(
     for size in range(1, order + 1):
         sign = float((-1) ** (order - size))
         for part in itertools.combinations(subset, size):
-            restricted = embed(
-                build(restrict(system, part)), part, system.n_channels
-            )
+            restricted = embed(build(restrict(system, part)), part, system.n_channels)
             blocks.append((sign, restricted[0]))
             derivatives.append((sign, restricted[1]))
     return combine(blocks), combine(derivatives)
@@ -237,17 +233,24 @@ def test_the_gkls_generator_is_its_free_part_plus_one_term_per_channel(system):
     free = basis.free_liouvillian(system.energies)
     zero = tuple([0] * system.n_channels)
     for secular in (False, True):
+
         def build(target: System) -> Kernel:
             return lindblad.gkls_kernel(
                 target, basis, secular=secular, lamb_shift_weight="ule"
             )
 
         full = build(system)
-        parts = combine([
-            (1.0, embed(build(restrict(system, [channel])), [channel],
-                        system.n_channels)[0])
-            for channel in range(system.n_channels)
-        ])
+        parts = combine(
+            [
+                (
+                    1.0,
+                    embed(
+                        build(restrict(system, [channel])), [channel], system.n_channels
+                    )[0],
+                )
+                for channel in range(system.n_channels)
+            ]
+        )
         # Each restricted build contributed one copy of L_0, so all but one of
         # them are spurious in the sum.
         parts[zero] = parts[zero] - (system.n_channels - 1) * free
@@ -267,8 +270,11 @@ def test_a_first_order_kernel_is_one_channel_at_a_time(system):
     """
     full = first_order_kernel(system)
     parts = [
-        embed(first_order_kernel(restrict(system, [channel])), [channel],
-              system.n_channels)
+        embed(
+            first_order_kernel(restrict(system, [channel])),
+            [channel],
+            system.n_channels,
+        )
         for channel in range(system.n_channels)
     ]
     for name, index in (("blocks", 0), ("derivatives", 1)):
@@ -341,7 +347,8 @@ def test_every_channel_carries_a_first_order_term(system):
     scale = max(magnitude(first_order_kernel(system).blocks), 1e-300)
     for channel in range(system.n_channels):
         blocks, _ = embed(
-            first_order_kernel(restrict(system, [channel])), [channel],
+            first_order_kernel(restrict(system, [channel])),
+            [channel],
             system.n_channels,
         )
         assert magnitude(blocks) > PRESENT * scale, (

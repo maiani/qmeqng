@@ -1,4 +1,5 @@
 """Unit tests for the independent Fock-space DQD model."""
+
 import numpy as np
 
 from validation.qmeq_crosscheck import dqd_model as m
@@ -157,13 +158,13 @@ def test_ND_broken_only_by_interaction_anisotropy():
         rhs = (U12 - U) * (n1n2 @ ND - ND @ n1n2)
         assert np.linalg.norm(lhs - rhs) < 1e-10
         if abs(U12 - U) > 1e-9:
-            assert np.linalg.norm(lhs) > 1e-6   # genuinely nonzero
+            assert np.linalg.norm(lhs) > 1e-6  # genuinely nonzero
 
 
 def test_ND_breaking_lives_in_two_electron_sector():
     """The commutator vanishes on the N<=1 (and N>=3) sectors; only N=2 breaks."""
     ND = m.dark_number_op(_GR)
-    H = _H_deg(5.0, 1.0)           # strongly anisotropic
+    H = _H_deg(5.0, 1.0)  # strongly anisotropic
     C = H @ ND - ND @ H
     sec = m.charge_sectors()
     for n, idx in sec.items():

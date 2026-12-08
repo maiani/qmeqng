@@ -5,6 +5,7 @@ The correctness of the *value* is graded against the exact non-interacting
 reference in ``test_negf_orders.py``; what is checked here is everything that
 can be checked without an external reference.
 """
+
 from __future__ import annotations
 
 import functools
@@ -44,7 +45,9 @@ def retained_kernel():
     system = quasi_degenerate(splitting=0.0, scale=0.05, phases=True)
     basis = PairBasis.from_charges(system.charges)
     return second_order_kernel(
-        system, basis, retained=np.arange(basis.n_populations, basis.size),
+        system,
+        basis,
+        retained=np.arange(basis.n_populations, basis.size),
     )
 
 
@@ -147,9 +150,7 @@ def test_the_ladder_length_is_a_convergence_parameter_at_one_temperature(system)
 
     basis = PairBasis.from_charges(system.charges)
     reference = second_order_kernel(system, basis, counting=True).total
-    short = functools.partial(
-        unequal_integrals.diagram_integrals_with_shift, terms=8
-    )
+    short = functools.partial(unequal_integrals.diagram_integrals_with_shift, terms=8)
     with patch(
         "qmeqng.rtd.second_order.unequal_integrals.diagram_integrals_with_shift",
         short,
@@ -184,9 +185,7 @@ def test_counting_off_gives_the_same_value_and_no_derivative(system):
     assert np.abs(counted.total_derivative).max() > 0.0
 
 
-@pytest.mark.parametrize(
-    ("phases", "expected_calls"), [(False, 0), (True, 2)]
-)
+@pytest.mark.parametrize(("phases", "expected_calls"), [(False, 0), (True, 2)])
 def test_only_a_physical_phase_pays_for_the_imaginary_half(
     monkeypatch, phases, expected_calls
 ):
@@ -217,19 +216,33 @@ def test_a_roundoff_scale_phase_does_not_change_the_kernel():
     from qmeqng.fockspace import FockSpace
 
     space = FockSpace(["a", "b"])
+
     def build(phase):
         hop = 0.18 + phase * 1j
         hamiltonian = (
-            0.35 * space.n("a") - 0.22 * space.n("b")
+            0.35 * space.n("a")
+            - 0.22 * space.n("b")
             + hop * space.transfer("a", "b")
             + np.conj(hop) * space.transfer("b", "a")
         )
-        return System.from_hamiltonian(space, hamiltonian, [
-            Channel("L", mu=0.6, temperature=0.5,
-                    coupling={"a": 0.9 * 0.6, "b": 0.35 * 0.6}),
-            Channel("R", mu=-0.6, temperature=0.5,
-                    coupling={"a": 0.4 * 0.6, "b": 1.0 * 0.6}),
-        ])
+        return System.from_hamiltonian(
+            space,
+            hamiltonian,
+            [
+                Channel(
+                    "L",
+                    mu=0.6,
+                    temperature=0.5,
+                    coupling={"a": 0.9 * 0.6, "b": 0.35 * 0.6},
+                ),
+                Channel(
+                    "R",
+                    mu=-0.6,
+                    temperature=0.5,
+                    coupling={"a": 0.4 * 0.6, "b": 1.0 * 0.6},
+                ),
+            ],
+        )
 
     clean = second_order_kernel(build(0.0), counting=False).total
     noisy = second_order_kernel(build(2e-18), counting=False).total
@@ -252,7 +265,8 @@ def test_unequal_temperatures_take_the_other_integral_path():
 
     space = FockSpace(["a"])
     system = System.from_hamiltonian(
-        space, 0.2 * space.n("a"),
+        space,
+        0.2 * space.n("a"),
         [
             Channel("L", mu=+0.3, temperature=0.09, coupling={"a": 0.2}),
             Channel("R", mu=-0.3, temperature=0.04, coupling={"a": 0.15}),
@@ -264,9 +278,7 @@ def test_unequal_temperatures_take_the_other_integral_path():
     assert np.all(np.isfinite(kernel.total))
     # Trace preservation is structural and holds at any bias, so a path that
     # broke the insertion rather than the integrals would show up here.
-    assert np.abs(kernel.total.sum(axis=0)).max() < 1e-12 * np.abs(
-        kernel.total
-    ).max()
+    assert np.abs(kernel.total.sum(axis=0)).max() < 1e-12 * np.abs(kernel.total).max()
 
 
 def test_an_interacting_dot_produces_cotunnelling(monkeypatch):
@@ -275,9 +287,7 @@ def test_an_interacting_dot_produces_cotunnelling(monkeypatch):
     system = interacting_dot(scale=0.25)
     basis = PairBasis.from_charges(system.charges)
     kernel = second_order_kernel(system, basis, counting=False)
-    difference = np.abs(
-        system.charges[:, None] - system.charges[None, :]
-    )
+    difference = np.abs(system.charges[:, None] - system.charges[None, :])
     elastic = kernel.total[basis.populations, basis.populations]
     assert np.abs(np.asarray(elastic)[difference == 0]).max() > 0.0
     assert np.abs(np.asarray(elastic)[difference == 2]).max() > 0.0, (
@@ -317,8 +327,11 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
     floor = second_order.AMPLITUDE_FLOOR_SCALE * temperature**2
 
     shipped, _ = second_order.population_block(
-        system, basis, counting=False,
-        amplitude_floor=floor, temperature=temperature,
+        system,
+        basis,
+        counting=False,
+        amplitude_floor=floor,
+        temperature=temperature,
     )
 
     # The same block, with every outer-branch word built as its own family and
@@ -333,7 +346,11 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
                 family = diagrams._build_family(2, matching, branch, (+1,) + rest)
                 for channels in product(range(system.n_channels), repeat=2):
                     built = second_order._rows_for(
-                        family, system, channels, system.charge_sectors, floor,
+                        family,
+                        system,
+                        channels,
+                        system.charge_sectors,
+                        floor,
                         float(system.temperature[0]),
                     )
                     if built is not None:
@@ -359,7 +376,8 @@ def test_explicit_enumeration_reproduces_the_four_partner_insertion():
             # applies the same pairing the shipped one does.
             second_order._add_value(
                 explicit[key],
-                row.states[family.row_ket], row.states[family.column_ket],
+                row.states[family.row_ket],
+                row.states[family.column_ket],
                 float(family.branch[-1]) * block[start:stop],
                 basis.conjugate_permutation,
             )
@@ -384,7 +402,9 @@ def test_the_coherence_blocks_leave_the_population_block_alone():
     basis = PairBasis.from_charges(system.charges)
     temperature = float(system.temperature[0])
     blocks, _ = second_order.coherence_blocks(
-        system, basis, counting=False,
+        system,
+        basis,
+        counting=False,
         retained=np.arange(basis.n_populations, basis.size),
         amplitude_floor=second_order.AMPLITUDE_FLOOR_SCALE * temperature**2,
         temperature=temperature,
@@ -422,7 +442,9 @@ def test_retained_coherences_preserve_hermiticity(splitting):
     system = quasi_degenerate(splitting=splitting, scale=0.05)
     basis = PairBasis.from_charges(system.charges)
     kernel = second_order_kernel(
-        system, basis, counting=False,
+        system,
+        basis,
+        counting=False,
         retained=np.arange(basis.n_populations, basis.size),
     )
     assert np.abs(kernel.total[basis.coherences, :]).max() > 0.0
@@ -445,8 +467,9 @@ def test_a_retained_coherence_leaves_the_state_hermitian():
     mispaired kernel can still deliver a Hermitian state.
     """
     system = quasi_degenerate(splitting=0.0, scale=0.05, phases=True)
-    density = solve(system, RTD(order=2, coherences=reduce.KEEP),
-                    counting=False).density
+    density = solve(
+        system, RTD(order=2, coherences=reduce.KEEP), counting=False
+    ).density
     assert np.abs(density - density.conj().T).max() < 1e-12
     assert np.abs(np.imag(np.diag(density))).max() < 1e-12
 
@@ -465,17 +488,14 @@ def test_keeping_and_eliminating_coherences_converge(splitting):
     the coherence blocks still converges, and it is
     ``test_retained_coherences_preserve_hermiticity`` that catches that.
     """
+
     def discrepancy(scale):
-        system = quasi_degenerate(
-            splitting=splitting, scale=scale, phases=True
+        system = quasi_degenerate(splitting=splitting, scale=scale, phases=True)
+        kept = solve(system, RTD(order=2, coherences=reduce.KEEP), counting=False)
+        gone = solve(system, RTD(order=2, coherences=reduce.ELIMINATE), counting=False)
+        return abs(kept.current_array[0] - gone.current_array[0]) / abs(
+            gone.current_array[0]
         )
-        kept = solve(system, RTD(order=2, coherences=reduce.KEEP),
-                     counting=False)
-        gone = solve(system, RTD(order=2, coherences=reduce.ELIMINATE),
-                     counting=False)
-        return abs(
-            kept.current_array[0] - gone.current_array[0]
-        ) / abs(gone.current_array[0])
 
     strong = discrepancy(1.0)
     weak = discrepancy(0.05)
@@ -489,7 +509,9 @@ def test_the_coherence_blocks_are_built_only_when_they_are_needed():
     basis = PairBasis.from_charges(system.charges)
     without = second_order_kernel(system, basis, counting=False)
     with_them = second_order_kernel(
-        system, basis, counting=False,
+        system,
+        basis,
+        counting=False,
         retained=np.arange(basis.n_populations, basis.size),
     )
     assert np.abs(with_them.total - without.total).max() > 0.0
@@ -497,7 +519,8 @@ def test_the_coherence_blocks_are_built_only_when_they_are_needed():
     np.testing.assert_allclose(
         with_them.total[populations, populations],
         without.total[populations, populations],
-        atol=0.0, rtol=0.0,
+        atol=0.0,
+        rtol=0.0,
     )
 
 
@@ -517,7 +540,11 @@ def _paths_taken(system) -> set[str]:
         for family in families:
             for channels in product(range(system.n_channels), repeat=2):
                 rows = second_order._rows_for(
-                    family, system, channels, system.charge_sectors, floor,
+                    family,
+                    system,
+                    channels,
+                    system.charge_sectors,
+                    floor,
                     float(system.temperature[0]),
                 )
                 if rows is None:
@@ -539,9 +566,7 @@ def _paths_taken(system) -> set[str]:
                         taken.add("exchange:resonant")
                     if np.any(np.abs(x + y) < floor_):
                         taken.add("exchange:vanishing")
-                    if np.any(
-                        (np.abs(g - x - y) >= floor_) & (np.abs(g) >= floor_)
-                    ):
+                    if np.any((np.abs(g - x - y) >= floor_) & (np.abs(g) >= floor_)):
                         taken.add("exchange:generic")
     return taken
 
@@ -550,15 +575,15 @@ def _probe(interaction: float, splitting: float):
     from qmeqng.fockspace import FockSpace
 
     space = FockSpace(["a", "b"])
-    hamiltonian = (
-        (0.5 * splitting) * space.n("a") - (0.5 * splitting) * space.n("b")
-    )
+    hamiltonian = (0.5 * splitting) * space.n("a") - (0.5 * splitting) * space.n("b")
     if interaction:
         hamiltonian = hamiltonian + interaction * space.n("a") * space.n("b")
     amplitude = np.sqrt(0.04) * np.array([[0.9, 0.35], [0.4, 1.0]])
     channels = [
         Channel(
-            f"c{index}", mu=(+0.6 if index == 0 else -0.6), temperature=0.5,
+            f"c{index}",
+            mu=(+0.6 if index == 0 else -0.6),
+            temperature=0.5,
             coupling={"a": amplitude[index, 0], "b": amplitude[index, 1]},
         )
         for index in range(2)
@@ -581,9 +606,9 @@ def test_the_ungradeable_corner_runs_nothing_new():
     be exactly the place to look for a silent error.
     """
     gradeable = (
-        _paths_taken(_probe(0.0, 0.6))      # exact NEGF, and QmeQ
-        | _paths_taken(_probe(0.0, 0.0))    # exact NEGF at degeneracy
-        | _paths_taken(_probe(2.0, 0.6))    # QmeQ, interacting
+        _paths_taken(_probe(0.0, 0.6))  # exact NEGF, and QmeQ
+        | _paths_taken(_probe(0.0, 0.0))  # exact NEGF at degeneracy
+        | _paths_taken(_probe(2.0, 0.6))  # QmeQ, interacting
     )
     ungradeable = _paths_taken(_probe(2.0, 0.0))
     assert ungradeable, "the probe exercised nothing at all"
@@ -605,20 +630,27 @@ def test_a_real_gauge_keeps_the_second_order_shift_of_the_coherences():
     import qmeqng as ng
 
     amplitudes = {
-        "L0": (0.25, 0.12), "L1": (0.0, 0.18),
-        "R0": (0.22, -0.10), "R1": (0.05, 0.20),
+        "L0": (0.25, 0.12),
+        "L1": (0.0, 0.18),
+        "R0": (0.22, -0.10),
+        "R1": (0.05, 0.20),
     }
 
     def left_current(phase: float) -> float:
         dot = ng.Hubbard(
-            sites=("p", "m"), energy=-0.25, interaction={("p", "m"): 1.0},
+            sites=("p", "m"),
+            energy=-0.25,
+            interaction={("p", "m"): 1.0},
             spinful=False,
         )
         rotation = np.exp(1j * phase) if phase else 1.0
         leads = [
             ng.Lead(
-                name, mu=0.001 if name[0] == "L" else -0.001, temperature=0.05,
-                coupling={"p": p, "m": m * rotation}, spinful=False,
+                name,
+                mu=0.001 if name[0] == "L" else -0.001,
+                temperature=0.05,
+                coupling={"p": p, "m": m * rotation},
+                spinful=False,
             )
             for name, (p, m) in amplitudes.items()
         ]

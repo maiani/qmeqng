@@ -7,6 +7,7 @@ package's own kernels against an independent construction; ``qmeq_crosscheck/``
 reaches for QmeQ. Installing the package with ``pip install -e .`` makes the
 first entry redundant rather than wrong.
 """
+
 from __future__ import annotations
 
 import sys

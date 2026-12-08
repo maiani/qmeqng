@@ -3,6 +3,7 @@
 
 No solver runs here. RTD2 N_D is explicitly excluded from the comparison.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,7 +13,7 @@ from pathlib import Path
 import sys
 
 
-from .limits import (  # noqa: E402
+from .limits import (
     AGREEMENT_ABS_TOL,
     AGREEMENT_REL_TOL,
     DIAGNOSTIC_LIMITS,
@@ -28,15 +29,18 @@ ORACLE_ONLY = {"RTD2": ("N_D",)}
 # Row keys that identify a row rather than grade one.
 _KEY_FIELDS = ("query_id", "point", "kernel")
 _METADATA_FIELDS = (
-    "device", "gate", "bias", "thermal_bias", "coupling_scale",
+    "device",
+    "gate",
+    "bias",
+    "thermal_bias",
+    "coupling_scale",
     "diagnostics",
 )
 
 
 def _rows_by_key(payload: dict) -> dict[tuple[int, int, str], dict]:
     return {
-        (row["query_id"], row["point"], row["kernel"]): row
-        for row in payload["rows"]
+        (row["query_id"], row["point"], row["kernel"]): row for row in payload["rows"]
     }
 
 
@@ -91,7 +95,9 @@ def compare(
             expected = float(expected_row[name])
             actual = float(actual_row[name])
             if not math.isfinite(expected) or not math.isfinite(actual):
-                failures.append(f"  q{key[0]}p{key[1]} {name}: non-finite cache or key value")
+                failures.append(
+                    f"  q{key[0]}p{key[1]} {name}: non-finite cache or key value"
+                )
                 continue
             allowed = max(abs_tol, rel_tol * abs(expected))
             deviation = abs(actual - expected)
@@ -108,9 +114,7 @@ def compare(
     if not quiet:
         print(f"{reference_path.name}: {compared} values compared")
         if worst_where:
-            print(
-                f"  worst uses {worst:.3e} of its tolerance ({worst_where})"
-            )
+            print(f"  worst uses {worst:.3e} of its tolerance ({worst_where})")
     for line in failures[:40]:
         print(line)
     if len(failures) > 40:
@@ -185,7 +189,10 @@ def main() -> int:
     worst = 0.0
     for cross_check, answer_key in pairs:
         compared, mismatches, pair_worst = compare(
-            cross_check, answer_key, arguments.abs_tol, arguments.rel_tol,
+            cross_check,
+            answer_key,
+            arguments.abs_tol,
+            arguments.rel_tol,
             arguments.quiet,
         )
         total += compared

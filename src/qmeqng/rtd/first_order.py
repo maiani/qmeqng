@@ -101,6 +101,7 @@ the arithmetic mean ``pi[f(u_1) + f(u_2)]`` is [explainer:eq:arith], and the
 [explainer:eq:redfieldcross], which no GKLS closure carries. That is why this package has no separate
 Redfield approach -- it would be this function under another name.
 """
+
 from __future__ import annotations
 
 import math
@@ -207,8 +208,11 @@ def _creation_energies(system: System) -> np.ndarray:
 
 
 def _channel_block(
-    blocks: dict[tuple[int, ...], np.ndarray], n_channels: int, channel: int,
-    transfer: int, shape: tuple[int, int],
+    blocks: dict[tuple[int, ...], np.ndarray],
+    n_channels: int,
+    channel: int,
+    transfer: int,
+    shape: tuple[int, int],
 ) -> np.ndarray:
     """The block moving ``transfer`` electrons in ``channel`` alone.
 
@@ -228,9 +232,7 @@ def _weight_function(derivative: bool, temperature: float):
     if not derivative:
         return lambda branch, line, scaled: vertex_weight(branch, line, scaled)
     warm = float(temperature)
-    return lambda branch, line, scaled: vertex_weight_dz(
-        branch, line, scaled, warm
-    )
+    return lambda branch, line, scaled: vertex_weight_dz(branch, line, scaled, warm)
 
 
 def coherence_source(
@@ -284,7 +286,7 @@ def coherence_source(
     dict
         One matrix per transfer vector, each ``(n_states, n_coherences)``.
     """
-    pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
+    pairs = np.asarray(basis.pairs[basis.n_populations :], dtype=int)
     n_states = system.n_states
     ket_of, bra_of = pairs[:, 0], pairs[:, 1]
     transition = _creation_energies(system)
@@ -293,7 +295,10 @@ def coherence_source(
 
     def target(channel: int, transfer: int) -> np.ndarray:
         return _channel_block(
-            blocks, system.n_channels, channel, transfer,
+            blocks,
+            system.n_channels,
+            channel,
+            transfer,
             (n_states, len(pairs)),
         )
 
@@ -305,9 +310,7 @@ def coherence_source(
         # the coherence, and a same-side term only on the row that shares an
         # index with it, with no test on the charges.
         amplitude = system.scaled_amplitudes[channel]
-        scaled = (transition - system.mu[channel]) / float(
-            system.temperature[channel]
-        )
+        scaled = (transition - system.mu[channel]) / float(system.temperature[channel])
         # The four vertex weights, at every creation transition at once.
         weight = _weight_function(derivative, system.temperature[channel])
         ket_electron = weight(+1, +1, scaled)
@@ -324,13 +327,15 @@ def coherence_source(
         #   electron  A[r, k] conj(A[r, b]) [Phi(+1, +1; u_rk) + Phi(-1, +1; u_rb)]
         #   hole      A[b, r] conj(A[k, r]) [Phi(-1, -1; u_br) + Phi(+1, -1; u_kr)]
         electron = (
-            amplitude[:, ket_of] * np.conj(amplitude[:, bra_of])
+            amplitude[:, ket_of]
+            * np.conj(amplitude[:, bra_of])
             * (ket_electron[:, ket_of] + bra_electron[:, bra_of])
         )
         target(channel, +1)[...] += electron
 
         hole = (
-            amplitude[bra_of, :].T * np.conj(amplitude[ket_of, :].T)
+            amplitude[bra_of, :].T
+            * np.conj(amplitude[ket_of, :].T)
             * (bra_hole[bra_of, :].T + ket_hole[ket_of, :].T)
         )
         target(channel, -1)[...] += hole
@@ -354,10 +359,9 @@ def coherence_source(
             amplitude.T @ (np.conj(amplitude) * bra_electron)
             + ((amplitude * bra_hole) @ np.conj(amplitude).T).T
         )
-        on_ket = (
-            (amplitude * ket_electron).T @ np.conj(amplitude)
-            + (np.conj(amplitude) * ket_hole) @ amplitude.T
-        )
+        on_ket = (amplitude * ket_electron).T @ np.conj(amplitude) + (
+            np.conj(amplitude) * ket_hole
+        ) @ amplitude.T
 
         # The row a same-side term lands on is the coherence's own bra (resp.
         # ket), so each column contributes to exactly one row -- and to a
@@ -370,7 +374,9 @@ def coherence_source(
 
 
 def coherence_block(
-    system: System, basis: PairBasis, retained: np.ndarray | None = None,
+    system: System,
+    basis: PairBasis,
+    retained: np.ndarray | None = None,
     derivative: bool = False,
 ) -> dict[tuple[int, ...], np.ndarray]:
     """``Sigma_nn``: both indices coherences, per transfer [explainer:eq:Wnn].
@@ -432,7 +438,7 @@ def coherence_block(
     """
     sectors = system.sectors
     labels = np.asarray(sectors.labels)
-    pairs = np.asarray(basis.pairs[basis.n_populations:], dtype=int)
+    pairs = np.asarray(basis.pairs[basis.n_populations :], dtype=int)
     ket_of, bra_of = pairs[:, 0], pairs[:, 1]
     n_coherences = len(pairs)
     transition = _creation_energies(system)
@@ -445,8 +451,7 @@ def coherence_block(
     for state, label in enumerate(labels):
         states_in.setdefault(int(label), []).append(state)
     states_of = {
-        label: np.array(members, dtype=int)
-        for label, members in states_in.items()
+        label: np.array(members, dtype=int) for label, members in states_in.items()
     }
     empty = np.empty(0, dtype=int)
 
@@ -483,16 +488,17 @@ def coherence_block(
 
     def target(channel: int, transfer: int) -> np.ndarray:
         return _channel_block(
-            blocks, system.n_channels, channel, transfer,
+            blocks,
+            system.n_channels,
+            channel,
+            transfer,
             (n_coherences, n_coherences),
         )
 
     for channel in range(system.n_channels):
         amplitude = system.scaled_amplitudes[channel]
         conjugate = np.conj(amplitude)
-        scaled = (transition - system.mu[channel]) / float(
-            system.temperature[channel]
-        )
+        scaled = (transition - system.mu[channel]) / float(system.temperature[channel])
         # Named by branch, not by side: the branch follows the vertex that acted
         # first and the argument follows the cut, and here those differ.
         weight = _weight_function(derivative, system.temperature[channel])
@@ -521,11 +527,13 @@ def coherence_block(
             ket_ket, bra_bra = np.ix_(a, ap), np.ix_(b, bp)
             ket_bra, bra_ket = np.ix_(a, bp), np.ix_(b, ap)
             target(channel, +1)[np.ix_(rows, columns)] += (
-                amplitude[ket_ket] * conjugate[bra_bra]
+                amplitude[ket_ket]
+                * conjugate[bra_bra]
                 * (electron_minus[ket_bra] + electron_plus[bra_ket])
             )
             target(channel, -1)[np.ix_(columns, rows)] += (
-                conjugate[ket_ket].T * amplitude[bra_bra].T
+                conjugate[ket_ket].T
+                * amplitude[bra_bra].T
                 * (hole_minus[bra_ket].T + hole_plus[ket_bra].T)
             )
 
@@ -552,19 +560,20 @@ def coherence_block(
         # away alone.
         same_side = target(channel, 0)
 
-        def pair_sum(rows, columns, moving_of, minus, plus, above, below,
-                     spectator):
+        def pair_sum(rows, columns, moving_of, minus, plus, above, below, spectator):
             """One spectator's contraction, for a chosen row and column set."""
             row_moving, column_moving = moving_of[rows], moving_of[columns]
-            up_rows, up_columns = np.ix_(above, row_moving), np.ix_(above, column_moving)
+            up_rows, up_columns = (
+                np.ix_(above, row_moving),
+                np.ix_(above, column_moving),
+            )
             down_rows = np.ix_(row_moving, below)
             down_columns = np.ix_(column_moving, below)
             return (
-                (conjugate[up_rows] * minus[above, spectator][:, None]).T
-                @ amplitude[up_columns]
-                + (amplitude[down_rows] * plus[spectator, below][None, :])
-                @ conjugate[down_columns].T
-            )
+                conjugate[up_rows] * minus[above, spectator][:, None]
+            ).T @ amplitude[up_columns] + (
+                amplitude[down_rows] * plus[spectator, below][None, :]
+            ) @ conjugate[down_columns].T
 
         for sector, members in states_of.items():
             above = states_of.get(sectors.above(sector), empty)
@@ -582,16 +591,25 @@ def coherence_block(
                     else:
                         # Everything but ``ff``, as above.
                         slow_members, fast_members = split(group)
-                        pieces = ((slow_members, group),
-                                  (fast_members, slow_members))
+                        pieces = ((slow_members, group), (fast_members, slow_members))
                     for rows, columns in pieces:
                         if rows.size == 0 or columns.size == 0:
                             continue
                         # The second family is built column-major, so its rows
                         # and columns swap before the transpose puts them back.
-                        first, second = (columns, rows) if transpose else (rows, columns)
-                        value = pair_sum(first, second, moving_of, minus, plus,
-                                         above, below, spectator)
+                        first, second = (
+                            (columns, rows) if transpose else (rows, columns)
+                        )
+                        value = pair_sum(
+                            first,
+                            second,
+                            moving_of,
+                            minus,
+                            plus,
+                            above,
+                            below,
+                            spectator,
+                        )
                         if transpose:
                             value = value.T
                         same_side[np.ix_(rows, columns)] -= value
@@ -627,7 +645,8 @@ def _compose(
 
 
 def first_order_kernel(
-    system: System, basis: PairBasis | None = None,
+    system: System,
+    basis: PairBasis | None = None,
     retained: np.ndarray | None = None,
     placement: str = "cut",
     line_energy: bool = False,
@@ -716,9 +735,7 @@ def first_order_kernel(
         asked for at the cut placement.
     """
     if placement not in ("cut", "vertex"):
-        raise ValueError(
-            f"placement must be 'cut' or 'vertex', not {placement!r}"
-        )
+        raise ValueError(f"placement must be 'cut' or 'vertex', not {placement!r}")
     if line_energy and placement != "vertex":
         raise ValueError(
             "line_energy is the vertex placement's energy weight. At the cut "
@@ -737,9 +754,7 @@ def first_order_kernel(
     # amplitude at its own transition energy *is* the cut's energy; the
     # coherent ones are laid in below. At the vertex placement it is all of
     # them, which is what makes that kernel Bloch--Redfield.
-    sources = (
-        basis.populations if placement == "cut" else slice(0, basis.size)
-    )
+    sources = basis.populations if placement == "cut" else slice(0, basis.size)
 
     blocks: dict[tuple[int, ...], np.ndarray] = {}
     derivatives: dict[tuple[int, ...], np.ndarray] = {}
@@ -762,7 +777,7 @@ def first_order_kernel(
             # generator: no Laplace derivative belongs on it, because the
             # non-Markovian term of the noise formula would need the second
             # moment as well and that is the open work of [explainer:sec:heat].
-            for dz in ((False,) if line_energy else (False, True)):
+            for dz in (False,) if line_energy else (False, True):
                 if dz:
                     ket = vertex_weight_dz(+1, electron_hole, scaled, temperature)
                     bra = vertex_weight_dz(-1, electron_hole, scaled, temperature)
@@ -794,10 +809,9 @@ def first_order_kernel(
                     # here, not an index side) rides on the row factor.
                     row_factor = _dressed(amplitude, bra)
                     column_factor = _dressed_dagger(amplitude, ket)
-                    moving = (
-                        basis.superoperator(row_factor, conjugate, sources)
-                        + basis.superoperator(amplitude, column_factor, sources)
-                    )
+                    moving = basis.superoperator(
+                        row_factor, conjugate, sources
+                    ) + basis.superoperator(amplitude, column_factor, sources)
                     decaying = -(
                         basis.left_multiply(conjugate @ row_factor, sources)
                         + basis.right_multiply(column_factor @ amplitude, sources)
@@ -806,10 +820,9 @@ def first_order_kernel(
                     # Hole line: the same four terms with V = A^dag.
                     row_factor = _dressed_dagger(amplitude, bra)
                     column_factor = _dressed(amplitude, ket)
-                    moving = (
-                        basis.superoperator(row_factor, amplitude, sources)
-                        + basis.superoperator(conjugate, column_factor, sources)
-                    )
+                    moving = basis.superoperator(
+                        row_factor, amplitude, sources
+                    ) + basis.superoperator(conjugate, column_factor, sources)
                     decaying = -(
                         basis.left_multiply(amplitude @ row_factor, sources)
                         + basis.right_multiply(column_factor @ conjugate, sources)
@@ -819,12 +832,14 @@ def first_order_kernel(
 
     if basis.n_coherences and placement == "cut":
         blocks = _compose(
-            basis, blocks,
+            basis,
+            blocks,
             coherence_source(system, basis),
             coherence_block(system, basis, retained),
         )
         derivatives = _compose(
-            basis, derivatives,
+            basis,
+            derivatives,
             coherence_source(system, basis, derivative=True),
             coherence_block(system, basis, retained, derivative=True),
         )
@@ -838,10 +853,15 @@ def first_order_kernel(
         for channel in range(system.n_channels):
             amplitudes = np.zeros_like(system.amplitudes)
             amplitudes[channel] = system.amplitudes[channel]
-            per_channel.append(first_order_kernel(
-                replace(system, amplitudes=amplitudes), basis, retained,
-                placement=placement, line_energy=line_energy,
-            ))
+            per_channel.append(
+                first_order_kernel(
+                    replace(system, amplitudes=amplitudes),
+                    basis,
+                    retained,
+                    placement=placement,
+                    line_energy=line_energy,
+                )
+            )
 
     lead_blocks = None
     if lead_resolved:
@@ -892,7 +912,9 @@ _EXACT_DEGENERACY = 256.0 * float(np.finfo(float).eps)
 
 
 def dropped_coherence_weight(
-    system: System, rates: np.ndarray, kept: np.ndarray,
+    system: System,
+    rates: np.ndarray,
+    kept: np.ndarray,
 ) -> tuple[int, float]:
     """How large the coherences a closure drops would be, had they been kept.
 
@@ -947,10 +969,9 @@ def dropped_coherence_weight(
     # routes, or two leads, can cancel in a plain sum exactly when the
     # coherence matters.
     creation = system.amplitudes
-    overlap = (
-        np.abs(np.einsum("cka,ckb->cab", np.conj(creation), creation)).sum(axis=0)
-        + np.abs(np.einsum("cak,cbk->cab", creation, np.conj(creation))).sum(axis=0)
-    )
+    overlap = np.abs(np.einsum("cka,ckb->cab", np.conj(creation), creation)).sum(
+        axis=0
+    ) + np.abs(np.einsum("cak,cbk->cab", creation, np.conj(creation))).sum(axis=0)
     scale = max(float(overlap.max(initial=0.0)), np.finfo(float).tiny)
     driven = overlap[first, second] > 1e-12 * scale
     candidates = dropped[near & driven]
@@ -959,7 +980,9 @@ def dropped_coherence_weight(
     # At an exact degeneracy the closure's answer rests on an arbitrary basis,
     # and a conserved quantity hidden there shows only when every coherence is
     # kept -- a subset breaks the symmetry that would make the state non-unique.
-    exact = np.abs(energies[basis.pairs[candidates, 0]] - energies[basis.pairs[candidates, 1]])
+    exact = np.abs(
+        energies[basis.pairs[candidates, 0]] - energies[basis.pairs[candidates, 1]]
+    )
     if np.any(exact <= _EXACT_DEGENERACY * max(float(np.abs(energies).max()), 1.0)):
         candidates = coherences
     subset = np.concatenate([np.arange(n_populations), candidates])

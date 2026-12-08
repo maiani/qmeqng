@@ -69,6 +69,7 @@ Conventions fixed here, and asserted in ``tests/test_system.py``:
   difference that winds in time: the AC Josephson effect. That is described
   here, and refused by every stationary method.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -390,9 +391,7 @@ class System:
         # and an infinite temperature then produces a current of 1e-18 -- a
         # number a caller would read as a physical result rather than as an
         # input that was never checked.
-        if not np.all(np.isfinite(self.temperature)) or np.any(
-            self.temperature <= 0.0
-        ):
+        if not np.all(np.isfinite(self.temperature)) or np.any(self.temperature <= 0.0):
             raise SystemError(
                 "every channel temperature must be positive and finite, got "
                 f"{np.asarray(self.temperature).tolist()}"
@@ -577,8 +576,7 @@ class System:
             return self.channel_names.index(name)
         except ValueError:
             raise SystemError(
-                f"unknown channel {name!r}; this system has "
-                f"{list(self.channel_names)}"
+                f"unknown channel {name!r}; this system has {list(self.channel_names)}"
             ) from None
 
     @property
@@ -637,15 +635,10 @@ class System:
         """
         if not np.isfinite(scale) or scale < 0.0:
             raise SystemError(
-                f"a coupling scale must be finite and non-negative, "
-                f"got {scale!r}"
+                f"a coupling scale must be finite and non-negative, got {scale!r}"
             )
         amplitude_scale = float(np.sqrt(scale))
-        couplings = (
-            None
-            if self.couplings is None
-            else amplitude_scale * self.couplings
-        )
+        couplings = None if self.couplings is None else amplitude_scale * self.couplings
         return replace(
             self,
             amplitudes=amplitude_scale * self.amplitudes,
@@ -728,7 +721,8 @@ class System:
             dependent unless those coherences are retained.
         """
         matrix = (
-            hamiltonian.matrix if isinstance(hamiltonian, Operator)
+            hamiltonian.matrix
+            if isinstance(hamiltonian, Operator)
             else np.asarray(hamiltonian, dtype=complex)
         )
         if matrix.shape != (space.dim, space.dim):
@@ -762,8 +756,7 @@ class System:
         resolved = _resolve_channels(channels, space)
         energies, vectors, labels = _diagonalise_by_sector(space, matrix, symmetry)
         creation = [
-            vectors.conj().T @ space.cdag(mode).matrix @ vectors
-            for mode in space.modes
+            vectors.conj().T @ space.cdag(mode).matrix @ vectors for mode in space.modes
         ]
 
         # The eigenvectors are block diagonal in the sectors, so each rotated
@@ -812,7 +805,8 @@ class System:
                 "rotate from; supply the operator in the eigenbasis instead"
             )
         matrix = (
-            operator.matrix if isinstance(operator, Operator)
+            operator.matrix
+            if isinstance(operator, Operator)
             else np.asarray(operator, dtype=complex)
         )
         return self.eigenvectors.conj().T @ matrix @ self.eigenvectors
@@ -837,7 +831,8 @@ class _ResolvedChannels:
 
 
 def _resolve_channels(
-    entries: Sequence[Channel | SuperconductingChannel], space: FockSpace,
+    entries: Sequence[Channel | SuperconductingChannel],
+    space: FockSpace,
 ) -> _ResolvedChannels:
     """Flatten channel entries and lay them out on ``space``'s modes.
 
@@ -849,7 +844,8 @@ def _resolve_channels(
     names = tuple(channel.name for channel in channels)
     _check_channel_names(names)
     couplings = np.array(
-        [channel.amplitude_vector(space) for channel in channels], dtype=complex,
+        [channel.amplitude_vector(space) for channel in channels],
+        dtype=complex,
     ).reshape(len(channels), space.n_modes)
     return _ResolvedChannels(
         names=names,
@@ -973,9 +969,7 @@ def _check_pairing(system: System | Problem) -> None:
         )
 
 
-def _check_state_order(
-    energies: np.ndarray, labels: np.ndarray, kind: str
-) -> None:
+def _check_state_order(energies: np.ndarray, labels: np.ndarray, kind: str) -> None:
     """The one state order in this package: by sector, then by energy.
 
     ``kind`` is ``"charge"`` or ``"parity"``, the label the states carry.
@@ -998,9 +992,7 @@ def _check_state_order(
             f"parities must be the integers 0 and 1, got {labels.tolist()}"
         )
     if np.any(np.diff(labels) < 0):
-        raise SystemError(
-            f"states must be ordered by {kind}, got {labels.tolist()}"
-        )
+        raise SystemError(f"states must be ordered by {kind}, got {labels.tolist()}")
     energies = np.asarray(energies, dtype=float)
     for label in np.unique(labels):
         within = energies[labels == label]

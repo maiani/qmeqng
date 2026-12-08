@@ -13,6 +13,7 @@ The model is chosen so that nothing is special: a Zeeman splitting, a complex
 pairing amplitude, complex couplings that differ between the spins and the
 leads, and two lead temperatures.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -28,12 +29,14 @@ pytestmark = pytest.mark.negf
 
 SPACE = FockSpace(["up", "dn"])
 LEVEL, ZEEMAN = 0.3, 0.2
-PAIRING = -0.25 * np.exp(0.4j)             # coefficient of d_up^dag d_dn^dag
+PAIRING = -0.25 * np.exp(0.4j)  # coefficient of d_up^dag d_dn^dag
 MU = {"L": 0.6, "R": -0.4}
 TEMPERATURE = {"L": 0.3, "R": 0.25}
 COUPLING = {
-    ("L", "up"): 0.9, ("L", "dn"): 0.7 * np.exp(0.3j),
-    ("R", "up"): 0.5 * np.exp(-0.2j), ("R", "dn"): 0.8,
+    ("L", "up"): 0.9,
+    ("L", "dn"): 0.7 * np.exp(0.3j),
+    ("R", "up"): 0.5 * np.exp(-0.2j),
+    ("R", "dn"): 0.8,
 }
 NAMES = [(lead, spin) for lead in ("L", "R") for spin in ("up", "dn")]
 # Gamma / T <= 0.06 at the strongest point.
@@ -50,15 +53,19 @@ FIRST_ORDER = {
 def _hamiltonian():
     term = PAIRING * SPACE.cdag("up") * SPACE.cdag("dn")
     return (
-        (LEVEL + ZEEMAN / 2) * SPACE.n("up") + (LEVEL - ZEEMAN / 2) * SPACE.n("dn")
-        + term + term.dag()
+        (LEVEL + ZEEMAN / 2) * SPACE.n("up")
+        + (LEVEL - ZEEMAN / 2) * SPACE.n("dn")
+        + term
+        + term.dag()
     )
 
 
 def paired(scale: float) -> System:
     channels = [
         Channel(
-            f"{lead}.{spin}", mu=MU[lead], temperature=TEMPERATURE[lead],
+            f"{lead}.{spin}",
+            mu=MU[lead],
+            temperature=TEMPERATURE[lead],
             coupling={spin: np.sqrt(scale) * COUPLING[lead, spin]},
         )
         for lead, spin in NAMES
@@ -78,7 +85,8 @@ def exact(scale: float) -> tuple[np.ndarray, np.ndarray]:
         couplings,
         np.array([MU[lead] for lead, _ in NAMES]),
         np.array([TEMPERATURE[lead] for lead, _ in NAMES]),
-        np.zeros((len(NAMES), len(NAMES))), np.zeros(len(NAMES)),
+        np.zeros((len(NAMES), len(NAMES))),
+        np.zeros(len(NAMES)),
         device_pairing=np.array([[0.0, PAIRING], [-PAIRING, 0.0]]),
     )
     currents, _ = nambu.stationary(model)
@@ -144,11 +152,18 @@ def test_parity_sectors_change_nothing_for_a_number_conserving_system(model, nam
     by_charge = ng.solve(system, FIRST_ORDER[name])
     by_parity = ng.solve(relabelled, FIRST_ORDER[name])
     scale = np.abs(by_charge.current_array).max()
-    assert np.abs(by_parity.current_array - by_charge.current_array).max() < 1e-10 * scale
+    assert (
+        np.abs(by_parity.current_array - by_charge.current_array).max() < 1e-10 * scale
+    )
     noise_scale = np.abs(by_charge.noise_array).max()
-    assert np.abs(by_parity.noise_array - by_charge.noise_array).max() < 1e-10 * noise_scale
+    assert (
+        np.abs(by_parity.noise_array - by_charge.noise_array).max()
+        < 1e-10 * noise_scale
+    )
     np.testing.assert_allclose(
-        by_parity.populations, by_charge.populations[order], atol=1e-12,
+        by_parity.populations,
+        by_charge.populations[order],
+        atol=1e-12,
     )
     charges = system.charges[order]
     across = charges[:, None] != charges[None, :]
@@ -168,9 +183,13 @@ def test_the_coherent_kernel_accounts_for_the_charge_the_pairing_removes(name):
     result = ng.solve(system, FIRST_ORDER[name])
     energies = system.energies
     number = system.in_eigenbasis(SPACE.number)
-    removed = float(np.real(np.trace(
-        result.density @ (1j * (energies[:, None] - energies[None, :]) * number)
-    )))
+    removed = float(
+        np.real(
+            np.trace(
+                result.density @ (1j * (energies[:, None] - energies[None, :]) * number)
+            )
+        )
+    )
     total = float(np.sum(result.current_array))
     assert abs(total + removed) < 1e-11 * np.abs(result.current_array).max()
     assert abs(total) > 1e-3 * np.abs(result.current_array).max()
@@ -221,7 +240,10 @@ def test_the_coupling_sweep_reads_parity_sectors():
     for scale, result in zip([0.5, 1.0, 2.0], swept, strict=True):
         single = ng.solve(system.with_coupling_scale(scale), method)
         np.testing.assert_allclose(
-            result.current_array, single.current_array, rtol=1e-10, atol=0.0,
+            result.current_array,
+            single.current_array,
+            rtol=1e-10,
+            atol=0.0,
         )
 
 
@@ -231,8 +253,10 @@ def test_a_degenerate_parity_sector_warns():
     space = FockSpace(["up", "dn"])
     term = 0.2 * space.cdag("up") * space.cdag("dn")
     hamiltonian = (
-        0.3 * (space.n("up") + space.n("dn")) + space.n("up") * space.n("dn")
-        + term + term.dag()
+        0.3 * (space.n("up") + space.n("dn"))
+        + space.n("up") * space.n("dn")
+        + term
+        + term.dag()
     )
     channel = Channel("L", mu=0.0, temperature=0.1, coupling={"up": 0.1})
     with pytest.warns(DegenerateSubspaceWarning, match="parity sector 1"):

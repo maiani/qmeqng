@@ -13,6 +13,7 @@ limitation [explainer:sec:heatfirst] predicts for the integrated line energy.
 At first order the line energy is pinned and nothing asked the amplitudes to be
 real, so this package computes it and QmeQ's *first-order* kernels agree.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -27,15 +28,19 @@ qmeq = pytest.importorskip("qmeq", reason="author-side cross-check")
 LEVELS = (0.20, -0.35)
 HOP, CHARGING, BIAS, TEMP = 0.28, 3.0, 1.1, 0.25
 REAL = ({"a": 0.31, "b": 0.17}, {"a": 0.13, "b": 0.27})
-FLUX = ({"a": 0.31 + 0j, "b": 0.17 * np.exp(0.8j)},
-        {"a": 0.13 * np.exp(-0.5j), "b": 0.27 + 0j})
+FLUX = (
+    {"a": 0.31 + 0j, "b": 0.17 * np.exp(0.8j)},
+    {"a": 0.13 * np.exp(-0.5j), "b": 0.27 + 0j},
+)
 
 
 def _ours(couplings, method, energy=True):
     space = FockSpace(["a", "b"])
     hamiltonian = (
-        LEVELS[0] * space.n("a") + LEVELS[1] * space.n("b")
-        + HOP * space.transfer("a", "b") + HOP * space.transfer("b", "a")
+        LEVELS[0] * space.n("a")
+        + LEVELS[1] * space.n("b")
+        + HOP * space.transfer("a", "b")
+        + HOP * space.transfer("b", "a")
         + CHARGING * space.n("a") * space.n("b")
     )
     channels = [
@@ -52,14 +57,20 @@ def _theirs(couplings, kerntype):
     builder = qmeq.Builder(
         nsingle=2,
         hsingle={(0, 0): LEVELS[0], (1, 1): LEVELS[1], (0, 1): HOP},
-        coulomb={(0, 1, 1, 0): CHARGING}, nleads=2,
-        tleads={(0, 0): couplings[0]["a"] * scale,
-                (0, 1): couplings[0]["b"] * scale,
-                (1, 0): couplings[1]["a"] * scale,
-                (1, 1): couplings[1]["b"] * scale},
+        coulomb={(0, 1, 1, 0): CHARGING},
+        nleads=2,
+        tleads={
+            (0, 0): couplings[0]["a"] * scale,
+            (0, 1): couplings[0]["b"] * scale,
+            (1, 0): couplings[1]["a"] * scale,
+            (1, 1): couplings[1]["b"] * scale,
+        },
         mulst={0: 0.5 * BIAS, 1: -0.5 * BIAS},
-        tlst={0: TEMP, 1: TEMP}, dband=1.0e5,
-        kerntype=kerntype, itype=1, **extra,
+        tlst={0: TEMP, 1: TEMP},
+        dband=1.0e5,
+        kerntype=kerntype,
+        itype=1,
+        **extra,
     )
     builder.solve()
     return builder
@@ -73,19 +84,19 @@ def _theirs(couplings, kerntype):
 # current, and QmeQ has no secular Lindblad to put opposite it.
 @pytest.mark.parametrize(
     "method,kerntype",
-    [(ng.ULE(lamb_shift="none"), "pyLindblad"),
-     ("RTD1", "pyPauli"),
-     # The vertex placement's own pairing, and the one that grades the weight
-     # derived for it: ``pyRedfield`` reads its Fermi factor at each amplitude
-     # too, so its energy current is the same quantity, from an independent
-     # derivation. It is the only external check on that weight -- the cut's
-     # oracles cannot see it, because the two placements agree wherever they
-     # can be compared without a split same-charge pair.
-     (ng.Redfield(), "pyRedfield")],
+    [
+        (ng.ULE(lamb_shift="none"), "pyLindblad"),
+        ("RTD1", "pyPauli"),
+        # The vertex placement's own pairing, and the one that grades the weight
+        # derived for it: ``pyRedfield`` reads its Fermi factor at each amplitude
+        # too, so its energy current is the same quantity, from an independent
+        # derivation. It is the only external check on that weight -- the cut's
+        # oracles cannot see it, because the two placements agree wherever they
+        # can be compared without a split same-charge pair.
+        (ng.Redfield(), "pyRedfield"),
+    ],
 )
-def test_the_energy_and_heat_currents_match_qmeq(
-    couplings, label, method, kerntype
-):
+def test_the_energy_and_heat_currents_match_qmeq(couplings, label, method, kerntype):
     ours = _ours(couplings, method)
     theirs = _theirs(couplings, kerntype)
     for index, name in enumerate(("L", "R")):
@@ -179,7 +190,8 @@ def test_the_two_placements_agree_only_where_no_pair_is_split():
     def currents(splitting):
         space = FockSpace(["a", "b"])
         hamiltonian = (
-            +0.5 * splitting * space.n("a") - 0.5 * splitting * space.n("b")
+            +0.5 * splitting * space.n("a")
+            - 0.5 * splitting * space.n("b")
             + CHARGING * space.n("a") * space.n("b")
         )
         channels = [
@@ -191,8 +203,10 @@ def test_the_two_placements_agree_only_where_no_pair_is_split():
         # retention rather than placement: plain ``RTD1`` eliminates them at
         # first order, which is a different method and not the comparison.
         cut = ng.RTD(order=1, coherences="keep")
-        return (ng.solve(system, cut, counting=False).current["L"],
-                ng.solve(system, "Redfield", counting=False).current["L"])
+        return (
+            ng.solve(system, cut, counting=False).current["L"],
+            ng.solve(system, "Redfield", counting=False).current["L"],
+        )
 
     cut, vertex = currents(0.0)
     assert abs(cut - vertex) < 1e-14, (cut, vertex)
@@ -223,13 +237,18 @@ def _three_lead_ours(scale, method, *, reversed_):
         np.conj(FLUX_COUPLING) if reversed_ else FLUX_COUPLING
     )
     hamiltonian = (
-        FLUX_LEVELS[0] * space.n("a") + FLUX_LEVELS[1] * space.n("b")
+        FLUX_LEVELS[0] * space.n("a")
+        + FLUX_LEVELS[1] * space.n("b")
         + hop * space.transfer("a", "b")
         + np.conj(hop) * space.transfer("b", "a")
     )
     channels = [
-        Channel(f"c{lead}", mu=FLUX_MU[lead], temperature=FLUX_TEMPERATURE[lead],
-                coupling={"a": amplitude[lead, 0], "b": amplitude[lead, 1]})
+        Channel(
+            f"c{lead}",
+            mu=FLUX_MU[lead],
+            temperature=FLUX_TEMPERATURE[lead],
+            coupling={"a": amplitude[lead, 0], "b": amplitude[lead, 1]},
+        )
         for lead in range(3)
     ]
     system = System.from_hamiltonian(space, hamiltonian, channels)
@@ -251,11 +270,19 @@ def _three_lead_theirs(scale, kerntype, *, reversed_):
     builder = qmeq.Builder(
         nsingle=2,
         hsingle={(0, 0): FLUX_LEVELS[0], (1, 1): FLUX_LEVELS[1], (0, 1): hop},
-        coulomb={}, nleads=3,
-        tleads={(lead, mode): amplitude[lead, mode] / np.sqrt(2.0 * np.pi)
-                for lead in range(3) for mode in range(2)},
-        mulst=dict(enumerate(FLUX_MU)), tlst=dict(enumerate(FLUX_TEMPERATURE)),
-        dband=1.0e5, kerntype=kerntype, itype=1, **extra,
+        coulomb={},
+        nleads=3,
+        tleads={
+            (lead, mode): amplitude[lead, mode] / np.sqrt(2.0 * np.pi)
+            for lead in range(3)
+            for mode in range(2)
+        },
+        mulst=dict(enumerate(FLUX_MU)),
+        tlst=dict(enumerate(FLUX_TEMPERATURE)),
+        dband=1.0e5,
+        kerntype=kerntype,
+        itype=1,
+        **extra,
     )
     builder.solve()
     return float(builder.current[0])
@@ -276,10 +303,12 @@ def test_the_flux_odd_current_matches_qmeqs_own_lindblad(scale):
     convention's magnitude, and is *not* enough to fix its phase -- it agrees
     under either conjugation, which is why the sign is anchored elsewhere.
     """
-    ours = (_three_lead_ours(scale, ng.ULE(lamb_shift="none"), reversed_=False)
-            - _three_lead_ours(scale, ng.ULE(lamb_shift="none"), reversed_=True))
-    theirs = (_three_lead_theirs(scale, "pyLindblad", reversed_=False)
-              - _three_lead_theirs(scale, "pyLindblad", reversed_=True))
+    ours = _three_lead_ours(
+        scale, ng.ULE(lamb_shift="none"), reversed_=False
+    ) - _three_lead_ours(scale, ng.ULE(lamb_shift="none"), reversed_=True)
+    theirs = _three_lead_theirs(
+        scale, "pyLindblad", reversed_=False
+    ) - _three_lead_theirs(scale, "pyLindblad", reversed_=True)
     assert abs(ours) > 1e-6, "a zero would satisfy this vacuously"
     assert ours == pytest.approx(theirs, rel=1e-10)
 

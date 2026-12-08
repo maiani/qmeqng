@@ -16,6 +16,7 @@ objects so no option can be silently irrelevant; an unknown method raises rather
 another one; results are keyed by channel *name*; and the density matrix is a
 density matrix, not a packed real vector with a layout documented elsewhere.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -347,6 +348,7 @@ class RTDLayout:
         splittings against beside the escape rates. ``None`` for the other
         modes, which do not compare anything.
     """
+
     basis: PairBasis
     keep: np.ndarray
     rates: np.ndarray
@@ -424,8 +426,12 @@ def _rtd_layout(
         )
     broadening = rates if second_rates is None else rates + second_rates
     keep = reduction_module.retention_mask(
-        basis, system.energies, broadening,
-        mode=mode, threshold=method.degeneracy_threshold, coupling=coupling,
+        basis,
+        system.energies,
+        broadening,
+        mode=mode,
+        threshold=method.degeneracy_threshold,
+        coupling=coupling,
     )
     # The kernel is built to match the reduction, not the other way round:
     # only the coherences the reduction keeps need their coherence-indexed
@@ -438,7 +444,9 @@ def _rtd_layout(
     if method.order < 2 and retained_coherences.size == 0:
         basis, keep = populations_only, keep[:n_populations]
     return RTDLayout(
-        basis=basis, keep=keep, rates=rates,
+        basis=basis,
+        keep=keep,
+        rates=rates,
         retained_coherences=retained_coherences,
         population_kernel=population_kernel,
         coupling=coupling,
@@ -479,18 +487,29 @@ def _rtd_kernels(
     """The settled layout and the kernels of both orders on it."""
     layout = _rtd_layout(system, method)
     second = _rtd_second_order(
-        system, method, layout, counting, lead_resolved=lead_resolved,
+        system,
+        method,
+        layout,
+        counting,
+        lead_resolved=lead_resolved,
         energy_counting=energy_counting,
     )
     refined = _rtd_refine(system, method, layout, second)
     if refined is not None:
         layout = refined
         second = _rtd_second_order(
-            system, method, layout, counting, lead_resolved=lead_resolved,
+            system,
+            method,
+            layout,
+            counting,
+            lead_resolved=lead_resolved,
             energy_counting=energy_counting,
         )
     first = _rtd_first_order(
-        system, layout, placement, lead_resolved=lead_resolved,
+        system,
+        layout,
+        placement,
+        lead_resolved=lead_resolved,
         energy_counting=energy_counting,
     )
     return layout, first, second
@@ -540,7 +559,9 @@ def _rtd_second_order(
     if method.order < 2:
         return None
     return second_order_kernel(
-        system, layout.basis, counting=counting,
+        system,
+        layout.basis,
+        counting=counting,
         retained=layout.retained_coherences,
         lead_resolved=lead_resolved,
         energy_counting=energy_counting,
@@ -592,8 +613,9 @@ def _explain_if_degenerate(
         return error
     retained = partition.n_retained_coherences
     trapped = (
-        "" if retained else
-        "\n  (a) Nothing couples the states inside it, because no coherences "
+        ""
+        if retained
+        else "\n  (a) Nothing couples the states inside it, because no coherences "
         "were retained and the coherences are what couple them. Retain them: "
         "Redfield, or RTD(order=2, coherences='auto')."
     )
@@ -628,12 +650,24 @@ def _solve_rtd(
     # tilt, which needs nothing extra.
     energy_counting = energy and counting and method.order >= 2
     layout, first, second = _rtd_kernels(
-        system, method, counting, placement, lead_resolved=lead_resolved,
+        system,
+        method,
+        counting,
+        placement,
+        lead_resolved=lead_resolved,
         energy_counting=energy_counting,
     )
     return _rtd_result(
-        system, method, counters, counting, energy, placement,
-        layout, first, second, cumulant_order=cumulant_order,
+        system,
+        method,
+        counters,
+        counting,
+        energy,
+        placement,
+        layout,
+        first,
+        second,
+        cumulant_order=cumulant_order,
     )
 
 
@@ -662,12 +696,18 @@ def _rtd_energy(
     line_kernel = (
         reduction_module.reduce_kernel(
             first_order_kernel(
-                system, layout.basis, layout.retained_coherences,
-                placement=placement, line_energy=True,
+                system,
+                layout.basis,
+                layout.retained_coherences,
+                placement=placement,
+                line_energy=True,
             ),
-            system.energies, layout.keep, include_coupling=False,
+            system.energies,
+            layout.keep,
+            include_coupling=False,
         )[0]
-        if placement == "vertex" else None
+        if placement == "vertex"
+        else None
     )
     energies, heats = observables.energy_and_heat(
         reduced,
@@ -688,15 +728,21 @@ def _rtd_energy(
     elif placement == "cut":
         # The energy counting field needs the line energy pinned, which the
         # cut placement does at one line.
-        moments = replace(reduced, energy_moments=observables.pinned_energy_moments(
-            reduced, system.energies,
-        ))
+        moments = replace(
+            reduced,
+            energy_moments=observables.pinned_energy_moments(
+                reduced,
+                system.energies,
+            ),
+        )
     else:
         # The vertex placement reads the line energy at each vertex, so it has
         # no energy counting field.
         return energies, heats, None
     _, covariance = observables.device_energy_covariance(
-        moments, reduced.total, state,
+        moments,
+        reduced.total,
+        state,
         observables.energy_counters(weights, system.mu),
     )
     return energies, heats, covariance
@@ -728,42 +774,51 @@ def _rtd_result(
     try:
         state = observables.stationary_state(generator, trace)
     except observables.StationaryStateError as error:
-        raise _explain_if_degenerate(
-            error, system, layout.rates, partition
-        ) from error
+        raise _explain_if_degenerate(error, system, layout.rates, partition) from error
 
     names, weights = counters
     if counting:
-        currents, covariance = observables.cumulants(
-            reduced, generator, state, weights
-        )
+        currents, covariance = observables.cumulants(reduced, generator, state, weights)
     else:
-        currents = np.array([
-            observables.current(reduced, generator, state, row)
-            for row in weights
-        ])
+        currents = np.array(
+            [observables.current(reduced, generator, state, row) for row in weights]
+        )
         covariance = None
 
     energies, heats, energy_covariance = (
         _rtd_energy(
-            system, method, placement, layout, kernel, reduced, state,
-            weights, counting,
+            system,
+            method,
+            placement,
+            layout,
+            kernel,
+            reduced,
+            state,
+            weights,
+            counting,
         )
-        if energy else (None, None, None)
+        if energy
+        else (None, None, None)
     )
     density = reduction_module.density_matrix(
-        partition, kernel.total, state, system.energies, system.n_states,
+        partition,
+        kernel.total,
+        state,
+        system.energies,
+        system.n_states,
         reconstruct=method.order >= 2,
     )
     cumulant_array = (
-        None if cumulant_order is None
+        None
+        if cumulant_order is None
         else observables.higher_cumulants(reduced, weights, cumulant_order)
     )
     # At order 1 a coherence that is not retained is dropped, not eliminated;
     # at order 2 it is eliminated, which the gap screen covers instead.
     dropped, dropped_weight = (
         dropped_coherence_weight(system, layout.rates, layout.retained_coherences)
-        if method.order < 2 else (0, 0.0)
+        if method.order < 2
+        else (0, 0.0)
     )
     return Result(
         dropped_coherences=dropped,
@@ -783,7 +838,8 @@ def _rtd_result(
         # the gap condition does not apply to it.
         eliminated_coherences=(
             layout.basis.n_coherences - partition.n_retained_coherences
-            if method.order >= 2 else 0
+            if method.order >= 2
+            else 0
         ),
     )
 
@@ -891,11 +947,16 @@ def solve(
     if isinstance(resolved, NEGF):
         try:
             return noninteracting.solve_negf(
-                system, resolved, counter_arrays, counting, energy,
+                system,
+                resolved,
+                counter_arrays,
+                counting,
+                energy,
                 cumulant_order=cumulant_order,
             )
         except (
-            noninteracting.InteractingSystemError, nambu.UnsupportedModelError,
+            noninteracting.InteractingSystemError,
+            nambu.UnsupportedModelError,
         ) as error:
             raise MethodError(str(error)) from error
     if isinstance(system, Problem):
@@ -904,7 +965,11 @@ def solve(
         system = system.system()
     if isinstance(resolved, RTD):
         return _solve_rtd(
-            system, resolved, counter_arrays, counting, energy,
+            system,
+            resolved,
+            counter_arrays,
+            counting,
+            energy,
             cumulant_order=cumulant_order,
         )
     if isinstance(resolved, Redfield):
@@ -922,7 +987,11 @@ def solve(
         return replace(result, method=resolved.name)
     if isinstance(resolved, (Davies, ULE)):
         return lindblad.solve_gkls(
-            system, resolved, counter_arrays, counting, energy,
+            system,
+            resolved,
+            counter_arrays,
+            counting,
+            energy,
             cumulant_order=cumulant_order,
         )
     raise MethodError(f"unhandled method {resolved!r}")
@@ -1039,7 +1108,9 @@ def relaxation_spectrum(
     layout, first, second = _rtd_kernels(system, resolved, False)
     kernel = _rtd_generator(system, layout, first, second)
     reduced, partition = reduction_module.reduce_kernel(
-        kernel, system.energies, layout.keep,
+        kernel,
+        system.energies,
+        layout.keep,
         include_coupling=resolved.order >= 2,
     )
     generator = reduced.total

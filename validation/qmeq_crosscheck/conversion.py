@@ -1,4 +1,5 @@
 """Convert validated task points to author-side QmeQ builder parameters."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -64,10 +65,18 @@ def builder_parameters(
         "coulomb": coulomb,
         "nleads": 4,
         "tleads": tleads,
-        "mulst": {0: point.bias / 2, 1: -point.bias / 2,
-                  2: point.bias / 2, 3: -point.bias / 2},
-        "tlst": {0: temperatures["L"], 1: temperatures["R"],
-                 2: temperatures["L"], 3: temperatures["R"]},
+        "mulst": {
+            0: point.bias / 2,
+            1: -point.bias / 2,
+            2: point.bias / 2,
+            3: -point.bias / 2,
+        },
+        "tlst": {
+            0: temperatures["L"],
+            1: temperatures["R"],
+            2: temperatures["L"],
+            3: temperatures["R"],
+        },
         "gL_scaled": g_left,
         "gR_scaled": g_right,
         "eps_gated": energies,

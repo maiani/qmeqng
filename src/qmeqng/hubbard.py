@@ -58,6 +58,7 @@ Spinless models have no on-site charging and no Zeeman term -- there is no
 second spin to interact with or to split -- and both are refused rather than
 silently ignored.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -101,12 +102,13 @@ def _per_site(value: PerSite, sites: Sequence[Site], what: str) -> dict[Site, fl
         return dict.fromkeys(sites, _real(value, what))
     _check_known_sites(value, sites, what)
     return {
-        site: _real(value.get(site, 0.0), f"{what} at site {site!r}")
-        for site in sites
+        site: _real(value.get(site, 0.0), f"{what} at site {site!r}") for site in sites
     }
 
 
-def _per_site_field(value: PerSiteField, sites: Sequence[Site]) -> dict[Site, np.ndarray]:
+def _per_site_field(
+    value: PerSiteField, sites: Sequence[Site]
+) -> dict[Site, np.ndarray]:
     """One ``(B_x, B_y, B_z)`` per site, as :func:`~qmeqng.zeeman.field_vector` reads it."""
     if not isinstance(value, Mapping):
         return dict.fromkeys(sites, _field(value))
@@ -114,7 +116,9 @@ def _per_site_field(value: PerSiteField, sites: Sequence[Site]) -> dict[Site, np
     return {site: _field(value.get(site, 0.0)) for site in sites}
 
 
-def _check_pairs(pairs: Mapping[Pair, Hopping], sites: Sequence[Site], what: str) -> None:
+def _check_pairs(
+    pairs: Mapping[Pair, Hopping], sites: Sequence[Site], what: str
+) -> None:
     """Bonds between distinct, known sites, each given in one direction only."""
     _check_known_sites((site for pair in pairs for site in pair), sites, what)
     for first, second in pairs:
@@ -322,9 +326,7 @@ class Hubbard:
         bonds = list(zip(sites, sites[1:]))
         if closed:
             bonds.append((sites[-1], sites[0]))
-        amplitude = (
-            hopping if flux == 0.0 else hopping * np.exp(1j * flux / n_sites)
-        )
+        amplitude = hopping if flux == 0.0 else hopping * np.exp(1j * flux / n_sites)
         return cls(
             sites=sites,
             spinful=spinful,
@@ -401,7 +403,9 @@ class Hubbard:
                     add(p, q, strength)
         return terms
 
-    def _hopping_block(self, first: Site, second: Site, amplitude: Hopping) -> np.ndarray:
+    def _hopping_block(
+        self, first: Site, second: Site, amplitude: Hopping
+    ) -> np.ndarray:
         """The bond's block over the two sites' modes, from a scalar or a matrix."""
         value = np.asarray(amplitude, dtype=complex)
         if not np.all(np.isfinite(value)):
@@ -485,7 +489,8 @@ class Hubbard:
         """
         energies = _per_site(self.energy, tuple(self.sites), "energy")
         return replace(
-            self, energy={site: value - gate for site, value in energies.items()},
+            self,
+            energy={site: value - gate for site, value in energies.items()},
         )
 
     # -- wiring ------------------------------------------------------------

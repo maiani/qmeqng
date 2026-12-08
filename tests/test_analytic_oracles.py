@@ -38,6 +38,7 @@ because the feature it predicts -- a super-Poissonian Fano factor from
 spin-flip cotunnelling, at a bias where first order gets the scale wrong -- is
 qualitative, and a qualitative prediction needs no tolerance to be wrong about.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -47,7 +48,11 @@ from scipy.special import psi
 import qmeqng as ng
 from qmeqng.observables import StationaryStateError
 from systems import (
-    SPIN_SPACE, anderson_dot, serial_double_dot, spin_operators, spin_valve,
+    SPIN_SPACE,
+    anderson_dot,
+    serial_double_dot,
+    spin_operators,
+    spin_valve,
 )
 
 
@@ -157,7 +162,9 @@ def precession_angle(level, charging, angle, temperature, polarisation=1.0):
     )
     occupation = 1.0 / (np.exp(beta * np.array([level, level + charging])) + 1.0)
     return (
-        polarisation * weight * np.cos(0.5 * angle)
+        polarisation
+        * weight
+        * np.cos(0.5 * angle)
         / (1.0 - occupation[0] + occupation[1])
     )
 
@@ -213,12 +220,18 @@ def test_the_exchange_field_has_the_published_closed_form(
     measures.
     """
     system = spin_valve(
-        level=level, charging=charging, angle=angle,
-        polarisation=polarisation, temperature=1.0, bias=1e-4, gamma=1e-3,
+        level=level,
+        charging=charging,
+        angle=angle,
+        polarisation=polarisation,
+        temperature=1.0,
+        bias=1e-4,
+        gamma=1e-3,
     )
     assert solved_precession(system) == pytest.approx(
         precession_angle(level, charging, angle, 1.0, polarisation),
-        rel=1e-6, abs=1e-7,
+        rel=1e-6,
+        abs=1e-7,
     )
 
 
@@ -234,7 +247,10 @@ def test_the_precession_is_what_the_charging_energy_buys():
     """
     for level, charging in ((-5.0, 10.0), (-1.5, 3.0), (0.7, 0.0)):
         system = spin_valve(
-            level=level, charging=charging, angle=1.2, temperature=1.0,
+            level=level,
+            charging=charging,
+            angle=1.2,
+            temperature=1.0,
         )
         assert abs(solved_precession(system)) < 1e-7
 
@@ -258,15 +274,12 @@ def accumulated_spin(level, charging, angle, temperature, bias):
     single = 2.0 * np.exp(-level / temperature) / partition
     alpha = np.arctan(precession_angle(level, charging, angle, temperature))
     return (
-        bias / (4.0 * temperature) * single
-        * np.cos(alpha)**2 * np.sin(0.5 * angle)
+        bias / (4.0 * temperature) * single * np.cos(alpha) ** 2 * np.sin(0.5 * angle)
     )
 
 
 @pytest.mark.parametrize("level,charging,angle", SPIN_VALVE_ROWS)
-def test_the_accumulated_spin_has_the_published_size_and_sign(
-    level, charging, angle
-):
+def test_the_accumulated_spin_has_the_published_size_and_sign(level, charging, angle):
     """``S_y`` itself, not just the angle it makes -- and this is the test that
     pins the amplitude-conjugation convention.
 
@@ -287,15 +300,22 @@ def test_the_accumulated_spin_has_the_published_size_and_sign(
     """
     bias = 1.0e-4
     system = spin_valve(
-        level=level, charging=charging, angle=angle,
-        temperature=1.0, bias=bias, gamma=1.0e-3,
+        level=level,
+        charging=charging,
+        angle=angle,
+        temperature=1.0,
+        bias=bias,
+        gamma=1.0e-3,
     )
     spin_y, _ = spin_operators()
     measured = ng.solve(
-        system, ng.RTD(order=1, coherences="keep"), counting=False,
+        system,
+        ng.RTD(order=1, coherences="keep"),
+        counting=False,
     ).expectation(spin_y)
     assert measured == pytest.approx(
-        accumulated_spin(level, charging, angle, 1.0, bias), rel=1e-6,
+        accumulated_spin(level, charging, angle, 1.0, bias),
+        rel=1e-6,
     )
 
 
@@ -313,7 +333,8 @@ def test_the_spin_reverses_with_the_loop_phase_and_the_angle_does_not():
     def solved(angle):
         result = ng.solve(
             spin_valve(angle=angle, **common),
-            ng.RTD(order=1, coherences="keep"), counting=False,
+            ng.RTD(order=1, coherences="keep"),
+            counting=False,
         )
         return result.expectation(spin_y), solved_precession(
             spin_valve(angle=angle, **common)
@@ -350,20 +371,23 @@ def test_the_spin_valve_conductance_has_the_published_angular_shape(
 
     def conductance(angle):
         system = spin_valve(
-            level=level, charging=charging, angle=angle,
-            polarisation=polarisation, temperature=1.0,
+            level=level,
+            charging=charging,
+            angle=angle,
+            polarisation=polarisation,
+            temperature=1.0,
         )
         source = {n: 1.0 for n in system.channel_names if n[0] == "L"}
         return ng.solve(
-            system, ng.RTD(order=1, coherences="keep"),
-            counters={"I": source}, counting=False,
+            system,
+            ng.RTD(order=1, coherences="keep"),
+            counters={"I": source},
+            counting=False,
         ).current["I"]
 
     def shape(angle):
-        alpha = np.arctan(
-            precession_angle(level, charging, angle, 1.0, polarisation)
-        )
-        return 1.0 - polarisation**2 * np.cos(alpha)**2 * np.sin(0.5 * angle)**2
+        alpha = np.arctan(precession_angle(level, charging, angle, 1.0, polarisation))
+        return 1.0 - polarisation**2 * np.cos(alpha) ** 2 * np.sin(0.5 * angle) ** 2
 
     base, base_shape = conductance(reference), shape(reference)
     for angle in (0.8, 1.5, np.pi / 2, 2.5, 3.0):
@@ -386,8 +410,11 @@ def drain_current_and_occupation(reach, gamma, method="RTD2"):
     width is the ``Gamma`` of the relation.
     """
     system = anderson_dot(
-        level=-0.4, charging=1.6, temperature=0.05,
-        bias=2.0 * reach, gamma=2.0 * gamma,
+        level=-0.4,
+        charging=1.6,
+        temperature=0.05,
+        bias=2.0 * reach,
+        gamma=2.0 * gamma,
     )
     drain = {name: 1.0 for name in system.channel_names if name[0] == "R"}
     result = ng.solve(system, method, counters={"I": drain}, counting=False)
@@ -449,6 +476,7 @@ def test_the_relation_is_empty_at_first_order():
 
 # -- Elattari and Gurvitz: the large-bias noise of a serial double dot ---------
 
+
 def elattari_gurvitz(gamma_left, gamma_right, hopping, detuning):
     """Current and noise of a serial double dot at large bias, with the
     interdot Coulomb blockade.
@@ -470,20 +498,30 @@ def elattari_gurvitz(gamma_left, gamma_right, hopping, detuning):
         + 4.0 * detuning**2 * gamma_left
     )
     current = 4.0 * gamma_left * gamma_right * hopping**2 / denominator
-    fano = 1.0 - 8.0 * gamma_left * hopping**2 * (
-        4.0 * detuning**2 * (gamma_right - gamma_left)
-        + gamma_right * (
-            3.0 * gamma_left * gamma_right + gamma_right**2 + 8.0 * hopping**2
+    fano = (
+        1.0
+        - 8.0
+        * gamma_left
+        * hopping**2
+        * (
+            4.0 * detuning**2 * (gamma_right - gamma_left)
+            + gamma_right
+            * (3.0 * gamma_left * gamma_right + gamma_right**2 + 8.0 * hopping**2)
         )
-    ) / denominator**2
+        / denominator**2
+    )
     return current, current * fano
 
 
 # The last row is super-Poissonian, which the symmetric rows are not: it is
 # what says the bracket is being read and not just its Poissonian prefactor.
 NOISE_ROWS = [
-    (0.5, 0.5, 0.5, 0.0), (0.5, 0.5, 0.5, 1.0), (0.5, 2.0, 0.5, 0.0),
-    (0.3, 1.1, 0.7, 0.9), (0.5, 0.5, 2.0, 0.0), (1.7, 0.2, 0.4, 2.0),
+    (0.5, 0.5, 0.5, 0.0),
+    (0.5, 0.5, 0.5, 1.0),
+    (0.5, 2.0, 0.5, 0.0),
+    (0.3, 1.1, 0.7, 0.9),
+    (0.5, 0.5, 2.0, 0.0),
+    (1.7, 0.2, 0.4, 2.0),
 ]
 
 
@@ -502,16 +540,17 @@ def test_the_large_bias_noise_matches_the_analytic_rate_equations(
     cumulant with an oracle from outside is worth more than a current with one.
     """
     system = serial_double_dot(
-        gamma_left=gamma_left, gamma_right=gamma_right,
-        hopping=hopping, detuning=detuning,
+        gamma_left=gamma_left,
+        gamma_right=gamma_right,
+        hopping=hopping,
+        detuning=detuning,
     )
     result = ng.solve(
-        system, ng.ULE(lamb_shift="none"),
+        system,
+        ng.ULE(lamb_shift="none"),
         counters={"L": {"L": 1.0}, "R": {"R": 1.0}},
     )
-    current, noise = elattari_gurvitz(
-        gamma_left, gamma_right, hopping, detuning
-    )
+    current, noise = elattari_gurvitz(gamma_left, gamma_right, hopping, detuning)
     assert result.current["L"] == pytest.approx(current, rel=1e-9)
     assert result.noise[("L", "L")] == pytest.approx(noise, rel=1e-9)
 
@@ -525,8 +564,7 @@ def test_the_analytic_noise_reaches_both_sides_of_poissonian():
     strongly sub-Poissonian.
     """
     fanos = [
-        elattari_gurvitz(*row)[1] / elattari_gurvitz(*row)[0]
-        for row in NOISE_ROWS
+        elattari_gurvitz(*row)[1] / elattari_gurvitz(*row)[0] for row in NOISE_ROWS
     ]
     assert max(fanos) > 1.0
     assert min(fanos) < 0.6
@@ -598,6 +636,7 @@ def test_reducing_the_coupling_raises_the_peak():
     second-order contribution to either cumulant would reverse this while
     leaving every equality above intact.
     """
-    peaks = [fano_factor(EXCITATION, gamma, "RTD2")
-             for gamma in (5e-2, 1e-2, 1e-3, 5e-5)]
+    peaks = [
+        fano_factor(EXCITATION, gamma, "RTD2") for gamma in (5e-2, 1e-2, 1e-3, 5e-5)
+    ]
     assert all(later > earlier for earlier, later in zip(peaks, peaks[1:])), peaks

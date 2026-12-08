@@ -6,6 +6,7 @@ numerically and comparing is the check that they were assembled as claimed --
 without it, ``moment`` is just a weighted sum that nobody has connected to a
 counting field.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -25,9 +26,12 @@ def test_populations_come_first_and_coherences_are_same_charge(basis):
     assert basis.n_populations == 4
     assert basis.n_coherences == 2
     assert basis.pairs[: basis.n_populations].tolist() == [
-        [0, 0], [1, 1], [2, 2], [3, 3]
+        [0, 0],
+        [1, 1],
+        [2, 2],
+        [3, 3],
     ]
-    assert sorted(basis.pairs[basis.n_populations:].tolist()) == [[1, 2], [2, 1]]
+    assert sorted(basis.pairs[basis.n_populations :].tolist()) == [[1, 2], [2, 1]]
     assert basis.size == 6
 
 
@@ -121,12 +125,9 @@ def kernel(basis) -> Kernel:
         (1, -1): rng.normal(size=(basis.size, basis.size)).astype(complex),
     }
     derivatives = {
-        key: 1j * rng.normal(size=(basis.size, basis.size))
-        for key in blocks
+        key: 1j * rng.normal(size=(basis.size, basis.size)) for key in blocks
     }
-    return Kernel(
-        basis=basis, blocks=blocks, derivatives=derivatives, n_channels=2
-    )
+    return Kernel(basis=basis, blocks=blocks, derivatives=derivatives, n_channels=2)
 
 
 def test_total_is_the_tilted_kernel_at_zero_field(kernel):
@@ -136,36 +137,37 @@ def test_total_is_the_tilted_kernel_at_zero_field(kernel):
 def test_first_moment_is_the_first_derivative_of_the_tilted_kernel(kernel):
     step = 1e-5
     for weights in (np.array([1.0, 0.0]), np.array([0.5, -0.5])):
-        numerical = (
-            kernel.tilted(step * weights) - kernel.tilted(-step * weights)
-        ) / (2j * step)
+        numerical = (kernel.tilted(step * weights) - kernel.tilted(-step * weights)) / (
+            2j * step
+        )
         assert np.allclose(kernel.moment(weights), numerical, atol=1e-7)
 
 
 def test_second_moment_is_the_second_derivative(kernel):
     step = 1e-4
     weights = np.array([1.0, 0.0])
-    numerical = -(
-        kernel.tilted(step * weights)
-        - 2.0 * kernel.tilted(np.zeros(2))
-        + kernel.tilted(-step * weights)
-    ) / step**2
-    assert np.allclose(
-        kernel.second_moment(weights, weights), numerical, atol=1e-6
+    numerical = (
+        -(
+            kernel.tilted(step * weights)
+            - 2.0 * kernel.tilted(np.zeros(2))
+            + kernel.tilted(-step * weights)
+        )
+        / step**2
     )
+    assert np.allclose(kernel.second_moment(weights, weights), numerical, atol=1e-6)
 
 
 def test_mixed_second_moment_is_the_mixed_derivative(kernel):
     step = 1e-4
     first, second = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+
     def tilted(a, b):
         return kernel.tilted(a * step * first + b * step * second)
-    numerical = -(
-        tilted(1, 1) - tilted(1, -1) - tilted(-1, 1) + tilted(-1, -1)
-    ) / (4.0 * step**2)
-    assert np.allclose(
-        kernel.second_moment(first, second), numerical, atol=1e-6
+
+    numerical = -(tilted(1, 1) - tilted(1, -1) - tilted(-1, 1) + tilted(-1, -1)) / (
+        4.0 * step**2
     )
+    assert np.allclose(kernel.second_moment(first, second), numerical, atol=1e-6)
 
 
 def test_addition_accumulates_block_by_block(kernel):
@@ -185,8 +187,11 @@ def test_rescaling_matches_adding_and_carries_the_lead_blocks(kernel):
     """A coupling rescale multiplies every coupling-proportional field."""
     lead_blocks = np.stack([kernel.total, -kernel.total])
     with_leads = Kernel(
-        basis=kernel.basis, blocks=kernel.blocks,
-        derivatives=kernel.derivatives, n_channels=2, lead_blocks=lead_blocks,
+        basis=kernel.basis,
+        blocks=kernel.blocks,
+        derivatives=kernel.derivatives,
+        n_channels=2,
+        lead_blocks=lead_blocks,
     )
     doubled = with_leads.scaled(2.0)
     assert np.allclose(doubled.total, (with_leads + with_leads).total)

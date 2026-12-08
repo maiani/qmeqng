@@ -17,6 +17,7 @@ than grading a current against itself. It also bounds what first order can
 certify: the currents are even in the flux at this order, so the ``-B`` half of
 the relation is written down but is not yet independent of the ``+B`` half.
 """
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -32,7 +33,11 @@ from qmeqng.fockspace import FockSpace
 from qmeqng.system import Channel, System
 
 from systems import (
-    degenerate_pair, serial_double_dot, three_leads, time_reversed, two_levels,
+    degenerate_pair,
+    serial_double_dot,
+    three_leads,
+    time_reversed,
+    two_levels,
 )
 
 # Redfield is absent on purpose: it is the vertex placement, which has no
@@ -60,22 +65,31 @@ def _split_pair_dot(scale: float):
     space = FockSpace(["a", "b"])
     amplitude = np.sqrt(scale)
     hamiltonian = (
-        0.20 * space.n("a") - 0.35 * space.n("b")
-        + 0.28 * space.transfer("a", "b") + 0.28 * space.transfer("b", "a")
+        0.20 * space.n("a")
+        - 0.35 * space.n("b")
+        + 0.28 * space.transfer("a", "b")
+        + 0.28 * space.transfer("b", "a")
         + 3.0 * space.n("a") * space.n("b")
     )
     channels = [
-        Channel("L", mu=+0.55, temperature=0.25,
-                coupling={"a": amplitude * 0.31, "b": amplitude * 0.17}),
-        Channel("R", mu=-0.55, temperature=0.25,
-                coupling={"a": amplitude * 0.13, "b": amplitude * 0.27}),
+        Channel(
+            "L",
+            mu=+0.55,
+            temperature=0.25,
+            coupling={"a": amplitude * 0.31, "b": amplitude * 0.17},
+        ),
+        Channel(
+            "R",
+            mu=-0.55,
+            temperature=0.25,
+            coupling={"a": amplitude * 0.13, "b": amplitude * 0.27},
+        ),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
 
 
 def _totals(result):
-    return (sum(result.current.values()),
-            sum(result.energy_current.values()))
+    return (sum(result.current.values()), sum(result.energy_current.values()))
 
 
 @pytest.mark.parametrize("method", SHIFTLESS)
@@ -115,9 +129,9 @@ def test_signing_the_transfer_breaks_conservation():
         indicator = np.zeros(system.n_channels)
         indicator[index] = 1.0
         signed = kernel.moment(indicator)
-        wrong += float(np.real(
-            energy_row @ signed @ state - trace @ signed @ (epsilon * state)
-        ))
+        wrong += float(
+            np.real(energy_row @ signed @ state - trace @ signed @ (epsilon * state))
+        )
     assert abs(wrong) > 1e-6
 
 
@@ -147,10 +161,13 @@ def test_the_coherence_symmetrisation_does_not_change_the_answer(phases):
         indicator = np.zeros(system.n_channels)
         indicator[0] = 1.0
         selector = kernel.unsigned_moment(indicator)
-        values.append(float(np.real(
-            energy_row @ selector @ state
-            - trace @ selector @ (epsilon * state)
-        )))
+        values.append(
+            float(
+                np.real(
+                    energy_row @ selector @ state - trace @ selector @ (epsilon * state)
+                )
+            )
+        )
     assert max(abs(v - values[0]) for v in values) < 1e-12
     assert abs(values[0]) > 1e-9, "a zero would satisfy this vacuously"
 
@@ -161,8 +178,7 @@ def test_heat_is_the_energy_current_less_the_chemical_work(method):
     system = two_levels(phases=True).at(0.05)
     result = ng.solve(system, method, counting=False, energy=True)
     for index, name in enumerate(system.channel_names):
-        expected = (result.energy_current[name]
-                    - system.mu[index] * result.current[name])
+        expected = result.energy_current[name] - system.mu[index] * result.current[name]
         assert result.heat_current[name] == pytest.approx(expected, abs=1e-15)
 
 
@@ -176,14 +192,10 @@ def test_a_single_level_carries_its_own_energy(method):
     level, gamma = 0.37, 0.004
     space = FockSpace(["d"])
     channels = [
-        Channel("L", mu=+0.6, temperature=0.1,
-                coupling={"d": np.sqrt(gamma)}),
-        Channel("R", mu=-0.6, temperature=0.1,
-                coupling={"d": np.sqrt(0.7 * gamma)}),
+        Channel("L", mu=+0.6, temperature=0.1, coupling={"d": np.sqrt(gamma)}),
+        Channel("R", mu=-0.6, temperature=0.1, coupling={"d": np.sqrt(0.7 * gamma)}),
     ]
-    system = System.from_hamiltonian(
-        space, level * space.n("d"), channels
-    )
+    system = System.from_hamiltonian(space, level * space.n("d"), channels)
     result = ng.solve(system, method, counting=False, energy=True)
     for name in system.channel_names:
         assert result.energy_current[name] == pytest.approx(
@@ -222,9 +234,7 @@ def test_the_lamb_shift_breaks_conservation_at_its_own_order():
     scales = (0.08, 0.04, 0.02, 0.01)
     energies, violations = [], []
     for scale in scales:
-        result = ng.solve(
-            model.at(scale), ng.ULE(), counting=False, energy=True
-        )
+        result = ng.solve(model.at(scale), ng.ULE(), counting=False, energy=True)
         energies.append(abs(result.energy_current["c0"]))
         violations.append(abs(sum(result.energy_current.values())))
 
@@ -263,14 +273,18 @@ def _chain_system(single_particle, coupling, mu, temperature, scale):
         for k in range(3):
             if single_particle[j, k] == 0:
                 continue
-            term = (space.n(f"m{j}") if j == k
-                    else space.transfer(f"m{j}", f"m{k}"))
+            term = space.n(f"m{j}") if j == k else space.transfer(f"m{j}", f"m{k}")
             hamiltonian = hamiltonian + single_particle[j, k] * term
     channels = [
         Channel(
-            f"c{c}", mu=float(mu[c]), temperature=float(temperature[c]),
-            coupling={f"m{j}": np.sqrt(scale) * coupling[c, j]
-                      for j in range(3) if coupling[c, j] != 0},
+            f"c{c}",
+            mu=float(mu[c]),
+            temperature=float(temperature[c]),
+            coupling={
+                f"m{j}": np.sqrt(scale) * coupling[c, j]
+                for j in range(3)
+                if coupling[c, j] != 0
+            },
         )
         for c in range(2)
     ]
@@ -281,8 +295,11 @@ def _landauer_energy(single_particle, coupling, mu, temperature, scale):
     from qmeqng.negf import NoninteractingModel, current_analytic
 
     model = NoninteractingModel(
-        hamiltonian=single_particle, couplings=np.sqrt(scale) * coupling.T,
-        mu=mu, temperature=temperature, lead_of_channel=np.arange(mu.size),
+        hamiltonian=single_particle,
+        couplings=np.sqrt(scale) * coupling.T,
+        mu=mu,
+        temperature=temperature,
+        lead_of_channel=np.arange(mu.size),
     )
     return current_analytic(model, np.array([1.0, 0.0]), energy_power=1)
 
@@ -292,8 +309,11 @@ def _fixture_case(model):
     return (
         model.at,
         lambda scale: _landauer_energy(
-            model.single_particle, model.couplings_at(1.0), model.mu,
-            np.asarray(model.temperature), scale,
+            model.single_particle,
+            model.couplings_at(1.0),
+            model.mu,
+            np.asarray(model.temperature),
+            scale,
         ),
     )
 
@@ -377,10 +397,14 @@ def test_the_two_placements_agree_only_where_the_cut_has_nothing_to_choose():
     is still wrong.
     """
     space = FockSpace(["d"])
-    single = System.from_hamiltonian(space, 0.37 * space.n("d"), [
-        Channel("L", mu=+0.6, temperature=0.1, coupling={"d": 0.2}),
-        Channel("R", mu=-0.6, temperature=0.1, coupling={"d": 0.17}),
-    ])
+    single = System.from_hamiltonian(
+        space,
+        0.37 * space.n("d"),
+        [
+            Channel("L", mu=+0.6, temperature=0.1, coupling={"d": 0.2}),
+            Channel("R", mu=-0.6, temperature=0.1, coupling={"d": 0.17}),
+        ],
+    )
     cut = ng.solve(single, "RTD1", counting=False, energy=True)
     vertex = ng.solve(single, "Redfield", counting=False, energy=True)
     for name in cut.energy_current:
@@ -428,8 +452,9 @@ def test_the_vertex_placement_gives_up_conservation_at_its_own_order():
     assert exponent(energies) == pytest.approx(1.0, abs=0.1)
     assert exponent(violations) == pytest.approx(2.0, abs=0.1)
 
-    free = ng.solve(two_levels(phases=True).at(0.08), "Redfield",
-                    counting=False, energy=True)
+    free = ng.solve(
+        two_levels(phases=True).at(0.08), "Redfield", counting=False, energy=True
+    )
     assert abs(sum(free.energy_current.values())) < 1e-15
 
 
@@ -511,8 +536,7 @@ def _displaced(model, affinities, scale):
     return replace(model, mu=mu, temperature=temperature).at(scale)
 
 
-def _response(model, method, step, *, scale=RESPONSE_SCALE, heat=False,
-              charge=False):
+def _response(model, method, step, *, scale=RESPONSE_SCALE, heat=False, charge=False):
     """``L_ij = dJ_i / dA_j`` at equilibrium, by central differences.
 
     Rows and columns are ordered alike, ``(I_0, I_1, E_0, E_1)`` against
@@ -523,7 +547,7 @@ def _response(model, method, step, *, scale=RESPONSE_SCALE, heat=False,
     counting, so second order and ``Redfield`` can be graded on it too.
     """
     columns = []
-    for entry in (AFFINITIES[:2] if charge else AFFINITIES):
+    for entry in AFFINITIES[:2] if charge else AFFINITIES:
         halves = []
         for sign in (+1.0, -1.0):
             system = _displaced(model, {entry: sign * step}, scale)
@@ -557,9 +581,9 @@ def test_the_response_matrix_is_reciprocal_under_flux_reversal(method):
     forward, residuals = {}, {}
     for step in (3e-3, 1e-3):
         forward[step] = _response(model, method, step)
-        residuals[step] = np.max(np.abs(
-            forward[step] - _response(reversed_, method, step).T
-        ))
+        residuals[step] = np.max(
+            np.abs(forward[step] - _response(reversed_, method, step).T)
+        )
     fine = forward[1e-3]
     scale = np.max(np.abs(fine))
 
@@ -619,8 +643,10 @@ def test_the_first_order_response_is_even_in_the_flux():
 
 @pytest.mark.parametrize(
     "method",
-    [pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
-     pytest.param(ng.ULE(), id="ule-shift")],
+    [
+        pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
+        pytest.param(ng.ULE(), id="ule-shift"),
+    ],
 )
 def test_the_universal_lindblad_closure_breaks_reciprocity_at_its_own_order(
     method,
@@ -671,8 +697,9 @@ def test_the_universal_lindblad_closure_breaks_reciprocity_at_its_own_order(
     forward = _response(model, method, 1e-3)
     backward = _response(reversed_, method, 1e-3)
     even, odd = 0.5 * (forward + backward), 0.5 * (forward - backward)
-    assert (np.max(np.abs(odd + odd.T))
-            > 10.0 * np.max(np.abs(even - even.T))), "not the odd sector"
+    assert np.max(np.abs(odd + odd.T)) > 10.0 * np.max(np.abs(even - even.T)), (
+        "not the odd sector"
+    )
     assert np.max(np.abs(forward - backward.T)) == pytest.approx(
         np.max(np.abs(odd + odd.T)), rel=0.1
     )
@@ -680,14 +707,17 @@ def test_the_universal_lindblad_closure_breaks_reciprocity_at_its_own_order(
 
 @pytest.mark.parametrize(
     "method, expected",
-    [pytest.param("RTD1", None, id="rtd1"),
-     pytest.param(ng.Davies(lamb_shift="none"), None, id="davies"),
-     pytest.param(ng.Redfield(), 1.0, id="redfield"),
-     pytest.param(ng.ULE(lamb_shift="none"), 1.0, id="ule"),
-     pytest.param(ng.RTD(order=2), 2.0, id="rtd2")],
+    [
+        pytest.param("RTD1", None, id="rtd1"),
+        pytest.param(ng.Davies(lamb_shift="none"), None, id="davies"),
+        pytest.param(ng.Redfield(), 1.0, id="redfield"),
+        pytest.param(ng.ULE(lamb_shift="none"), 1.0, id="ule"),
+        pytest.param(ng.RTD(order=2), 2.0, id="rtd2"),
+    ],
 )
 def test_each_kernel_violates_reciprocity_one_order_beyond_its_own(
-    method, expected,
+    method,
+    expected,
 ):
     """The charge block, where every kernel here can be graded on equal terms.
 
@@ -711,9 +741,7 @@ def test_each_kernel_violates_reciprocity_one_order_beyond_its_own(
     for scale in scales:
         forward = _response(model, method, 1e-3, scale=scale, charge=True)
         backward = _response(reversed_, method, 1e-3, scale=scale, charge=True)
-        residuals.append(
-            np.max(np.abs(forward - backward.T)) / np.max(np.abs(forward))
-        )
+        residuals.append(np.max(np.abs(forward - backward.T)) / np.max(np.abs(forward)))
 
     if expected is None:
         assert max(residuals) < 1e-10, residuals

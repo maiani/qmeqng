@@ -48,6 +48,7 @@ everything below depends on it and because it is a second reading of energy
 conservation -- one that would fail if conservation held only up to a
 constant.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -90,21 +91,23 @@ def coefficients(system, result, lead=0):
     names = system.channel_names
     current = result.current[names[lead]]
     noise = result.noise[(names[lead], names[lead])]
-    thermodynamic = (
-        entropy_production(system, result) * noise / (2.0 * current**2)
-    )
+    thermodynamic = entropy_production(system, result) * noise / (2.0 * current**2)
     kinetic = dynamical_activity(result) * noise / current**2
     return thermodynamic, kinetic
 
 
 # -- the identity everything else rests on ------------------------------------
 
-@pytest.mark.parametrize("method", [
-    pytest.param("RTD1", id="rtd1"),
-    pytest.param("RTD2", id="rtd2"),
-    pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
-    pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
-])
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        pytest.param("RTD1", id="rtd1"),
+        pytest.param("RTD2", id="rtd2"),
+        pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
+        pytest.param(ng.ULE(lamb_shift="none"), id="ule"),
+    ],
+)
 def test_the_entropy_production_needs_no_energy_current_at_one_temperature(
     method,
 ):
@@ -129,24 +132,16 @@ def test_the_entropy_production_needs_no_energy_current_at_one_temperature(
         result.heat_current[name] / system.temperature[index]
         for index, name in enumerate(system.channel_names)
     )
-    assert from_heat == pytest.approx(
-        entropy_production(system, result), rel=1e-12
-    )
+    assert from_heat == pytest.approx(entropy_production(system, result), rel=1e-12)
 
 
 # -- the secular generator: a genuine jump process ----------------------------
 
-WIDE = [
-    (bias, scale)
-    for bias in (0.2, 1.2, 4.0)
-    for scale in (0.05, 0.4, 1.5, 4.0)
-]
+WIDE = [(bias, scale) for bias in (0.2, 1.2, 4.0) for scale in (0.05, 0.4, 1.5, 4.0)]
 
 
 @pytest.mark.parametrize("bias,scale", WIDE)
-def test_the_secular_generator_obeys_both_bounds_at_every_coupling(
-    bias, scale
-):
+def test_the_secular_generator_obeys_both_bounds_at_every_coupling(bias, scale):
     """It is a Markov jump process, so the theorems apply to it outright.
 
     The range deliberately runs to ``Gamma`` four times the temperature, far
@@ -182,6 +177,7 @@ def test_the_secular_coefficients_do_not_depend_on_the_coupling(bias):
 
 
 # -- where each bound is tight ------------------------------------------------
+
 
 def test_the_thermodynamic_bound_saturates_at_linear_response():
     """``Q -> 1`` as the bias goes to zero, and the approach is quadratic.
@@ -221,17 +217,17 @@ def test_the_kinetic_bound_saturates_at_a_symmetric_large_bias_level():
     residuals, biases = [], [20.0, 60.0, 200.0]
     for bias in biases:
         channels = [
-            Channel("L", mu=+0.5 * bias, temperature=0.05,
-                    coupling={"a": np.sqrt(0.3)}),
-            Channel("R", mu=-0.5 * bias, temperature=0.05,
-                    coupling={"a": np.sqrt(0.3)}),
+            Channel(
+                "L", mu=+0.5 * bias, temperature=0.05, coupling={"a": np.sqrt(0.3)}
+            ),
+            Channel(
+                "R", mu=-0.5 * bias, temperature=0.05, coupling={"a": np.sqrt(0.3)}
+            ),
         ]
         system = ng.System.from_hamiltonian(space, 0.0 * space.n("a"), channels)
         result = ng.solve(system, "RTD1")
         current = result.current["L"]
-        kinetic = (
-            dynamical_activity(result) * result.noise[("L", "L")] / current**2
-        )
+        kinetic = dynamical_activity(result) * result.noise[("L", "L")] / current**2
         assert kinetic >= 1.0 - 1e-12 or kinetic > 0.95, kinetic
         residuals.append(abs(kinetic - 1.0))
     order = float(np.polyfit(np.log(biases), np.log(residuals), 1)[0])
@@ -239,6 +235,7 @@ def test_the_kinetic_bound_saturates_at_a_symmetric_large_bias_level():
 
 
 # -- the truncated kernels ----------------------------------------------------
+
 
 @pytest.mark.parametrize("method", ["RTD1", "RTD2"])
 @pytest.mark.parametrize("bias", [0.2, 1.2, 4.0])
@@ -275,21 +272,16 @@ def test_the_memory_term_is_the_whole_difference_from_a_jump_process():
         system = two_levels(phases=False, bias=1.2, temperature=0.5).at(scale)
         secular = ng.solve(system, SECULAR)
         first = ng.solve(system, POPULATION_RTD1)
-        assert secular.current["c0"] == pytest.approx(
-            first.current["c0"], rel=1e-13
-        )
-        gaps.append(abs(
-            secular.noise[("c0", "c0")] / first.noise[("c0", "c0")] - 1.0
-        ))
+        assert secular.current["c0"] == pytest.approx(first.current["c0"], rel=1e-13)
+        gaps.append(abs(secular.noise[("c0", "c0")] / first.noise[("c0", "c0")] - 1.0))
     assert all(later > earlier for earlier, later in zip(gaps, gaps[1:])), gaps
     assert gaps[0] < 0.05 and gaps[-1] > 0.3, gaps
 
 
-@pytest.mark.parametrize("bias,index", [(1.2, 0), (4.0, 1)],
-                         ids=["thermodynamic", "kinetic"])
-def test_the_first_order_kernel_breaks_the_bounds_at_strong_coupling(
-    bias, index
-):
+@pytest.mark.parametrize(
+    "bias,index", [(1.2, 0), (4.0, 1)], ids=["thermodynamic", "kinetic"]
+)
+def test_the_first_order_kernel_breaks_the_bounds_at_strong_coupling(bias, index):
     """And the secular generator does not, at the same point.
 
     A failure of the bound is a statement about the object, so this marks the
@@ -313,6 +305,7 @@ def test_the_first_order_kernel_breaks_the_bounds_at_strong_coupling(
 
 # -- what is not there yet ----------------------------------------------------
 
+
 def second_order_activity(system, method):
     """The dynamical activity of a second-order kernel.
 
@@ -334,9 +327,12 @@ def second_order_activity(system, method):
     )
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True,
-                   reason="no second-order dynamical activity; see the "
-                          "docstring of second_order_activity")
+@pytest.mark.xfail(
+    raises=NotImplementedError,
+    strict=True,
+    reason="no second-order dynamical activity; see the "
+    "docstring of second_order_activity",
+)
 def test_the_kinetic_bound_at_second_order_needs_an_activity_that_exists():
     """The test the kinetic bound would be, once the activity is defined.
 

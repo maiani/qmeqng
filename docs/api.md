@@ -21,13 +21,16 @@ import qmeqng as ng
 chain = ng.Hubbard.chain(3, spinful=True, hopping=0.3, energy=-0.5, charging=2.0)
 
 # Leads on the two ends. One Lead becomes one channel per spin.
-leads = ng.biased([
-    ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.03}, spinful=True),
-    ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.03}, spinful=True),
-], bias=0.4)
+leads = ng.biased(
+    [
+        ng.Lead("L", mu=0.0, temperature=0.05, coupling={1: 0.03}, spinful=True),
+        ng.Lead("R", mu=0.0, temperature=0.05, coupling={3: 0.03}, spinful=True),
+    ],
+    bias=0.4,
+)
 
 result = ng.solve(chain.wire(leads), "RTD1", counters=ng.counters_of(leads))
-result.current["I_L"]       # charge current at the left lead
+result.current["I_L"]  # charge current at the left lead
 result.current["I_L_spin"]  # spin current at the left lead
 ```
 
@@ -66,7 +69,9 @@ sigma_y = np.array([[0.0, -1.0j], [1.0j, 0.0]])
 # Spin-conserving amplitude w and spin-flip amplitude w_so, the rotation a
 # Rashba field gives a bond.
 rashba = 0.2 * np.eye(2) + 0.05j * sigma_y
-wire = ng.Hubbard(sites=("L", "R"), spinful=True, hopping={("L", "R"): rashba}, zeeman=0.4)
+wire = ng.Hubbard(
+    sites=("L", "R"), spinful=True, hopping={("L", "R"): rashba}, zeeman=0.4
+)
 ```
 
 | constructor or method | what it gives |
@@ -89,14 +94,15 @@ runs counterclockwise. A flux through an open wire encloses nothing, and is
 refused.
 
 ```python
-ring = ng.Hubbard.chain(6, spinful=False, hopping=0.3, energy=-0.2,
-                        closed=True, flux=np.pi / 3)
+ring = ng.Hubbard.chain(
+    6, spinful=False, hopping=0.3, energy=-0.2, closed=True, flux=np.pi / 3
+)
 probes = [
     ng.Lead(name, mu=mu, temperature=0.05, coupling={site: 0.1}, spinful=False)
     for name, mu, site in (("A", 0.2, 1), ("B", 0.0, 3), ("C", -0.2, 5))
 ]
 exact = ng.solve(ring.wire(probes), "NEGF", counters=ng.counters_of(probes))
-sum(exact.current[f"I_{name}"] for name in "ABC")   # 0: charge is conserved
+sum(exact.current[f"I_{name}"] for name in "ABC")  # 0: charge is conserved
 ```
 
 **`Lead(name, mu, temperature, coupling, *, spinful, delta, zeeman)`** — one
@@ -123,13 +129,22 @@ the spin counter counts along it too.
 import numpy as np
 
 leads = [
-    ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 0.1}, spinful=True,
-            delta=0.5 * np.exp(0.3j), zeeman=(0.04, 0.0, 0.0)),
+    ng.Lead(
+        "S",
+        mu=0.0,
+        temperature=0.05,
+        coupling={"d": 0.1},
+        spinful=True,
+        delta=0.5 * np.exp(0.3j),
+        zeeman=(0.04, 0.0, 0.0),
+    ),
     ng.Lead("N", mu=0.2, temperature=0.05, coupling={"d": 0.1}, spinful=True),
 ]
-proximitised = ng.Hubbard(sites=["d"], spinful=True, energy=0.1, zeeman=0.02).wire(leads)
-proximitised.channel_names   # ('S.up', 'S.dn', 'N.up', 'N.dn')
-proximitised.pairing[0, 1]   # the gap, between the components of S
+proximitised = ng.Hubbard(sites=["d"], spinful=True, energy=0.1, zeeman=0.02).wire(
+    leads
+)
+proximitised.channel_names  # ('S.up', 'S.dn', 'N.up', 'N.dn')
+proximitised.pairing[0, 1]  # the gap, between the components of S
 ```
 
 `"NEGF"` is the one method that reads the pairing, for a non-interacting
@@ -139,8 +154,7 @@ chemical potential, and the stationary state, whose pair amplitudes are
 elements between charges that differ by two.
 
 ```python
-result = ng.solve(proximitised, "NEGF",
-                  counters=ng.counters_of(leads, spin=False))
+result = ng.solve(proximitised, "NEGF", counters=ng.counters_of(leads, spin=False))
 assert np.isclose(result.current["I_N"] + result.current["I_S"], 0.0)
 assert np.isclose(result.noise[("I_N", "I_N")], result.noise[("I_S", "I_S")])
 ```
@@ -196,25 +210,33 @@ H = (
 #    are small against the temperature -- Gamma/T here is about 0.15, and
 #    result.diagnostics complains above 0.2, the default screening threshold.
 channels = [
-    ng.Channel("L.up", mu=+0.15, temperature=0.05,
-               coupling={"1up": 0.035, "2up": 0.025}),
-    ng.Channel("L.dn", mu=+0.15, temperature=0.05,
-               coupling={"1dn": 0.035, "2dn": 0.025}),
-    ng.Channel("R.up", mu=-0.15, temperature=0.05,
-               coupling={"1up": 0.028, "2up": 0.032}),
-    ng.Channel("R.dn", mu=-0.15, temperature=0.05,
-               coupling={"1dn": 0.028, "2dn": 0.032}),
+    ng.Channel(
+        "L.up", mu=+0.15, temperature=0.05, coupling={"1up": 0.035, "2up": 0.025}
+    ),
+    ng.Channel(
+        "L.dn", mu=+0.15, temperature=0.05, coupling={"1dn": 0.035, "2dn": 0.025}
+    ),
+    ng.Channel(
+        "R.up", mu=-0.15, temperature=0.05, coupling={"1up": 0.028, "2up": 0.032}
+    ),
+    ng.Channel(
+        "R.dn", mu=-0.15, temperature=0.05, coupling={"1dn": 0.028, "2dn": 0.032}
+    ),
 ]
 
 # 4. The system: diagonalises H by charge sector and rotates the amplitudes.
 system = ng.System.from_hamiltonian(space, H, channels)
 
 # 5. Solve, with a charge counter and a spin counter at the left lead.
-result = ng.solve(system, ng.RTD(order=1), counters={
-    "L": {"L.up": 1.0, "L.dn": 1.0},
-    "L.spin": {"L.up": 0.5, "L.dn": -0.5},
-})
-result.diagnostics.check()   # nothing to report on this point
+result = ng.solve(
+    system,
+    ng.RTD(order=1),
+    counters={
+        "L": {"L.up": 1.0, "L.dn": 1.0},
+        "L.spin": {"L.up": 0.5, "L.dn": -0.5},
+    },
+)
+result.diagnostics.check()  # nothing to report on this point
 ```
 
 **Three bases.** A device is described on three, each built from the one before:
@@ -324,12 +346,13 @@ proximitised_orbital = ng.Problem(
     two_body={("up", "dn", "dn", "up"): 1.0},
     channels=[
         ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.1, coupling={spin: 0.05})
-        for lead, mu in (("L", 0.4), ("R", -0.4)) for spin in ("up", "dn")
+        for lead, mu in (("L", 0.4), ("R", -0.4))
+        for spin in ("up", "dn")
     ],
 )
-proximitised_orbital.single_particle_hamiltonian().shape   # (4, 4)
-proximitised_orbital.hamiltonian().matrix.shape             # (4, 4): the Fock space
-ng.solve(proximitised_orbital, "Redfield").current          # parity sectors
+proximitised_orbital.single_particle_hamiltonian().shape  # (4, 4)
+proximitised_orbital.hamiltonian().matrix.shape  # (4, 4): the Fock space
+ng.solve(proximitised_orbital, "Redfield").current  # parity sectors
 ```
 
 ```python
@@ -342,7 +365,7 @@ chain = ng.Problem(
         ng.Channel("R", mu=-0.1, temperature=0.05, coupling={"s59": 0.3}),
     ],
 )
-ng.solve(chain, "NEGF", counting=False).current["L"]   # exact
+ng.solve(chain, "NEGF", counting=False).current["L"]  # exact
 ```
 
 **`System`** — what every kernel consumes, and the only thing they consume: the
@@ -351,6 +374,7 @@ constructors, because the core must be testable without any model:
 
 ```python
 import numpy as np
+
 bare = ng.System(
     energies=np.array([0.0, 0.4]),
     charges=np.array([0, 1]),
@@ -386,13 +410,18 @@ space = FockSpace(["up", "dn"])
 pairing = 0.1 * space.cdag("up") * space.cdag("dn")
 proximitised = ng.System.from_hamiltonian(
     space,
-    0.3 * (space.n("up") + space.n("dn")) + 0.1 * space.n("up")
-    + pairing + pairing.dag(),
-    [ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.1, coupling={spin: 0.05})
-     for lead, mu in (("L", 0.4), ("R", -0.4)) for spin in ("up", "dn")],
+    0.3 * (space.n("up") + space.n("dn"))
+    + 0.1 * space.n("up")
+    + pairing
+    + pairing.dag(),
+    [
+        ng.Channel(f"{lead}.{spin}", mu=mu, temperature=0.1, coupling={spin: 0.05})
+        for lead, mu in (("L", 0.4), ("R", -0.4))
+        for spin in ("up", "dn")
+    ],
 )
-proximitised.sectors.symmetry                   # "parity"
-ng.solve(proximitised, "Redfield").current      # I_L + I_R != 0: the pairing takes charge
+proximitised.sectors.symmetry  # "parity"
+ng.solve(proximitised, "Redfield").current  # I_L + I_R != 0: the pairing takes charge
 ```
 
 ---
@@ -462,9 +491,9 @@ the weak-coupling screen. Device pairing allows charge exchange with the
 condensate, so the channel-charge conservation checks are then inapplicable.
 
 ```python
-result.diagnostics.check()                       # raises on anything that failed
-print(result.diagnostics.coupling_ratio)         # Gamma_max / T
-result.diagnostics.problems(max_negativity=1e-9) # a stricter positivity bound
+result.diagnostics.check()  # raises on anything that failed
+print(result.diagnostics.coupling_ratio)  # Gamma_max / T
+result.diagnostics.problems(max_negativity=1e-9)  # a stricter positivity bound
 ```
 
 ---
@@ -501,13 +530,18 @@ kitaev = ng.Problem(
     channels=[
         ng.Channel("L", mu=0.0, temperature=0.01, coupling={"1": 0.1}),
         ng.Channel("R", mu=0.0, temperature=0.01, coupling={"2": 0.1}),
-        ng.SuperconductingChannel(("S.1", "S.2"), mu=0.0, temperature=0.01,
-                                  coupling=({"1": pair}, {"2": pair}), delta=1e3),
+        ng.SuperconductingChannel(
+            ("S.1", "S.2"),
+            mu=0.0,
+            temperature=0.01,
+            coupling=({"1": pair}, {"2": pair}),
+            delta=1e3,
+        ),
     ],
 )
 s = ng.scattering_matrix(kitaev, [0.0])
-s.conductance("L", "L")   # ~2: the zero-bias peak of a Majorana pair
-s.conductance("L", "R")   # ~0: t = Delta, no charge crosses
+s.conductance("L", "L")  # ~2: the zero-bias peak of a Majorana pair
+s.conductance("L", "R")  # ~0: t = Delta, no charge crosses
 ```
 
 ## Sweeping the coupling
@@ -558,7 +592,7 @@ eigenvectors, and the `K(0)` and `dK/dz` they come from.
 
 ```python
 spectrum = ng.relaxation_spectrum(system, "RTD2")
-slowest = spectrum.eigenvalues[1]   # decays as exp(slowest * t)
+slowest = spectrum.eigenvalues[1]  # decays as exp(slowest * t)
 ```
 
 `solve` needs only `K(0)`, and the stationary state it finds is exact at the

@@ -25,6 +25,7 @@ What it does not grade, and where that is graded instead:
 * the map inside ``line_integrals`` from lines to closed-form arguments, which
   is the function being replaced.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -60,12 +61,21 @@ POTENTIALS = {"L": 0.45, "R": -0.35}
 FLUX_COUPLINGS = {"L": [0.9, 0.35 + 0.2j], "R": [0.4 - 0.25j, 1.0]}
 
 
-def build(space, hamiltonian, matrix, couplings, temperatures, n_dot_modes,
-          potentials=POTENTIALS):
+def build(
+    space,
+    hamiltonian,
+    matrix,
+    couplings,
+    temperatures,
+    n_dot_modes,
+    potentials=POTENTIALS,
+):
     """The same dot as a ``System`` and as the finite-mode model."""
     channels = [
         ng.Channel(
-            name, mu=potentials[name], temperature=temperatures[name],
+            name,
+            mu=potentials[name],
+            temperature=temperatures[name],
             coupling=dict(zip(space.modes, couplings[name], strict=True)),
         )
         for name in couplings
@@ -83,9 +93,7 @@ def build(space, hamiltonian, matrix, couplings, temperatures, n_dot_modes,
 
 
 def relative(kernel_block, exact) -> float:
-    return float(
-        np.abs(kernel_block - exact).max() / max(np.abs(exact).max(), 1e-300)
-    )
+    return float(np.abs(kernel_block - exact).max() / max(np.abs(exact).max(), 1e-300))
 
 
 def compare(system, model, laplace=LAPLACE, lead=LEAD):
@@ -107,7 +115,12 @@ def test_a_single_level_agrees():
     dot = annihilation_operators(1)
     matrix = 0.31 * (dot[0].T @ dot[0])
     system, model = build(
-        space, hamiltonian, matrix, {"L": [0.9]}, {"L": 0.7}, 1,
+        space,
+        hamiltonian,
+        matrix,
+        {"L": [0.9]},
+        {"L": 0.7},
+        1,
         potentials={"L": 0.45},
     )
     difference, _ = compare(system, model)
@@ -117,12 +130,9 @@ def test_a_single_level_agrees():
 @pytest.mark.parametrize(
     "label, hop, interaction, couplings",
     [
-        ("no hopping, no interaction", 0.0, 0.0,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
-        ("interacting", 0.0, 0.8,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
-        ("hybridised and interacting", 0.17, 0.8,
-         {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("no hopping, no interaction", 0.0, 0.0, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("interacting", 0.0, 0.8, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
+        ("hybridised and interacting", 0.17, 0.8, {"L": [0.9, 0.5], "R": [0.4, 1.0]}),
         ("flux", 0.17 + 0.09j, 0.8, FLUX_COUPLINGS),
     ],
 )
@@ -148,9 +158,7 @@ def test_the_second_order_kernel_is_the_finite_mode_self_energy(
     ],
     ids=["cold", "warm", "thermal bias"],
 )
-def test_it_holds_at_other_temperatures_and_laplace_arguments(
-    temperatures, laplace
-):
+def test_it_holds_at_other_temperatures_and_laplace_arguments(temperatures, laplace):
     """Neither ``T`` nor ``z`` is absorbed anywhere, and a bias changes nothing.
 
     The thermal bias gives each line its own mode grid and its own weight
@@ -158,9 +166,7 @@ def test_it_holds_at_other_temperatures_and_laplace_arguments(
     confused with each other.
     """
     space, hamiltonian, matrix = two_level(0.17 + 0.09j, 0.8, FLUX_COUPLINGS)
-    system, model = build(
-        space, hamiltonian, matrix, FLUX_COUPLINGS, temperatures, 2
-    )
+    system, model = build(space, hamiltonian, matrix, FLUX_COUPLINGS, temperatures, 2)
     difference, _ = compare(system, model, laplace=laplace)
     assert difference < 1e-12, difference
 
@@ -213,8 +219,10 @@ def test_the_laplace_derivative_is_the_finite_mode_one(fluxed):
         return in_pair_basis(model.self_energy(4, laplace), system, basis)
 
     slope = (
-        -exact(LAPLACE + 2 * step) + 8 * exact(LAPLACE + step)
-        - 8 * exact(LAPLACE - step) + exact(LAPLACE - 2 * step)
+        -exact(LAPLACE + 2 * step)
+        + 8 * exact(LAPLACE + step)
+        - 8 * exact(LAPLACE - step)
+        + exact(LAPLACE - 2 * step)
     ) / (12 * step)
     assert relative(kernel.total_derivative, -1j * slope) < 1e-8
 
@@ -256,11 +264,14 @@ def test_folding_the_lines_as_the_continuum_does_is_caught(monkeypatch):
     def folded(lead, laplace, record):
         evaluate = honest(lead, laplace, record)
 
-        def call(exchange, energies, electron_hole, opening_branch, *rest,
-                 **options):
+        def call(exchange, energies, electron_hole, opening_branch, *rest, **options):
             return evaluate(
-                exchange, energies, electron_hole,
-                np.ones_like(opening_branch), *rest, **options,
+                exchange,
+                energies,
+                electron_hole,
+                np.ones_like(opening_branch),
+                *rest,
+                **options,
             )
 
         return call
@@ -295,20 +306,22 @@ def test_the_four_partner_insertion_is_a_continuum_identity():
     temperature = float(np.min(system.temperature))
     with substituted(LEAD, LAPLACE):
         shipped, _ = second_order.population_block(
-            system, basis, counting=True,
+            system,
+            basis,
+            counting=True,
             amplitude_floor=second_order.AMPLITUDE_FLOOR_SCALE * temperature**2,
             temperature=temperature,
         )
-        enumerated, _ = discrete_second_order.enumerated_population_block(
-            system, basis
-        )
+        enumerated, _ = discrete_second_order.enumerated_population_block(system, basis)
     scale = np.abs(exact).max()
 
     def gap(blocks):
         total = sum(blocks.values())
         return float(
-            np.abs(total[populations, populations]
-                   - exact[populations, populations]).max() / scale
+            np.abs(
+                total[populations, populations] - exact[populations, populations]
+            ).max()
+            / scale
         )
 
     assert gap(enumerated) < 1e-12
@@ -324,6 +337,4 @@ def test_the_substitution_is_undone():
             with pytest.raises(AssertionError):
                 integrals.direct()
             raise RuntimeError("boom")
-    assert (
-        second_order.line_integrals, integrals.direct, integrals.exchange
-    ) == saved
+    assert (second_order.line_integrals, integrals.direct, integrals.exchange) == saved

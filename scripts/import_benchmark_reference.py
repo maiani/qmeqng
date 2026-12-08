@@ -24,6 +24,7 @@ never overwritten by accident)::
 
     python scripts/import_benchmark_reference.py tests/data/dqd_reference
 """
+
 from __future__ import annotations
 
 import argparse
@@ -43,14 +44,34 @@ BUNDLE_SCHEMA = 1
 # here (rather than sorted at import time from whatever keys a row happens to
 # have) so the order cannot silently depend on dict iteration order.
 OBSERVABLE_NAMES = (
-    "I_L", "I_L_spin", "I_R", "I_R_spin", "N", "N_D",
-    "S_L", "S_LR", "S_LR_spin", "S_L_spin", "S_R", "S_R_spin",
+    "I_L",
+    "I_L_spin",
+    "I_R",
+    "I_R_spin",
+    "N",
+    "N_D",
+    "S_L",
+    "S_LR",
+    "S_LR_spin",
+    "S_L_spin",
+    "S_R",
+    "S_R_spin",
 )
 
 # Per-device fields to copy verbatim from visible_input.json.
 DEVICE_FIELDS = (
-    "epsilon1", "epsilon2", "tc_magnitude", "U", "U12", "B1", "B2",
-    "gL_magnitudes", "gR_magnitudes", "flux_L", "flux_R", "temperature",
+    "epsilon1",
+    "epsilon2",
+    "tc_magnitude",
+    "U",
+    "U12",
+    "B1",
+    "B2",
+    "gL_magnitudes",
+    "gR_magnitudes",
+    "flux_L",
+    "flux_R",
+    "temperature",
 )
 
 
@@ -58,11 +79,15 @@ def _source_commit() -> tuple[str, bool]:
     """Return (commit hash, is_dirty) for the source repository checkout."""
     commit = subprocess.run(
         ["git", "-C", str(SOURCE_REPO_ROOT), "rev-parse", "HEAD"],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     status = subprocess.run(
         ["git", "-C", str(SOURCE_REPO_ROOT), "status", "--porcelain"],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
     return commit, bool(status.strip())
 
@@ -76,17 +101,19 @@ def _load_sources() -> tuple[dict, dict]:
 def _build_rows(reference: dict) -> list[dict]:
     rows = []
     for row in reference["rows"]:
-        rows.append({
-            "kernel": row["kernel"],
-            "device": row["device"],
-            "query_id": row["query_id"],
-            "point": row["point"],
-            "gate": row["gate"],
-            "bias": row["bias"],
-            "thermal_bias": row["thermal_bias"],
-            "coupling_scale": row["coupling_scale"],
-            "observables": {name: row[name] for name in OBSERVABLE_NAMES},
-        })
+        rows.append(
+            {
+                "kernel": row["kernel"],
+                "device": row["device"],
+                "query_id": row["query_id"],
+                "point": row["point"],
+                "gate": row["gate"],
+                "bias": row["bias"],
+                "thermal_bias": row["thermal_bias"],
+                "coupling_scale": row["coupling_scale"],
+                "observables": {name: row[name] for name in OBSERVABLE_NAMES},
+            }
+        )
     return rows
 
 
@@ -131,7 +158,10 @@ def _build_document(bundle_id: str, visible_input: dict, reference: dict) -> dic
 
 
 def _verify_round_trip(
-    document: dict, destination: Path, visible_input: dict, reference: dict,
+    document: dict,
+    destination: Path,
+    visible_input: dict,
+    reference: dict,
 ) -> None:
     """Reload the written file and check it reproduces the source exactly.
 
@@ -145,8 +175,7 @@ def _verify_round_trip(
         raise ValueError(f"{destination} did not round-trip byte-for-byte")
 
     by_query_point_kernel = {
-        (row["query_id"], row["point"], row["kernel"]): row
-        for row in reference["rows"]
+        (row["query_id"], row["point"], row["kernel"]): row for row in reference["rows"]
     }
     for row in reloaded["rows"]:
         key = (row["query_id"], row["point"], row["kernel"])
@@ -185,10 +214,11 @@ def main(output_dir: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "output_dir", type=Path,
+        "output_dir",
+        type=Path,
         help="Explicit destination directory for reference.json (never a "
-             "default, so the pinned fixture cannot be overwritten by "
-             "accident).",
+        "default, so the pinned fixture cannot be overwritten by "
+        "accident).",
     )
     args = parser.parse_args()
     main(args.output_dir)

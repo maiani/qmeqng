@@ -6,6 +6,7 @@ rejects a tampered fixture). It must not compare these values against any
 solver output -- that comparison, and any correctness judgement, belongs to
 a separate task.
 """
+
 from __future__ import annotations
 
 import json
@@ -57,8 +58,18 @@ def test_per_device_parameters_cover_every_device_in_rows(
     assert devices_in_rows == set(bundle.devices)
 
     per_device_fields = (
-        "epsilon1", "epsilon2", "tc_magnitude", "U", "U12", "B1", "B2",
-        "gL_magnitudes", "gR_magnitudes", "flux_L", "flux_R", "temperature",
+        "epsilon1",
+        "epsilon2",
+        "tc_magnitude",
+        "U",
+        "U12",
+        "B1",
+        "B2",
+        "gL_magnitudes",
+        "gR_magnitudes",
+        "flux_L",
+        "flux_R",
+        "temperature",
     )
     for name, fields in bundle.devices.items():
         for field in per_device_fields:
@@ -71,7 +82,9 @@ def test_provenance_is_recorded(bundle: ReferenceBundle) -> None:
     assert provenance["classification"] == "pinned historical source"
     assert provenance["n_rows"] == 86
     assert provenance["rows_per_kernel"] == {
-        "Lindblad": 35, "RTD1": 35, "RTD2": 16,
+        "Lindblad": 35,
+        "RTD1": 35,
+        "RTD2": 16,
     }
 
 

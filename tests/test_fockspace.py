@@ -5,6 +5,7 @@ relations exactly in floating point or it is wrong: every entry is 0 or +-1, so
 there is nothing to round. Testing it with a tolerance would hide a transposed
 factor.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -47,9 +48,7 @@ def test_basis_charges_are_bit_counts(space):
     assert space.basis_charges.tolist() == [
         state.bit_count() for state in range(space.dim)
     ]
-    assert np.array_equal(
-        np.diag(space.number.matrix).real, space.basis_charges
-    )
+    assert np.array_equal(np.diag(space.number.matrix).real, space.basis_charges)
 
 
 def test_sectors_partition_the_basis(space):
@@ -91,9 +90,9 @@ def test_hop_is_hermitian_but_a_complex_amplitude_times_it_is_not(space):
     """The trap `hop` documents: t * hop(a, b) is not a hopping term."""
     assert space.hop("a", "b").is_hermitian
     assert not ((0.3 + 0.4j) * space.hop("a", "b")).is_hermitian
-    honest = (0.3 + 0.4j) * space.transfer("a", "b") + (
-        0.3 - 0.4j
-    ) * space.transfer("b", "a")
+    honest = (0.3 + 0.4j) * space.transfer("a", "b") + (0.3 - 0.4j) * space.transfer(
+        "b", "a"
+    )
     assert honest.is_hermitian
 
 
@@ -113,9 +112,7 @@ def test_quadratic_and_density_density_build_what_they_say(space):
     )
     assert np.allclose(quadratic.matrix, expected)
     charging = space.density_density({("a", "b"): 3.0})
-    assert np.allclose(
-        charging.matrix, 3.0 * space.n("a").matrix @ space.n("b").matrix
-    )
+    assert np.allclose(charging.matrix, 3.0 * space.n("a").matrix @ space.n("b").matrix)
 
 
 def test_unknown_mode_names_are_refused(space):

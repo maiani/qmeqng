@@ -70,6 +70,7 @@ is singular: the products of Fermi and principal-value functions that give the
 equal-temperature forms their five limits [explainer:sec:degenerate] are absent,
 so this representation has fewer special cases than the one it replaces.
 """
+
 from __future__ import annotations
 
 import math
@@ -178,12 +179,9 @@ def _lower_line_order(w, mu, temperature, order):
     which holds at complex argument as well.
     """
     scaled = (w - mu) * (1.0 / temperature)
-    return (
-        (-1j / (TWO_PI * temperature)) ** order
-        * ad.polygamma(0.5 - 1j * scaled / TWO_PI, order)
-        - 2j * math.pi * ad.fermi_derivative(_fermi(scaled), order)
-        / temperature**order
-    )
+    return (-1j / (TWO_PI * temperature)) ** order * ad.polygamma(
+        0.5 - 1j * scaled / TWO_PI, order
+    ) - 2j * math.pi * ad.fermi_derivative(_fermi(scaled), order) / temperature**order
 
 
 def _resolvent_pair(a1, a3, mu, temperature):
@@ -202,12 +200,13 @@ def _resolvent_pair(a1, a3, mu, temperature):
     return integrals.divided_difference(
         lambda w: _lower_line(w, mu, temperature),
         lambda w, order: _lower_line_order(w, mu, temperature, order),
-        a3, spread, coincident,
+        a3,
+        spread,
+        coincident,
     )
 
 
-def _residue_terms(order, a1, a3, mu1, t1, gamma, ratio, inverse_t2,
-                   digamma=None):
+def _residue_terms(order, a1, a3, mu1, t1, gamma, ratio, inverse_t2, digamma=None):
     """One ladder site's contribution to ``Q`` [explainer:eq:Qsum].
 
     ``order`` carries a trailing axis over sites; everything else is per row and
@@ -245,7 +244,7 @@ def _ladder_digamma(gamma, ratio, inverse_t2, terms):
     """
     if not np.all(ratio == 1.0):
         return None
-    start = 1.0 + 1j * gamma * inverse_t2 / TWO_PI      # the site at order 0
+    start = 1.0 + 1j * gamma * inverse_t2 / TWO_PI  # the site at order 0
     offsets = np.arange(terms, dtype=float)[None, :]
     reciprocal = 1.0 / (start + offsets)
     # psi(start + n) = psi(start) + sum_{k<n} 1/(start + k): a cumulative sum
@@ -274,7 +273,14 @@ def _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, *, terms, nodes, reach):
 
     def contribution(order, digamma=None):
         return _residue_terms(
-            order, pole1, pole3, site_mu, site_t, gamma, ratio, inverse_t2,
+            order,
+            pole1,
+            pole3,
+            site_mu,
+            site_t,
+            gamma,
+            ratio,
+            inverse_t2,
             digamma=digamma,
         )
 
@@ -286,7 +292,7 @@ def _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, *, terms, nodes, reach):
     edge = terms - 0.5
     points, weights = _tail_rule(nodes, reach)
     order = edge * np.exp(points)[None, :]
-    jacobian = (weights[None, :] * order)
+    jacobian = weights[None, :] * order
     tail = (contribution(order) * jacobian).sum(axis=1)
     # Midpoint Euler--Maclaurin: sum_{n >= N} f(n) = int_{N-1/2}^inf f
     # + f'(N - 1/2)/24 + O(f'''), with f' at the edge from the two sites
@@ -302,8 +308,7 @@ def _nested(a1, a2, a3, mu1, t1, mu2, t2, **options):
     """``(M^-, L)`` for the nested family [explainer:eq:Mminusclosed]."""
     left = _resolvent_pair(a1, a3, mu1, t1)
     return (
-        _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, **options)
-        - 1j * math.pi / 2 * left
+        _residue_sum(a1, a2, a3, mu1, t1, mu2, t2, **options) - 1j * math.pi / 2 * left
     ), left
 
 
@@ -327,10 +332,16 @@ def _crossed(a1, a2, a3, mu1, t1, mu2, t2, **options):
 
 def master_minus(
     exchange: bool,
-    a1: np.ndarray | ad.Dual, a2: np.ndarray | ad.Dual, a3: np.ndarray | ad.Dual,
-    mu1: float | np.ndarray, t1: float | np.ndarray,
-    mu2: float | np.ndarray, t2: float | np.ndarray, *,
-    terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
+    a1: np.ndarray | ad.Dual,
+    a2: np.ndarray | ad.Dual,
+    a3: np.ndarray | ad.Dual,
+    mu1: float | np.ndarray,
+    t1: float | np.ndarray,
+    mu2: float | np.ndarray,
+    t2: float | np.ndarray,
+    *,
+    terms: int = RESIDUE_TERMS,
+    nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray | ad.Dual, np.ndarray | ad.Dual]:
     """``(M^-, L)`` for either topology, at the cut constants as given.
@@ -362,13 +373,30 @@ def master_minus(
     """
     family = _crossed if exchange else _nested
     return family(
-        a1, a2, a3, mu1, t1, mu2, t2,
-        terms=terms, nodes=nodes, reach=reach,
+        a1,
+        a2,
+        a3,
+        mu1,
+        t1,
+        mu2,
+        t2,
+        terms=terms,
+        nodes=nodes,
+        reach=reach,
     )
 
 
 def _columns(
-    exchange, shift, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+    exchange,
+    shift,
+    branch,
+    energy1,
+    energy2,
+    energy3,
+    mu1,
+    t1,
+    mu2,
+    t2,
     options,
 ) -> tuple[np.ndarray, ...]:
     """``J'`` and ``J''`` of every row, each followed by its ``d/dE`` if ``shift``.
@@ -379,10 +407,12 @@ def _columns(
     ``d/dE`` of both halves exactly, with no step size and no second copy of
     the algebra.
     """
-    branch, energy1, energy2, energy3, mu1, t1, mu2, t2 = np.broadcast_arrays(*(
-        np.asarray(value, dtype=float)
-        for value in (branch, energy1, energy2, energy3, mu1, t1, mu2, t2)
-    ))
+    branch, energy1, energy2, energy3, mu1, t1, mu2, t2 = np.broadcast_arrays(
+        *(
+            np.asarray(value, dtype=float)
+            for value in (branch, energy1, energy2, energy3, mu1, t1, mu2, t2)
+        )
+    )
     halves = 2 if shift else 1
     real = [np.empty(branch.shape) for _ in range(halves)]
     imaginary = [np.empty(branch.shape) for _ in range(halves)]
@@ -397,13 +427,17 @@ def _columns(
             )
         )
         value, _ = master_minus(
-            exchange, a1, a2, a3, sign * mu1[window], t1[window],
-            sign * mu2[window], t2[window], **options,
+            exchange,
+            a1,
+            a2,
+            a3,
+            sign * mu1[window],
+            t1[window],
+            sign * mu2[window],
+            t2[window],
+            **options,
         )
-        parts = (
-            (value.value, value.tangent) if isinstance(value, ad.Dual)
-            else (value,)
-        )
+        parts = (value.value, value.tangent) if isinstance(value, ad.Dual) else (value,)
         for target, part in zip(real, parts):
             target[window] = sign * np.imag(part)
         for target, part in zip(imaginary, parts):
@@ -412,11 +446,18 @@ def _columns(
 
 
 def diagram_integrals(
-    exchange: bool, branch: np.ndarray, energy1: np.ndarray,
-    energy2: np.ndarray, energy3: np.ndarray,
-    mu1: float | np.ndarray, t1: float | np.ndarray,
-    mu2: float | np.ndarray, t2: float | np.ndarray, *,
-    terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
+    exchange: bool,
+    branch: np.ndarray,
+    energy1: np.ndarray,
+    energy2: np.ndarray,
+    energy3: np.ndarray,
+    mu1: float | np.ndarray,
+    t1: float | np.ndarray,
+    mu2: float | np.ndarray,
+    t2: float | np.ndarray,
+    *,
+    terms: int = RESIDUE_TERMS,
+    nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(J', J'')`` for a column of diagrams at arbitrary lead temperatures.
@@ -452,18 +493,34 @@ def diagram_integrals(
         ``(J', J'')``, each real and ``(n_rows,)``.
     """
     real, imaginary = _columns(
-        exchange, False, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+        exchange,
+        False,
+        branch,
+        energy1,
+        energy2,
+        energy3,
+        mu1,
+        t1,
+        mu2,
+        t2,
         dict(terms=terms, nodes=nodes, reach=reach),
     )
     return real, imaginary
 
 
 def diagram_integrals_with_shift(
-    exchange: bool, branch: np.ndarray, energy1: np.ndarray,
-    energy2: np.ndarray, energy3: np.ndarray,
-    mu1: float | np.ndarray, t1: float | np.ndarray,
-    mu2: float | np.ndarray, t2: float | np.ndarray, *,
-    terms: int = RESIDUE_TERMS, nodes: int = TAIL_NODES,
+    exchange: bool,
+    branch: np.ndarray,
+    energy1: np.ndarray,
+    energy2: np.ndarray,
+    energy3: np.ndarray,
+    mu1: float | np.ndarray,
+    t1: float | np.ndarray,
+    mu2: float | np.ndarray,
+    t2: float | np.ndarray,
+    *,
+    terms: int = RESIDUE_TERMS,
+    nodes: int = TAIL_NODES,
     reach: float = TAIL_REACH,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """``(J', dJ'/dE, J'', dJ''/dE)`` under a uniform shift of the cut energies.
@@ -479,7 +536,16 @@ def diagram_integrals_with_shift(
         ``(J', dJ'/dE, J'', dJ''/dE)``, each real and ``(n_rows,)``.
     """
     real, real_shift, imaginary, imaginary_shift = _columns(
-        exchange, True, branch, energy1, energy2, energy3, mu1, t1, mu2, t2,
+        exchange,
+        True,
+        branch,
+        energy1,
+        energy2,
+        energy3,
+        mu1,
+        t1,
+        mu2,
+        t2,
         dict(terms=terms, nodes=nodes, reach=reach),
     )
     return real, real_shift, imaginary, imaginary_shift

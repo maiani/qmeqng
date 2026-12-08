@@ -71,6 +71,7 @@ At ``threshold = 0`` nothing is retained and ``"auto"`` reduces to
 from degeneracy all three agree, which is the acceptance test in
 ``tests/test_reduce.py``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -246,12 +247,12 @@ def retention_mask(
 
     if threshold < 0.0:
         raise ReductionError("the retention threshold cannot be negative")
-    pairs = basis.pairs[basis.n_populations:]
+    pairs = basis.pairs[basis.n_populations :]
     splitting = np.abs(energies[pairs[:, 0]] - energies[pairs[:, 1]])
     broadening = 0.5 * (rates[pairs[:, 0]] + rates[pairs[:, 1]])
     if coupling is not None:
-        broadening = np.maximum(broadening, coupling[basis.n_populations:])
-    keep[basis.n_populations:] = splitting < threshold * broadening
+        broadening = np.maximum(broadening, coupling[basis.n_populations :])
+    keep[basis.n_populations :] = splitting < threshold * broadening
     return keep
 
 
@@ -304,9 +305,9 @@ def reduce_generator(
     if bare_resolvent:
         # [z - L_0]^-1 at z = 0 is -i/dE, and the Schur complement subtracts
         # (G_EE)^-1 = -[z - L_0]^-1, hence the sign flip here.
-        resolved = -bare_resolvent_diagonal(basis, energies, eliminated)[
-            :, None
-        ] * coupling_in
+        resolved = (
+            -bare_resolvent_diagonal(basis, energies, eliminated)[:, None] * coupling_in
+        )
     else:
         resolved = np.linalg.solve(
             generator[np.ix_(eliminated, eliminated)], coupling_in
@@ -404,8 +405,10 @@ def _reduce_energy_moments(
     for c in range(kernel.n_channels):
         moments.first[c] += fold(full.first[c], total) + fold(total, full.first[c])
         moments.first_dz[c] += (
-            fold(full.first_dz[c], total) + fold(full.first[c], total_dz)
-            + fold(total_dz, full.first[c]) + fold(total, full.first_dz[c])
+            fold(full.first_dz[c], total)
+            + fold(full.first[c], total_dz)
+            + fold(total_dz, full.first[c])
+            + fold(total, full.first_dz[c])
             + (full.first[c][out] * resolvent_dz) @ total[back]
             + (total[out] * resolvent_dz) @ full.first[c][back]
         )
@@ -479,16 +482,17 @@ def reduce_kernel(
         transfer: block[inner].copy() for transfer, block in kernel.blocks.items()
     }
     derivatives = {
-        transfer: block[inner].copy()
-        for transfer, block in kernel.derivatives.items()
+        transfer: block[inner].copy() for transfer, block in kernel.derivatives.items()
     }
     source_lead_blocks = kernel.lead_blocks
     lead_blocks = (
-        None if source_lead_blocks is None
+        None
+        if source_lead_blocks is None
         else source_lead_blocks[:, retained][:, :, retained].copy()
     )
     moments = (
-        None if kernel.energy_moments is None
+        None
+        if kernel.energy_moments is None
         else kernel.energy_moments.restricted(retained)
     )
 
@@ -510,9 +514,7 @@ def reduce_kernel(
             if left_dz is not None:
                 left_resolved_dz = left_resolved_dz + left_dz[out] * resolvent
             for right_transfer, right in kernel.blocks.items():
-                key = tuple(
-                    a + b for a, b in zip(left_transfer, right_transfer)
-                )
+                key = tuple(a + b for a, b in zip(left_transfer, right_transfer))
                 right_back = right[back]
                 blocks[key] = blocks.get(key, 0.0) + left_resolved @ right_back
                 term = left_resolved_dz @ right_back
@@ -533,7 +535,12 @@ def reduce_kernel(
 
         if moments is not None:
             _reduce_energy_moments(
-                moments, kernel, resolvent, resolvent_dz, out, back,
+                moments,
+                kernel,
+                resolvent,
+                resolvent_dz,
+                out,
+                back,
             )
 
     reduced_basis = PairBasis(
@@ -589,9 +596,10 @@ def eliminated_coherences(
     source = coupling_in @ retained_state
     if bare_resolvent:
         # rho_E = -(G_EE)^-1 G_ER rho_R, and [z - L_0]^-1 = -(L_0)^-1 at z = 0.
-        return bare_resolvent_diagonal(
-            reduction.basis, energies, reduction.eliminated
-        ) * source
+        return (
+            bare_resolvent_diagonal(reduction.basis, energies, reduction.eliminated)
+            * source
+        )
     return -np.linalg.solve(
         generator[np.ix_(reduction.eliminated, reduction.eliminated)], source
     )
@@ -641,7 +649,10 @@ def density_matrix(
     full = reduction.expand(retained_state)
     if reconstruct:
         full[reduction.eliminated] = eliminated_coherences(
-            reduction, generator, retained_state, energies,
+            reduction,
+            generator,
+            retained_state,
+            energies,
             bare_resolvent=bare_resolvent,
         )
     return reduction.basis.unpack(full, n_states)

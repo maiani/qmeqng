@@ -14,6 +14,7 @@ did not have. What is *not* here is anything that compares two methods'
 numbers: approximations may legitimately disagree, and where they must not,
 ``tests/test_negf_orders.py`` grades them against an exact solution instead.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -51,12 +52,24 @@ def phased_three_lead(*, scale: float = WEAK) -> System:
     )
     amplitude = np.sqrt(scale)
     channels = [
-        Channel("L", mu=+0.6, temperature=0.5, coupling={
-            "a": amplitude * 0.9, "b": amplitude * 0.35 * np.exp(0.7j)}),
-        Channel("R", mu=-0.6, temperature=0.5, coupling={
-            "a": amplitude * 0.4 * np.exp(-0.4j), "b": amplitude * 1.0}),
-        Channel("P", mu=0.0, temperature=0.5, coupling={
-            "a": amplitude * 0.25, "b": amplitude * 0.3 * np.exp(1.1j)}),
+        Channel(
+            "L",
+            mu=+0.6,
+            temperature=0.5,
+            coupling={"a": amplitude * 0.9, "b": amplitude * 0.35 * np.exp(0.7j)},
+        ),
+        Channel(
+            "R",
+            mu=-0.6,
+            temperature=0.5,
+            coupling={"a": amplitude * 0.4 * np.exp(-0.4j), "b": amplitude * 1.0},
+        ),
+        Channel(
+            "P",
+            mu=0.0,
+            temperature=0.5,
+            coupling={"a": amplitude * 0.25, "b": amplitude * 0.3 * np.exp(1.1j)},
+        ),
     ]
     return System.from_hamiltonian(space, hamiltonian, channels)
 
@@ -170,22 +183,24 @@ def test_a_counter_is_a_linear_combination_of_channels(method, system):
     assert len(groups) >= 2, names
 
     resolved = solve(system, method)
-    grouped = solve(system, method, counters={
-        group: {name: 1.0 for name in members}
-        for group, members in groups.items()
-    })
+    grouped = solve(
+        system,
+        method,
+        counters={
+            group: {name: 1.0 for name in members} for group, members in groups.items()
+        },
+    )
 
     position = {name: index for index, name in enumerate(resolved.counters)}
     for group, members in groups.items():
         expected = sum(resolved.current[name] for name in members)
-        assert grouped.current[group] == pytest.approx(
-            expected, rel=1e-11, abs=1e-18
-        )
+        assert grouped.current[group] == pytest.approx(expected, rel=1e-11, abs=1e-18)
     for first, left in groups.items():
         for second, right in groups.items():
             expected = sum(
                 resolved.noise_array[position[a], position[b]]
-                for a in left for b in right
+                for a in left
+                for b in right
             )
             assert grouped.noise[first, second] == pytest.approx(
                 expected, rel=1e-10, abs=1e-18

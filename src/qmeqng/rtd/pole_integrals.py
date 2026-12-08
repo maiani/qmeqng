@@ -24,6 +24,7 @@ multiple cancels between branch partners in a kernel.
 its ``p_1 = +1``, so the ``branch`` argument here is that paper's ``p_2`` -- the
 same middle branch index the closed forms take.
 """
+
 from __future__ import annotations
 
 import math
@@ -92,11 +93,14 @@ def _direct_sum(
     coincident = np.abs(spread) < ENERGY_FLOOR
     safe = np.where(coincident, 1.0, spread)
     boundary = (
-        _digamma_line(z3 + mu1, temperature) - _digamma_line(z1 + mu1, temperature)
-    ) / safe * (-TWO_PI * 1j / temperature)
-    degenerate = -specfunc.polygamma_complex(
-        0.5 - 1j * (z3 + mu1) / (TWO_PI * temperature), 1
-    ) / temperature
+        (_digamma_line(z3 + mu1, temperature) - _digamma_line(z1 + mu1, temperature))
+        / safe
+        * (-TWO_PI * 1j / temperature)
+    )
+    degenerate = (
+        -specfunc.polygamma_complex(0.5 - 1j * (z3 + mu1) / (TWO_PI * temperature), 1)
+        / temperature
+    )
     boundary = np.where(coincident, degenerate, boundary)
 
     return 0.25 * (branch * accumulator - boundary)
@@ -125,12 +129,10 @@ def _exchange_sum(
         second = _digamma_line(z3 + mu2, temperature)[:, None]
         third = pole[None, :] + 1j * (-z2 + z3 - mu1)[:, None]
         fourth = pole[None, :] - 1j * (z1 + mu1)[:, None]
-        accumulator = (
-            (first - second) / (third * fourth) * residues[None, :]
-        ).sum(axis=1)
-    return (
-        accumulator * (-4.0 * TWO_PI * temperature * 1j) * (0.25 * branch)
-    )
+        accumulator = ((first - second) / (third * fourth) * residues[None, :]).sum(
+            axis=1
+        )
+    return accumulator * (-4.0 * TWO_PI * temperature * 1j) * (0.25 * branch)
 
 
 def _at_scale(
@@ -147,7 +149,13 @@ def _at_scale(
     """``Im J`` at one contour reach."""
     summation = _exchange_sum if exchange else _direct_sum
     value = summation(
-        branch, -energy1, -energy2, -energy3, temperature, mu1, mu2,
+        branch,
+        -energy1,
+        -energy2,
+        -energy3,
+        temperature,
+        mu1,
+        mu2,
         contour_scale,
     )
     return np.imag(-1j * value)
@@ -201,16 +209,24 @@ def imaginary_part(
         Real, ``(n_rows,)``.
     """
     branch, energy1, energy2, energy3, mu1, mu2 = np.broadcast_arrays(
-        *(np.asarray(value, dtype=float)
-          for value in (branch, energy1, energy2, energy3, mu1, mu2))
+        *(
+            np.asarray(value, dtype=float)
+            for value in (branch, energy1, energy2, energy3, mu1, mu2)
+        )
     )
     result = np.empty(energy1.shape, dtype=float)
     for start in range(0, energy1.size, CHUNK):
         window = slice(start, start + CHUNK)
         pieces = [
             _at_scale(
-                exchange, branch[window], energy1[window], energy2[window],
-                energy3[window], temperature, mu1[window], mu2[window],
+                exchange,
+                branch[window],
+                energy1[window],
+                energy2[window],
+                energy3[window],
+                temperature,
+                mu1[window],
+                mu2[window],
                 factor * contour_scale,
             )
             for factor in (1.0, 2.0, 4.0)

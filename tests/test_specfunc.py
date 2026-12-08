@@ -5,6 +5,7 @@ cover the electron and hole families and both branches
 [explainer:eq:PVhole]. They are asserted here because the collapse is invisible
 in the code that relies on it.
 """
+
 from __future__ import annotations
 
 import math
@@ -45,7 +46,10 @@ def test_phi_is_even_and_its_derivatives_alternate():
     [
         (specfunc.fermi, specfunc.diff_fermi),
         (specfunc.phi, lambda x: specfunc.phi_derivative(x, 1)),
-        (lambda x: specfunc.phi_derivative(x, 1), lambda x: specfunc.phi_derivative(x, 2)),
+        (
+            lambda x: specfunc.phi_derivative(x, 1),
+            lambda x: specfunc.phi_derivative(x, 2),
+        ),
     ],
     ids=["fermi", "phi", "phi'"],
 )
@@ -59,8 +63,8 @@ def test_derivatives_match_a_central_difference(value, derivative):
 
 @pytest.mark.xfail(
     reason="scipy.special.polygamma takes the Hurwitz zeta offset, which has "
-           "no complex ufunc loop. An XPASS here means a scipy release fixed "
-           "it and specfunc.polygamma_complex can be deleted.",
+    "no complex ufunc loop. An XPASS here means a scipy release fixed "
+    "it and specfunc.polygamma_complex can be deleted.",
     strict=True,
 )
 def test_scipy_still_has_no_complex_polygamma():

@@ -9,6 +9,7 @@ without it: a Lorentzian transmission and a digamma occupation worked out by
 hand, the fixtures' own single-particle matrices, and the Gaussian-state
 identities its density matrix has to satisfy.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -38,13 +39,13 @@ def one_level(potentials=None, temperature=TEMPERATURE, charging=0.0):
             space.n("up") * space.n("dn")
         )
         coupling = {"up": COUPLING["L"], "dn": COUPLING["R"]}
-        channels = [ng.Channel("L", mu=MU, temperature=temperature,
-                               coupling=coupling)]
+        channels = [ng.Channel("L", mu=MU, temperature=temperature, coupling=coupling)]
         return ng.System.from_hamiltonian(space, hamiltonian, channels)
     space = ng.FockSpace(["a"])
     channels = [
-        ng.Channel(name, mu=potentials[name], temperature=temperature,
-                   coupling={"a": value})
+        ng.Channel(
+            name, mu=potentials[name], temperature=temperature, coupling={"a": value}
+        )
         for name, value in COUPLING.items()
     ]
     return ng.System.from_hamiltonian(space, EPSILON * space.n("a"), channels)
@@ -62,8 +63,8 @@ def test_a_single_level_has_the_lorentzian_transmission():
     total = sum(widths.values())
     for energy in (-0.7, 0.1, 0.3, 0.9):
         scattering = model.scattering_matrix(energy)
-        expected = widths["L"] * widths["R"] / (
-            (energy - EPSILON) ** 2 + total**2 / 4.0
+        expected = (
+            widths["L"] * widths["R"] / ((energy - EPSILON) ** 2 + total**2 / 4.0)
         )
         assert abs(scattering[1, 0]) ** 2 == pytest.approx(expected, rel=1e-13)
 
@@ -94,12 +95,8 @@ def test_the_adapter_reads_the_fixtures_own_single_particle_model():
     """
     fixture = two_levels(phases=True)
     model = single_particle_model(fixture.at(0.3))
-    np.testing.assert_allclose(
-        model.hamiltonian, fixture.single_particle, atol=1e-13
-    )
-    np.testing.assert_allclose(
-        model.couplings, fixture.couplings_at(0.3).T, atol=1e-13
-    )
+    np.testing.assert_allclose(model.hamiltonian, fixture.single_particle, atol=1e-13)
+    np.testing.assert_allclose(model.couplings, fixture.couplings_at(0.3).T, atol=1e-13)
 
 
 def test_the_density_matrix_is_the_gaussian_state_of_its_correlations():
@@ -139,8 +136,7 @@ def test_energy_is_conserved_and_heat_is_energy_less_mu_current():
     assert sum(result.energy_current.values()) == pytest.approx(0.0, abs=1e-14)
     for index, name in enumerate(system.channel_names):
         assert result.heat_current[name] == pytest.approx(
-            result.energy_current[name]
-            - system.mu[index] * result.current[name],
+            result.energy_current[name] - system.mu[index] * result.current[name],
             abs=1e-15,
         )
 
@@ -156,8 +152,9 @@ def test_an_interaction_written_with_a_one_body_shift_is_still_refused():
     number = space.n("up") + space.n("dn")
     shifted = number - 1.0
     hamiltonian = EPSILON * number + 0.6 * shifted * shifted
-    channels = [ng.Channel("L", mu=MU, temperature=TEMPERATURE,
-                           coupling={"up": 0.5, "dn": 0.5})]
+    channels = [
+        ng.Channel("L", mu=MU, temperature=TEMPERATURE, coupling={"up": 0.5, "dn": 0.5})
+    ]
     system = ng.System.from_hamiltonian(space, hamiltonian, channels)
     with pytest.raises(ng.MethodError, match="non-interacting"):
         ng.solve(system, "NEGF")
@@ -166,9 +163,12 @@ def test_an_interaction_written_with_a_one_body_shift_is_still_refused():
 def test_a_system_without_a_fock_basis_is_refused():
     built = one_level()
     arrays = ng.System(
-        energies=built.energies, charges=built.charges,
-        amplitudes=built.amplitudes, mu=built.mu,
-        temperature=built.temperature, channel_names=built.channel_names,
+        energies=built.energies,
+        charges=built.charges,
+        amplitudes=built.amplitudes,
+        mu=built.mu,
+        temperature=built.temperature,
+        channel_names=built.channel_names,
     )
     with pytest.raises(InteractingSystemError, match="from_hamiltonian"):
         single_particle_model(arrays)
@@ -189,7 +189,9 @@ def test_strong_coupling_is_not_flagged_for_an_exact_method():
     assert any("weak-coupling" in line for line in approximate.diagnostics.problems())
 
 
-@pytest.mark.parametrize("method", ["NEGF", "RTD1", "RTD2", "Redfield", "Davies", "ULE"])
+@pytest.mark.parametrize(
+    "method", ["NEGF", "RTD1", "RTD2", "Redfield", "Davies", "ULE"]
+)
 def test_a_decoupled_mode_is_refused_the_same_way_by_every_method(method):
     """A mode no channel reaches has an occupation nothing fixes.
 

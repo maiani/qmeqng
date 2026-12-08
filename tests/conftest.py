@@ -5,6 +5,7 @@ pointing into the benchmark tree they came from; that is replaced by this one
 hook.  The repository root is needed only by the tests that reach into
 ``validation/`` for the QmeQ cross-check helpers.
 """
+
 from __future__ import annotations
 
 import sys
@@ -26,7 +27,9 @@ def pytest_addoption(parser) -> None:
     while leaving the coverage in place rather than deleting it.
     """
     parser.addoption(
-        "--runslow", action="store_true", default=False,
+        "--runslow",
+        action="store_true",
+        default=False,
         help="run tests marked slow",
     )
 

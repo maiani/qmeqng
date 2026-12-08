@@ -8,6 +8,7 @@ is only real if something checks that every cited label still exists. This
 module is that check -- it does not touch the note's mathematical content,
 only whether the citation graph between this codebase and the note is intact.
 """
+
 from __future__ import annotations
 
 import re
@@ -171,6 +172,5 @@ def test_every_path_the_reference_table_names_exists() -> None:
     named = set(re.findall(r"`((?:src|tests|validation|scripts)/[^`]+)`", table))
     missing = sorted(path for path in named if not (ROOT / path).exists())
     assert not missing, (
-        f"{len(missing)} path(s) named in docs/references.md do not exist: "
-        f"{missing}"
+        f"{len(missing)} path(s) named in docs/references.md do not exist: {missing}"
     )

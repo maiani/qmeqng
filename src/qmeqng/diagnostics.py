@@ -26,6 +26,7 @@ limits are arguments with documented defaults rather than module constants,
 because the right limit depends on what the caller is doing -- caching a
 reference key warrants a stricter positivity bound than plotting a sweep.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -195,7 +196,10 @@ class Diagnostics:
                 "hidden a decoupled sector or a conserved quantity by discarding "
                 "the coherence that shows it",
             )
-        elif self.dropped_coherences and self.dropped_coherence_weight > max_dropped_weight:
+        elif (
+            self.dropped_coherences
+            and self.dropped_coherence_weight > max_dropped_weight
+        ):
             note(
                 self.dropped_coherence_weight / max_dropped_weight,
                 f"{self.dropped_coherences} coherences were dropped, and kept "
@@ -212,8 +216,10 @@ class Diagnostics:
         ):
             if value is not None and value > identity_tolerance:
                 note(value / identity_tolerance, f"{what} ({value:.2e})")
-        if (self.covariance_min_eigenvalue is not None
-                and self.covariance_min_eigenvalue < -identity_tolerance):
+        if (
+            self.covariance_min_eigenvalue is not None
+            and self.covariance_min_eigenvalue < -identity_tolerance
+        ):
             note(
                 -self.covariance_min_eigenvalue / identity_tolerance,
                 f"the covariance has eigenvalue "
@@ -328,18 +334,12 @@ def diagnose(result: Result) -> Diagnostics:
     if result.noise_array is not None:
         covariance = np.real(np.asarray(result.noise_array))
         scale = float(np.max(np.abs(covariance))) if covariance.size else 0.0
-        asymmetry = _relative(
-            float(np.max(np.abs(covariance - covariance.T))), scale
-        )
+        asymmetry = _relative(float(np.max(np.abs(covariance - covariance.T))), scale)
         min_eigenvalue = _relative(
-            float(np.min(np.linalg.eigvalsh(
-                0.5 * (covariance + covariance.T)
-            ))), scale
+            float(np.min(np.linalg.eigvalsh(0.5 * (covariance + covariance.T)))), scale
         )
         if per_channel:
-            row_sum = _relative(
-                float(np.max(np.abs(covariance.sum(axis=1)))), scale
-            )
+            row_sum = _relative(float(np.max(np.abs(covariance.sum(axis=1)))), scale)
 
     return Diagnostics(
         trace_deviation=trace_deviation,
@@ -364,9 +364,12 @@ def _doubled(correlation: np.ndarray, anomalous: np.ndarray | None) -> np.ndarra
     """``[[C, F], [F^dag, 1 - C^T]]``, the Nambu correlation."""
     n = correlation.shape[0]
     anomalous = np.zeros((n, n)) if anomalous is None else anomalous
-    return np.block([
-        [correlation, anomalous], [anomalous.conj().T, np.eye(n) - correlation.T],
-    ])
+    return np.block(
+        [
+            [correlation, anomalous],
+            [anomalous.conj().T, np.eye(n) - correlation.T],
+        ]
+    )
 
 
 def _width_matrix(source: Problem | System) -> np.ndarray:
@@ -418,7 +421,5 @@ def splitting_over_broadening(
         usable = broadening > 0.0
         if not usable.any():
             continue
-        smallest = min(
-            smallest, float(np.min(splitting[usable] / broadening[usable]))
-        )
+        smallest = min(smallest, float(np.min(splitting[usable] / broadening[usable])))
     return smallest

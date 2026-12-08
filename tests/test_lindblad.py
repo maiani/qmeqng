@@ -6,6 +6,7 @@ and cannot be at this order [explainer:sec:threelamb]. So what is tested here is
 golden-rule rate, and (c) direct spectral principal values for both charge families, plus
 the necessary checks: zero on the diagonal, cutoff free, and quadratic in mismatch.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -28,7 +29,9 @@ def system():
 def test_the_generator_preserves_trace_and_hermiticity(system, secular):
     basis = PairBasis.from_charges(system.charges)
     kernel = lindblad.gkls_kernel(
-        system, basis, secular=secular,
+        system,
+        basis,
+        secular=secular,
         lamb_shift_weight="secular" if secular else "ule",
     )
     trace = np.zeros(basis.size)
@@ -110,9 +113,7 @@ def test_the_secular_generator_cannot_populate_a_coherence(system):
     nonsecular = lindblad.gkls_kernel(
         system, basis, secular=False, lamb_shift_weight="ule"
     )
-    assert (
-        np.abs(nonsecular.total[basis.coherences, basis.populations]).max() > 0.0
-    )
+    assert np.abs(nonsecular.total[basis.coherences, basis.populations]).max() > 0.0
 
 
 def test_the_lamb_shift_is_hermitian_and_charge_block_diagonal(system):
@@ -169,7 +170,8 @@ def test_the_ule_correction_is_second_order_in_the_mismatch():
 def test_the_ule_correction_is_symmetric_in_its_arguments():
     first, second = -0.7, 1.9
     assert lindblad.ule_shift_correction(first, second) == pytest.approx(
-        lindblad.ule_shift_correction(second, first), rel=1e-9)
+        lindblad.ule_shift_correction(second, first), rel=1e-9
+    )
 
 
 def cauchy_ule_correction(first, second):
@@ -182,16 +184,20 @@ def cauchy_ule_correction(first, second):
         return 0.5 * (np.sqrt(expit(v - first)) - np.sqrt(expit(v - second))) ** 2
 
     reach = max(abs(first), abs(second)) + 60.0
-    return quad(numerator, -reach, reach, weight="cauchy", wvar=0.0,
-                limit=500, epsabs=1e-14)[0]
+    return quad(
+        numerator, -reach, reach, weight="cauchy", wvar=0.0, limit=500, epsabs=1e-14
+    )[0]
 
 
-@pytest.mark.parametrize("first,second", [
-    (0.0499999999999981, -0.04999999999999977),  # the pair that exposed it
-    (2.0000000000001, -2.0),
-    (-7.5, 7.5000000001),
-    (26.0, -25.99999999999999),
-])
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        (0.0499999999999981, -0.04999999999999977),  # the pair that exposed it
+        (2.0000000000001, -2.0),
+        (-7.5, 7.5000000001),
+        (26.0, -25.99999999999999),
+    ],
+)
 def test_the_ule_correction_survives_a_particle_hole_symmetric_pair(first, second):
     """``|first|`` and ``|second|`` equal to roundoff used to be two breakpoints
     a roundoff apart; quad failed on the sliver between them and returned the
@@ -212,13 +218,26 @@ def test_the_ule_current_is_particle_hole_symmetric_through_its_lamb_shift():
     ``eps = -U/2``, so the ULE current at ``eps`` and at ``-U - eps`` must agree.
     At ``eps = -5.2`` the Lamb shift meets the symmetric pair above, and the
     mirror images used to differ by ``1e-5``."""
+
     def current(energy):
-        dot = ng.Hubbard(sites=("l", "r"), energy=energy, hopping={("l", "r"): 0.01},
-                         interaction={("l", "r"): 5.0}, spinful=False)
-        leads = ng.biased([
-            ng.Lead("L", mu=0.0, temperature=0.2, coupling={"l": 0.1}, spinful=False),
-            ng.Lead("R", mu=0.0, temperature=0.2, coupling={"r": 0.1}, spinful=False),
-        ], bias=0.4)
+        dot = ng.Hubbard(
+            sites=("l", "r"),
+            energy=energy,
+            hopping={("l", "r"): 0.01},
+            interaction={("l", "r"): 5.0},
+            spinful=False,
+        )
+        leads = ng.biased(
+            [
+                ng.Lead(
+                    "L", mu=0.0, temperature=0.2, coupling={"l": 0.1}, spinful=False
+                ),
+                ng.Lead(
+                    "R", mu=0.0, temperature=0.2, coupling={"r": 0.1}, spinful=False
+                ),
+            ],
+            bias=0.4,
+        )
         return ng.solve(dot.wire(leads), "ULE", counting=False).current["L"]
 
     assert current(-5.2) == pytest.approx(current(0.2), rel=1e-12)
@@ -246,12 +265,13 @@ def test_lindblad_conserves_current_on_an_interacting_dot():
     system = interacting_dot()
     for method in (ng.Davies(), ng.ULE()):
         result = ng.solve(
-            system, method,
-            counters={"L": {"L.up": 1.0, "L.dn": 1.0},
-                      "R": {"R.up": 1.0, "R.dn": 1.0}},
+            system,
+            method,
+            counters={"L": {"L.up": 1.0, "L.dn": 1.0}, "R": {"R.up": 1.0, "R.dn": 1.0}},
         )
         total = result.current["L"] + result.current["R"]
         assert abs(total) < 1e-12 * abs(result.current["L"])
+
 
 def direct_ule_weight(first, second, lower):
     """Independent renormalized geometric PV integral from corrected NR D8.
@@ -264,54 +284,74 @@ def direct_ule_weight(first, second, lower):
     from scipy.special import expit
 
     def product(v):
-        z = np.array([first-v, second-v])
+        z = np.array([first - v, second - v])
         occupations = expit(z) if lower else expit(-z)
         return np.sqrt(occupations.prod())
 
     def odd(v):
-        return (1 if lower else -1)*(product(v)-product(-v))
+        return (1 if lower else -1) * (product(v) - product(-v))
 
-    reach = max(abs(first), abs(second))+80.0
-    breaks = sorted({1.0, reach} | {abs(x) for x in (first, second)
-                                   if 1.0 < abs(x) < reach})
-    result = quad(lambda v: odd(v)/v, 0.0, 1.0, epsabs=1e-12)[0]
-    result += sum(quad(lambda v: (odd(v)+1)/v, a, b, epsabs=1e-12)[0]
-                  for a, b in zip(breaks, breaks[1:]))
-    return result-np.log(2*np.pi)
+    reach = max(abs(first), abs(second)) + 80.0
+    breaks = sorted(
+        {1.0, reach} | {abs(x) for x in (first, second) if 1.0 < abs(x) < reach}
+    )
+    result = quad(lambda v: odd(v) / v, 0.0, 1.0, epsabs=1e-12)[0]
+    result += sum(
+        quad(lambda v: (odd(v) + 1) / v, a, b, epsabs=1e-12)[0]
+        for a, b in zip(breaks, breaks[1:])
+    )
+    return result - np.log(2 * np.pi)
 
-@pytest.mark.parametrize('first,second', [(2,2), (-2,3), (1,8), (-8,-1),
-                                        (-12,2), (2,15), (-20,30), (450,470)])
-@pytest.mark.parametrize('lower', [True,False])
+
+@pytest.mark.parametrize(
+    "first,second",
+    [(2, 2), (-2, 3), (1, 8), (-8, -1), (-12, 2), (2, 15), (-20, 30), (450, 470)],
+)
+@pytest.mark.parametrize("lower", [True, False])
 def test_ule_weights_use_the_physical_spectrum(first, second, lower):
     from qmeqng import specfunc
-    mean = -.5*float(specfunc.phi(first)+specfunc.phi(second))
-    args = (-first,-second) if lower else (first,second)
-    assert mean+lindblad.ule_shift_correction(*args) == pytest.approx(
-        direct_ule_weight(first,second,lower), abs=2e-10)
+
+    mean = -0.5 * float(specfunc.phi(first) + specfunc.phi(second))
+    args = (-first, -second) if lower else (first, second)
+    assert mean + lindblad.ule_shift_correction(*args) == pytest.approx(
+        direct_ule_weight(first, second, lower), abs=2e-10
+    )
 
 
 def test_ule_assembly_against_direct_spectral_integrals(system):
-    expected = np.zeros((system.n_states,system.n_states),complex)
+    expected = np.zeros((system.n_states, system.n_states), complex)
     for channel in range(system.n_channels):
-        M=system.amplitudes[channel]
-        mu,T=system.mu[channel],system.temperature[channel]
-        E=system.energies
+        M = system.amplitudes[channel]
+        mu, T = system.mu[channel], system.temperature[channel]
+        E = system.energies
         for b in range(system.n_states):
             for bp in range(system.n_states):
                 if system.charges[b] != system.charges[bp]:
                     continue
                 for k in range(system.n_states):
-                    if system.charges[k] == system.charges[b]-1:
-                        x,y=(E[b]-E[k]-mu)/T,(E[bp]-E[k]-mu)/T
-                        expected[b,bp]+=M[b,k]*M[bp,k].conjugate()*direct_ule_weight(x,y,True)/(2*np.pi)
-                    elif system.charges[k] == system.charges[b]+1:
-                        x,y=(E[k]-E[b]-mu)/T,(E[k]-E[bp]-mu)/T
-                        expected[b,bp]+=M[k,b].conjugate()*M[k,bp]*direct_ule_weight(x,y,False)/(2*np.pi)
-    np.testing.assert_allclose(lindblad.lamb_shift(system,'ule'),expected,atol=2e-11,rtol=1e-10)
+                    if system.charges[k] == system.charges[b] - 1:
+                        x, y = (E[b] - E[k] - mu) / T, (E[bp] - E[k] - mu) / T
+                        expected[b, bp] += (
+                            M[b, k]
+                            * M[bp, k].conjugate()
+                            * direct_ule_weight(x, y, True)
+                            / (2 * np.pi)
+                        )
+                    elif system.charges[k] == system.charges[b] + 1:
+                        x, y = (E[k] - E[b] - mu) / T, (E[k] - E[bp] - mu) / T
+                        expected[b, bp] += (
+                            M[k, b].conjugate()
+                            * M[k, bp]
+                            * direct_ule_weight(x, y, False)
+                            / (2 * np.pi)
+                        )
+    np.testing.assert_allclose(
+        lindblad.lamb_shift(system, "ule"), expected, atol=2e-11, rtol=1e-10
+    )
 
 
-@pytest.mark.parametrize('gap', [-4.1, .7, 1.5, 7.3])
-@pytest.mark.parametrize('lower', [True, False])
+@pytest.mark.parametrize("gap", [-4.1, 0.7, 1.5, 7.3])
+@pytest.mark.parametrize("lower", [True, False])
 def test_diagonal_has_the_rayleigh_schrodinger_energy_denominator(gap, lower):
     """Independent second-order perturbation theory, with a physical band.
 
@@ -321,14 +361,18 @@ def test_diagonal_has_the_rayleigh_schrodinger_energy_denominator(gap, lower):
     """
     from scipy.integrate import quad
     from scipy.special import expit
-    mu,T,D=.7,.4,100.
+
+    mu, T, D = 0.7, 0.4, 100.0
+
     def occupation(epsilon):
-        return expit((epsilon-mu)/T) if lower else expit(-(epsilon-mu)/T)
-    integral=quad(occupation,-D,D,weight='cauchy',wvar=gap,epsabs=1e-12)[0]
-    integral*= -1 if lower else 1
-    tail=(D-gap if lower else D+gap)/(2*np.pi*T)
-    assert integral+np.log(tail) == pytest.approx(
-        direct_ule_weight((gap-mu)/T,(gap-mu)/T,lower),abs=2e-11)
+        return expit((epsilon - mu) / T) if lower else expit(-(epsilon - mu) / T)
+
+    integral = quad(occupation, -D, D, weight="cauchy", wvar=gap, epsabs=1e-12)[0]
+    integral *= -1 if lower else 1
+    tail = (D - gap if lower else D + gap) / (2 * np.pi * T)
+    assert integral + np.log(tail) == pytest.approx(
+        direct_ule_weight((gap - mu) / T, (gap - mu) / T, lower), abs=2e-11
+    )
 
 
 def test_both_charge_families_have_the_same_bandwidth_logarithm():
@@ -337,15 +381,25 @@ def test_both_charge_families_have_the_same_bandwidth_logarithm():
     # spectrum belongs to which intermediate; direct assembly tests fix that.
     from scipy.integrate import quad
     from scipy.special import expit
-    for lower in (True,False):
+
+    for lower in (True, False):
+
         def finite(cut):
             def numerator(v):
-                args=np.array([1-v,8-v])
-                return (1 if lower else -1)*np.sqrt(
-                    (expit(args) if lower else expit(-args)).prod())
-            return quad(lambda v:(numerator(v)-numerator(-v))/v,
-                        0,cut,points=[1,8,40],epsabs=1e-11)[0]
-        assert finite(200)-finite(100) == pytest.approx(-np.log(2),abs=2e-11)
+                args = np.array([1 - v, 8 - v])
+                return (1 if lower else -1) * np.sqrt(
+                    (expit(args) if lower else expit(-args)).prod()
+                )
+
+            return quad(
+                lambda v: (numerator(v) - numerator(-v)) / v,
+                0,
+                cut,
+                points=[1, 8, 40],
+                epsabs=1e-11,
+            )[0]
+
+        assert finite(200) - finite(100) == pytest.approx(-np.log(2), abs=2e-11)
 
 
 @pytest.mark.parametrize("lower", [True, False])
@@ -362,26 +416,31 @@ def test_each_intermediate_family_in_isolation(lower):
     charges = np.array([0, 1, 1, 2])
     amplitude = np.zeros((4, 4), dtype=complex)
     if lower:
-        amplitude[1, 0], amplitude[2, 0] = 0.12+0.03j, -0.07+0.11j
+        amplitude[1, 0], amplitude[2, 0] = 0.12 + 0.03j, -0.07 + 0.11j
     else:
-        amplitude[3, 1], amplitude[3, 2] = 0.12+0.03j, -0.07+0.11j
+        amplitude[3, 1], amplitude[3, 2] = 0.12 + 0.03j, -0.07 + 0.11j
     mu, temperature = 0.7, 0.4
     system = SimpleNamespace(
-        energies=energies, charges=charges, amplitudes=[amplitude],
-        n_states=4, n_channels=1, mu=[mu], temperature=[temperature],
+        energies=energies,
+        charges=charges,
+        amplitudes=[amplitude],
+        n_states=4,
+        n_channels=1,
+        mu=[mu],
+        temperature=[temperature],
         sectors=Sectors("charge", charges),
     )
     shift = lindblad.lamb_shift(system, "ule")
     for b in (1, 2):
         for bp in (1, 2):
             if lower:
-                gaps = energies[[b, bp]]-energies[0]
-                product = amplitude[b, 0]*amplitude[bp, 0].conjugate()
+                gaps = energies[[b, bp]] - energies[0]
+                product = amplitude[b, 0] * amplitude[bp, 0].conjugate()
             else:
-                gaps = energies[3]-energies[[b, bp]]
-                product = amplitude[3, b].conjugate()*amplitude[3, bp]
-            x, y = (gaps-mu)/temperature
-            expected = product*direct_ule_weight(x, y, lower)/(2*np.pi)
+                gaps = energies[3] - energies[[b, bp]]
+                product = amplitude[3, b].conjugate() * amplitude[3, bp]
+            x, y = (gaps - mu) / temperature
+            expected = product * direct_ule_weight(x, y, lower) / (2 * np.pi)
             assert shift[b, bp] == pytest.approx(expected, abs=2e-12)
     np.testing.assert_allclose(shift, shift.conj().T, atol=1e-14)
     assert np.max(np.abs(shift[charges[:, None] != charges[None, :]])) == 0
@@ -390,20 +449,25 @@ def test_each_intermediate_family_in_isolation(lower):
 def test_common_bandwidth_term_is_a_fermionic_anticommutator(system):
     """Physical canonical channels, separate from synthetic path isolation."""
     for amplitude in system.amplitudes:
-        anticommutator = amplitude@amplitude.conj().T + amplitude.conj().T@amplitude
-        scalar = np.trace(anticommutator)/system.n_states
+        anticommutator = amplitude @ amplitude.conj().T + amplitude.conj().T @ amplitude
+        scalar = np.trace(anticommutator) / system.n_states
         np.testing.assert_allclose(
-            anticommutator, scalar*np.eye(system.n_states), atol=1e-14,
+            anticommutator,
+            scalar * np.eye(system.n_states),
+            atol=1e-14,
         )
-
 
 
 # An analytic oracle from outside both this package and QmeQ. The rows below
 # are (Gamma_L, Gamma_R, Omega, epsilon); the asymmetric ones are what fix the
 # 2 + Gamma_R/Gamma_L structure rather than the bare 3 of the symmetric case.
 LARGE_BIAS_ROWS = [
-    (0.5, 0.5, 0.5, 0.0), (0.5, 0.5, 0.5, 1.0), (0.5, 0.5, 0.5, 2.0),
-    (0.5, 0.5, 2.0, 0.0), (0.5, 2.0, 0.5, 0.0), (0.3, 1.1, 0.7, 0.9),
+    (0.5, 0.5, 0.5, 0.0),
+    (0.5, 0.5, 0.5, 1.0),
+    (0.5, 0.5, 0.5, 2.0),
+    (0.5, 0.5, 2.0, 0.0),
+    (0.5, 2.0, 0.5, 0.0),
+    (0.3, 1.1, 0.7, 0.9),
     (1.7, 0.2, 0.4, 2.0),
 ]
 
@@ -416,15 +480,19 @@ def stoof_nazarov_current(gamma_left, gamma_right, hopping, detuning):
     the spinless form; the spin-resolved rate equations of Gurvitz and Prager,
     Phys. Rev. B 53, 15932 (1996), Eq. (46), carry Gamma_R/(2 Gamma_L) here.
     """
-    return hopping**2 * gamma_right / (
-        hopping**2 * (2 + gamma_right / gamma_left)
-        + gamma_right**2 / 4 + detuning**2
+    return (
+        hopping**2
+        * gamma_right
+        / (
+            hopping**2 * (2 + gamma_right / gamma_left)
+            + gamma_right**2 / 4
+            + detuning**2
+        )
     )
 
 
 def large_bias_current(system, method):
-    result = ng.solve(system, method,
-                      counters={"L": {"L": 1.0}, "R": {"R": 1.0}})
+    result = ng.solve(system, method, counters={"L": {"L": 1.0}, "R": {"R": 1.0}})
     return result.current["L"]
 
 
@@ -439,29 +507,40 @@ def renormalised_double_dot(system, gamma_left):
     sectors = system.charge_sectors
     empty, single = sectors[0], sectors[1]
     amplitude = system.amplitudes[system.channel("L")]
-    projector = np.array(
-        [[sum(amplitude[b, k] * np.conj(amplitude[bp, k]) for k in empty)
-          for bp in single] for b in single]
-    ).real / gamma_left
+    projector = (
+        np.array(
+            [
+                [
+                    sum(amplitude[b, k] * np.conj(amplitude[bp, k]) for k in empty)
+                    for bp in single
+                ]
+                for b in single
+            ]
+        ).real
+        / gamma_left
+    )
     sigma_z = 2 * projector - np.eye(2)
 
-    block = (np.diag(system.energies[single]).astype(complex)
-             + lindblad.lamb_shift(system, "ule")[np.ix_(single, single)])
+    block = (
+        np.diag(system.energies[single]).astype(complex)
+        + lindblad.lamb_shift(system, "ule")[np.ix_(single, single)]
+    )
     block -= np.trace(block) / 2 * np.eye(2)
     detuning = float(np.trace(block @ sigma_z).real)
     splitting = 2 * abs(np.linalg.eigvalsh(block)).max()
     return detuning, np.sqrt(max(splitting**2 - detuning**2, 0.0)) / 2
 
 
-@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning",
-                         LARGE_BIAS_ROWS)
+@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning", LARGE_BIAS_ROWS)
 def test_the_bare_dissipator_reproduces_the_analytic_large_bias_current(
     gamma_left, gamma_right, hopping, detuning
 ):
     """The one Lindblad check here graded from outside, dissipator alone."""
     system = serial_double_dot(
-        gamma_left=gamma_left, gamma_right=gamma_right,
-        hopping=hopping, detuning=detuning,
+        gamma_left=gamma_left,
+        gamma_right=gamma_right,
+        hopping=hopping,
+        detuning=detuning,
     )
     current = large_bias_current(system, ng.ULE(lamb_shift="none"))
     assert current == pytest.approx(
@@ -470,8 +549,7 @@ def test_the_bare_dissipator_reproduces_the_analytic_large_bias_current(
     )
 
 
-@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning",
-                         LARGE_BIAS_ROWS)
+@pytest.mark.parametrize("gamma_left,gamma_right,hopping,detuning", LARGE_BIAS_ROWS)
 def test_the_ule_shift_renormalises_the_dot_rather_than_breaking_the_formula(
     gamma_left, gamma_right, hopping, detuning
 ):
@@ -485,26 +563,36 @@ def test_the_ule_shift_renormalises_the_dot_rather_than_breaking_the_formula(
     asserts what the shift is.
     """
     system = serial_double_dot(
-        gamma_left=gamma_left, gamma_right=gamma_right,
-        hopping=hopping, detuning=detuning,
+        gamma_left=gamma_left,
+        gamma_right=gamma_right,
+        hopping=hopping,
+        detuning=detuning,
     )
     current = large_bias_current(system, ng.ULE())
-    shifted_detuning, shifted_hopping = renormalised_double_dot(
-        system, gamma_left
-    )
+    shifted_detuning, shifted_hopping = renormalised_double_dot(system, gamma_left)
     assert current == pytest.approx(
-        stoof_nazarov_current(gamma_left, gamma_right,
-                              shifted_hopping, shifted_detuning),
+        stoof_nazarov_current(
+            gamma_left, gamma_right, shifted_hopping, shifted_detuning
+        ),
         rel=1e-9,
     )
     assert shifted_detuning != detuning
 
 
-@pytest.mark.parametrize("gamma,hopping,detuning", [
-    (0.5, 0.1, 0.0), (0.5, 0.5, 0.0), (0.5, 2.0, 0.0),
-    (0.5, 0.5, 1.0), (0.5, 0.5, 2.0), (0.5, 0.5, 4.0),
-    (0.2, 0.5, 1.0), (1.0, 0.5, 1.0), (0.3, 0.7, 0.9),
-])
+@pytest.mark.parametrize(
+    "gamma,hopping,detuning",
+    [
+        (0.5, 0.1, 0.0),
+        (0.5, 0.5, 0.0),
+        (0.5, 2.0, 0.0),
+        (0.5, 0.5, 1.0),
+        (0.5, 0.5, 2.0),
+        (0.5, 0.5, 4.0),
+        (0.2, 0.5, 1.0),
+        (1.0, 0.5, 1.0),
+        (0.3, 0.7, 0.9),
+    ],
+)
 def test_the_detuning_renormalisation_has_the_derived_closed_form(
     gamma, hopping, detuning
 ):
@@ -526,15 +614,22 @@ def test_the_detuning_renormalisation_has_the_derived_closed_form(
     """
     charging, bias = 1.0e3, 100.0
     system = serial_double_dot(
-        gamma_left=gamma, gamma_right=gamma,
-        hopping=hopping, detuning=detuning,
-        charging=charging, bias=bias,
+        gamma_left=gamma,
+        gamma_right=gamma,
+        hopping=hopping,
+        detuning=detuning,
+        charging=charging,
+        bias=bias,
     )
     shifted_detuning, _ = renormalised_double_dot(system, gamma)
     splitting = np.sqrt(detuning**2 + 4 * hopping**2)
-    derived = gamma / (2 * np.pi) * (
-        np.log((charging + bias / 2) / (charging - bias / 2))
-        + 8 * hopping**2 / (bias * splitting)
-        - detuning / charging
+    derived = (
+        gamma
+        / (2 * np.pi)
+        * (
+            np.log((charging + bias / 2) / (charging - bias / 2))
+            + 8 * hopping**2 / (bias * splitting)
+            - detuning / charging
+        )
     )
     assert shifted_detuning - detuning == pytest.approx(derived, rel=0.1)

@@ -27,6 +27,7 @@ statement that nothing of the wrong order is present, and that Richardson
 extrapolation lands on the direct construction, which is the statement that the
 coefficient is right too.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -70,18 +71,16 @@ def model() -> FiniteLeadModel:
     modes = []
     for channel, mu, temperature in ((0, 0.4, 0.5), (1, -0.4, 0.7)):
         for energy in (-0.55, 0.65):
-            coupling = 0.5 * (
-                generator.normal(size=2) + 1j * generator.normal(size=2)
+            coupling = 0.5 * (generator.normal(size=2) + 1j * generator.normal(size=2))
+            modes.append(
+                LeadMode(
+                    channel=channel,
+                    energy=energy,
+                    occupation=1.0 / (1.0 + np.exp((energy - mu) / temperature)),
+                    coupling=coupling,
+                )
             )
-            modes.append(LeadMode(
-                channel=channel,
-                energy=energy,
-                occupation=1.0 / (1.0 + np.exp((energy - mu) / temperature)),
-                coupling=coupling,
-            ))
-    return FiniteLeadModel(
-        dot_hamiltonian=hamiltonian, n_dot_modes=2, modes=modes
-    )
+    return FiniteLeadModel(dot_hamiltonian=hamiltonian, n_dot_modes=2, modes=modes)
 
 
 def free_liouvillian(one: FiniteLeadModel) -> np.ndarray:
@@ -124,10 +123,9 @@ def test_the_projector_is_a_projector():
     """``P^2 = P``, on the whole dot-and-lead space."""
     one = model()
     generator = np.random.default_rng(3)
-    operator = (
-        generator.normal(size=(one.dimension, one.dimension))
-        + 1j * generator.normal(size=(one.dimension, one.dimension))
-    )
+    operator = generator.normal(
+        size=(one.dimension, one.dimension)
+    ) + 1j * generator.normal(size=(one.dimension, one.dimension))
     once = one.project(operator)
     np.testing.assert_allclose(one.project(once), once, rtol=1e-12, atol=1e-14)
 
@@ -165,10 +163,12 @@ def test_the_expansion_of_the_exact_generator_is_the_self_energy(counting):
         ("second", residual_second, second),
         ("fourth", residual_fourth, fourth),
     ):
-        errors = np.array([
-            np.abs(residual(coupling) - target).max() / np.abs(target).max()
-            for coupling in COUPLINGS
-        ])
+        errors = np.array(
+            [
+                np.abs(residual(coupling) - target).max() / np.abs(target).max()
+                for coupling in COUPLINGS
+            ]
+        )
         # The next term in the series is two orders up, so halving the coupling
         # must quarter the residual. Anything of the *wrong* order would show
         # here as a slope that is not two.
@@ -183,9 +183,7 @@ def test_the_expansion_of_the_exact_generator_is_the_self_energy(counting):
         once = (4.0 * middle - large) / 3.0
         twice = (4.0 * small - middle) / 3.0
         extrapolated = (4.0 * twice - once) / 3.0
-        relative = (
-            np.abs(extrapolated - target).max() / np.abs(target).max()
-        )
+        relative = np.abs(extrapolated - target).max() / np.abs(target).max()
         assert relative < 1e-3, (
             f"the extrapolated {name}-order generator misses the directly "
             f"constructed self-energy by {relative:.2e}"

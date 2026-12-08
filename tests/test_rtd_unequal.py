@@ -26,6 +26,7 @@ shares no code with ``src/``, so the residual of a method complete through
 ``Gamma^2`` must vanish as ``Gamma^3`` there too. That is the acceptance test,
 and it is the one that would catch a map that is self-consistent and wrong.
 """
+
 from __future__ import annotations
 
 import functools
@@ -60,10 +61,9 @@ from systems import single_level, three_leads, two_levels
 # silently disagreeing with it; a least-squares fit over the argument triples
 # recovers this to nine figures at every reach from S/4 to 4S, which is what
 # identifies it as the contour reach rather than a fitted offset.
-OZAKI_LOGARITHM = (
-    math.log(pole_integrals.CONTOUR_SCALE / (2.0 * math.pi))
-    + (10.0 / 3.0) * math.log(2.0)
-)
+OZAKI_LOGARITHM = math.log(pole_integrals.CONTOUR_SCALE / (2.0 * math.pi)) + (
+    10.0 / 3.0
+) * math.log(2.0)
 
 SCALES = np.array([0.08, 0.04, 0.02, 0.01, 0.005, 0.0025])
 
@@ -78,9 +78,13 @@ def _column(*values):
 
 def _equal_temperature_pair(exchange, branch, energies, mu, temperature):
     """``(J', J'')`` from the equal-temperature path, for one argument triple."""
-    offsets = np.array([
-        mu[0], mu[0] + mu[1], mu[1] if exchange else mu[0],
-    ])
+    offsets = np.array(
+        [
+            mu[0],
+            mu[0] + mu[1],
+            mu[1] if exchange else mu[0],
+        ]
+    )
     y, g, x = (np.asarray(energies) - offsets) / temperature
     closed_form = integrals.exchange if exchange else integrals.direct
     columns = _column(branch, x, g, y)
@@ -95,13 +99,18 @@ def _triples(seed=17):
     """Argument triples spanning both topologies, both branches, mu != 0, T != 1."""
     generator = np.random.default_rng(seed)
     for temperature, first_mu, second_mu in (
-        (1.0, 0.0, 0.0), (0.7, 0.45, -0.30), (1.3, -0.8, 0.25),
+        (1.0, 0.0, 0.0),
+        (0.7, 0.45, -0.30),
+        (1.3, -0.8, 0.25),
     ):
         for hole in (+1, -1):
             for branch in (+1, -1):
                 energies = generator.uniform(-2.0, 2.0, 3)
                 yield (
-                    energies, (first_mu, hole * second_mu), temperature, branch,
+                    energies,
+                    (first_mu, hole * second_mu),
+                    temperature,
+                    branch,
                 )
 
 
@@ -131,12 +140,18 @@ def test_the_vectorised_ladder_sum_reproduces_the_scalar_one():
         first_t, second_t = generator.uniform(0.4, 1.4, 2)
         reference = scalar.residue_sum(
             *[complex(value) for value in cuts],
-            first_mu, first_t, second_mu, second_t, terms=4000,
+            first_mu,
+            first_t,
+            second_mu,
+            second_t,
+            terms=4000,
         )
         vectorised = unequal_integrals._residue_sum(
             *[np.array([value + 0j]) for value in cuts],
-            np.array([first_mu]), np.array([first_t]),
-            np.array([second_mu]), np.array([second_t]),
+            np.array([first_mu]),
+            np.array([first_t]),
+            np.array([second_mu]),
+            np.array([second_t]),
             terms=unequal_integrals.RESIDUE_TERMS,
             nodes=unequal_integrals.TAIL_NODES,
             reach=unequal_integrals.TAIL_REACH,
@@ -173,9 +188,12 @@ def test_the_defaults_resolve_the_ladder_sum():
     energies = generator.uniform(-2.0, 2.0, (3, size))
     branch = generator.choice([-1.0, 1.0], size)
     columns = (
-        branch, *energies,
-        np.full(size, 0.3), np.full(size, 0.5),
-        np.full(size, -0.2), np.full(size, 0.8),
+        branch,
+        *energies,
+        np.full(size, 0.3),
+        np.full(size, 0.5),
+        np.full(size, -0.2),
+        np.full(size, 0.8),
     )
     for exchange in (False, True):
         reference = unequal_integrals.diagram_integrals(
@@ -207,9 +225,12 @@ def test_the_truncation_error_is_branch_odd_and_cancels():
     energies = generator.uniform(-2.0, 2.0, (3, size))
     branch = generator.choice([-1.0, 1.0], size)
     columns = (
-        branch, *energies,
-        np.full(size, 0.3), np.full(size, 0.5),
-        np.full(size, -0.2), np.full(size, 0.8),
+        branch,
+        *energies,
+        np.full(size, 0.3),
+        np.full(size, 0.5),
+        np.full(size, -0.2),
+        np.full(size, 0.8),
     )
     converged = unequal_integrals.diagram_integrals(
         False, *columns, terms=4096, nodes=192, reach=44.0
@@ -229,9 +250,7 @@ def test_the_truncation_error_is_branch_odd_and_cancels():
     system = model.at(0.04)
     reference = second_order_kernel(system, counting=False).total
     short = functools.partial(unequal_integrals.diagram_integrals, terms=8)
-    with patch(
-        "qmeqng.rtd.second_order.unequal_integrals.diagram_integrals", short
-    ):
+    with patch("qmeqng.rtd.second_order.unequal_integrals.diagram_integrals", short):
         coarse = second_order_kernel(system, counting=False).total
     moved = np.max(np.abs(coarse - reference)) / np.max(np.abs(reference))
     assert moved < 1e-12, moved
@@ -251,7 +270,12 @@ def test_the_crossed_coincidence_carries_the_derivative_of_the_smooth_function(b
     size = 16
     first, second = generator.uniform(-1.5, 1.5, (2, size))
     energies = np.array([first, second, second - first])
-    lines = (np.full(size, 0.3), np.full(size, 0.5), np.full(size, -0.2), np.full(size, 0.5))
+    lines = (
+        np.full(size, 0.3),
+        np.full(size, 0.5),
+        np.full(size, -0.2),
+        np.full(size, 0.5),
+    )
     branches = np.full(size, branch)
     _, d_real, _, d_imag = unequal_integrals.diagram_integrals_with_shift(
         True, branches, *energies, *lines
@@ -259,8 +283,12 @@ def test_the_crossed_coincidence_carries_the_derivative_of_the_smooth_function(b
     # Small enough for the O(step^2) error, large enough that the generic
     # branch of L does not lose digits to cancellation.
     step = 1e-4
-    upper = unequal_integrals.diagram_integrals(True, branches, *(energies + step), *lines)
-    lower = unequal_integrals.diagram_integrals(True, branches, *(energies - step), *lines)
+    upper = unequal_integrals.diagram_integrals(
+        True, branches, *(energies + step), *lines
+    )
+    lower = unequal_integrals.diagram_integrals(
+        True, branches, *(energies - step), *lines
+    )
     for got, high, low in ((d_real, upper[0], lower[0]), (d_imag, upper[1], lower[1])):
         reference = (high - low) / (2 * step)
         assert np.abs(got - reference).max() < 1e-6 * np.abs(reference).max()
@@ -295,9 +323,9 @@ def test_counted_moments_see_the_truncation_and_the_defaults_resolve_it(temperat
             kernel = second_order_kernel(
                 system, basis, counting=True, energy_counting=True
             )
-        charge = np.array([
-            [kernel.second_moment(u, v) for v in identity] for u in identity
-        ])
+        charge = np.array(
+            [[kernel.second_moment(u, v) for v in identity] for u in identity]
+        )
         return kernel.total, charge, kernel.energy_moments.second
 
     reference = build(terms=4096, nodes=192, reach=44.0)
@@ -330,15 +358,14 @@ def test_the_sum_length_and_the_tail_rule_are_convergence_parameters(override):
     energies, mu, temperature, branch = next(iter(_triples(seed=23)))
     for exchange in (False, True):
         arguments = (
-            exchange, *_column(branch, *energies),
+            exchange,
+            *_column(branch, *energies),
             *_column(mu[0], temperature, mu[1], temperature),
         )
         base = unequal_integrals.diagram_integrals(*arguments)
         raised = unequal_integrals.diagram_integrals(*arguments, **override)
         for first, second in zip(base, raised):
-            assert abs(first[0] - second[0]) < LADDER_ACCURACY * max(
-                abs(first[0]), 1.0
-            )
+            assert abs(first[0] - second[0]) < LADDER_ACCURACY * max(abs(first[0]), 1.0)
 
 
 @pytest.mark.parametrize("ratio", [1 / 16, 1 / 4, 4.0, 16.0, 64.0])
@@ -359,7 +386,8 @@ def test_far_apart_temperatures_still_converge(ratio):
         for branch in (+1, -1):
             energies = generator.uniform(-2.0, 2.0, 3)
             arguments = (
-                exchange, *_column(branch, *energies),
+                exchange,
+                *_column(branch, *energies),
                 *_column(0.3, first_t, -0.2, first_t * ratio),
             )
             base = unequal_integrals.diagram_integrals(*arguments)
@@ -367,9 +395,9 @@ def test_far_apart_temperatures_still_converge(ratio):
                 *arguments, terms=2048, nodes=192, reach=44.0
             )
             for coarse, refined in zip(base, fine):
-                assert abs(coarse[0] - refined[0]) < 1e-7 * max(
-                    abs(coarse[0]), 1.0
-                ), ratio
+                assert abs(coarse[0] - refined[0]) < 1e-7 * max(abs(coarse[0]), 1.0), (
+                    ratio
+                )
 
 
 def test_the_crossed_family_carries_no_bandwidth_logarithm():
@@ -400,9 +428,7 @@ def test_the_one_removable_singularity_is_continuous():
     """
     first_mu, temperature = np.array([0.3]), np.array([0.7])
     pole = np.array([0.45 + 0j])
-    limit = unequal_integrals._resolvent_pair(
-        pole, pole.copy(), first_mu, temperature
-    )
+    limit = unequal_integrals._resolvent_pair(pole, pole.copy(), first_mu, temperature)
     previous = None
     for splitting in (1e-3, 1e-5, 1e-7):
         generic = unequal_integrals._resolvent_pair(
@@ -415,8 +441,7 @@ def test_the_one_removable_singularity_is_continuous():
 
     # And through a diagram, for both topologies: nested hits it at E1 = E3,
     # crossed at E1 = E2 - E3.
-    for exchange, energies in ((False, (0.4, -0.25, 0.4)),
-                               (True, (0.4, 0.15, -0.25))):
+    for exchange, energies in ((False, (0.4, -0.25, 0.4)), (True, (0.4, 0.15, -0.25))):
         columns = _column(1.0, *energies, 0.2, 0.6, -0.1, 0.9)
         at_limit = unequal_integrals.diagram_integrals(exchange, *columns)
         for splitting in (1e-4, 1e-6):
@@ -443,7 +468,8 @@ def test_the_map_reproduces_the_equal_temperature_closed_forms(exchange):
             exchange, branch, energies, mu, temperature
         )
         first, _ = unequal_integrals.diagram_integrals(
-            exchange, *_column(branch, *energies),
+            exchange,
+            *_column(branch, *energies),
             *_column(mu[0], temperature, mu[1], temperature),
         )
         worst = max(worst, abs(first[0] - reference) / max(abs(reference), 1.0))
@@ -482,7 +508,8 @@ def test_the_map_reproduces_the_pole_expansion_up_to_its_regularisation(exchange
             exchange, *_column(branch, *energies), *potentials
         )
         _, left = unequal_integrals.master_minus(
-            exchange, *[np.array([branch * energy + 0j]) for energy in energies],
+            exchange,
+            *[np.array([branch * energy + 0j]) for energy in energies],
             *_column(branch * mu[0], temperature, branch * mu[1], temperature),
         )
         predicted = second[0] + OZAKI_LOGARITHM * np.real(left)[0]
@@ -508,11 +535,15 @@ def test_the_crossed_residual_is_pole_truncation():
         worst = 0.0
         for energies, mu, temperature, branch in _triples():
             reference = pole_integrals.imaginary_part(
-                True, *_column(branch, *energies), temperature, *_column(*mu),
+                True,
+                *_column(branch, *energies),
+                temperature,
+                *_column(*mu),
                 contour_scale=scale,
             )[0]
             _, second = unequal_integrals.diagram_integrals(
-                True, *_column(branch, *energies),
+                True,
+                *_column(branch, *energies),
                 *_column(mu[0], temperature, mu[1], temperature),
             )
             worst = max(
@@ -595,9 +626,7 @@ def test_the_kernel_is_continuous_as_the_bias_closes():
         kernel = second_order_kernel(warm.at(0.05), counting=False).total
         differences.append(np.abs(kernel - reference).max())
     differences = np.array(differences)
-    order = float(np.polyfit(
-        np.log([0.02, 0.01, 0.005]), np.log(differences), 1
-    )[0])
+    order = float(np.polyfit(np.log([0.02, 0.01, 0.005]), np.log(differences), 1)[0])
     assert 0.85 < order < 1.15, f"order {order:.2f} from {differences}"
 
 
@@ -619,9 +648,7 @@ def test_an_irrational_temperature_ratio_needs_no_snap():
     ):
         kernel = second_order_kernel(model.at(0.05), counting=True)
     assert np.all(np.isfinite(kernel.total))
-    assert np.abs(kernel.total.sum(axis=0)).max() < 1e-12 * np.abs(
-        kernel.total
-    ).max()
+    assert np.abs(kernel.total.sum(axis=0)).max() < 1e-12 * np.abs(kernel.total).max()
 
 
 # -- the physics --------------------------------------------------------------
@@ -640,9 +667,7 @@ def _residuals(model, method, quantity="current", scales=SCALES):
     weights[0] = 1.0
     errors = []
     for scale in scales:
-        result = ng.solve(
-            model.at(scale), method, counting=(quantity == "noise")
-        )
+        result = ng.solve(model.at(scale), method, counting=(quantity == "noise"))
         reference = _exact(model, scale)
         if quantity == "current":
             exact = float(current_analytic(reference, weights))
@@ -745,9 +770,9 @@ def test_three_temperatures_grade_the_ordered_line_pairs():
     warm = three_leads(temperature=0.65)
     reference = _residuals(warm, ng.RTD(order=2))
     assert 2.85 < _fitted_order(reference) < 3.15
-    assert reference[0] > 10.0 * _residuals(
-        model, ng.RTD(order=2), scales=SCALES[:1]
-    )[0]
+    assert (
+        reference[0] > 10.0 * _residuals(model, ng.RTD(order=2), scales=SCALES[:1])[0]
+    )
 
 
 @pytest.mark.negf
@@ -802,10 +827,9 @@ def test_a_degenerate_spectrum_survives_a_thermal_bias():
     from qmeqng.system import Channel, System
 
     space = FockSpace(["up", "dn"])
-    hamiltonian = (
-        -0.35 * (space.n("up") + space.n("dn"))
-        + 1.2 * space.n("up") * space.n("dn")
-    )
+    hamiltonian = -0.35 * (space.n("up") + space.n("dn")) + 1.2 * space.n(
+        "up"
+    ) * space.n("dn")
     channels = [
         Channel(
             f"{lead}.{spin}",

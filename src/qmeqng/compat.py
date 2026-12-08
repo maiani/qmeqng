@@ -59,6 +59,7 @@ on a fluxed model, since no rate-level check can.
 
 Passing any of them raises rather than being ignored.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -97,15 +98,14 @@ def _rows(value: Any, name: str) -> dict[tuple[int, ...], complex]:
     if value is None:
         return {}
     if isinstance(value, Mapping):
-        return {tuple(np.atleast_1d(key).tolist()): complex(entry)
-                for key, entry in value.items()}
+        return {
+            tuple(np.atleast_1d(key).tolist()): complex(entry)
+            for key, entry in value.items()
+        }
     array = np.asarray(value)
     if array.ndim != 2 or array.shape[1] < 2:
         raise CompatError(f"cannot read {name} of shape {array.shape} as rows")
-    return {
-        tuple(int(index) for index in row[:-1]): complex(row[-1])
-        for row in array
-    }
+    return {tuple(int(index) for index in row[:-1]): complex(row[-1]) for row in array}
 
 
 def _matrix(
@@ -144,9 +144,7 @@ def _lead_values(value: Any, n_leads: int, name: str) -> np.ndarray:
     if array.size == 1:
         return np.full(n_leads, float(array[0]))
     if array.size != n_leads:
-        raise CompatError(
-            f"{name} has {array.size} entries for {n_leads} leads"
-        )
+        raise CompatError(f"{name} has {array.size} entries for {n_leads} leads")
     return array
 
 
@@ -215,9 +213,7 @@ def hamiltonian_from_qmeq(
         # ``h_ij d^dag_i d_j`` its own docstring suggests. For a Hermitian
         # single-particle matrix the two readings are conjugates, so only a
         # model with a closed loop of complex amplitudes can tell them apart.
-        hamiltonian = hamiltonian + value * space.transfer(
-            modes[second], modes[first]
-        )
+        hamiltonian = hamiltonian + value * space.transfer(modes[second], modes[first])
         if herm_hs and first != second:
             hamiltonian = hamiltonian + np.conj(value) * space.transfer(
                 modes[first], modes[second]
@@ -225,14 +221,9 @@ def hamiltonian_from_qmeq(
 
     for key, value in interaction.items():
         if len(key) != 4:
-            raise CompatError(
-                f"a Coulomb key is four indices (m, n, k, l); got {key}"
-            )
+            raise CompatError(f"a Coulomb key is four indices (m, n, k, l); got {key}")
         first, second, third, fourth = (modes[index] for index in key)
-        term = (
-            space.cdag(first) * space.cdag(second)
-            * space.c(third) * space.c(fourth)
-        )
+        term = space.cdag(first) * space.cdag(second) * space.c(third) * space.c(fourth)
         hamiltonian = hamiltonian + value * term
         if herm_c and key[:2] != (key[3], key[2]):
             hamiltonian = hamiltonian + np.conj(value) * term.dag()
@@ -275,8 +266,10 @@ def channels_from_qmeq(
     amplitudes = _matrix(tleads, "tleads")
     potentials = _lead_values(mulst, n_leads, "mulst")
     temperatures = _lead_values(tlst, n_leads, "tlst")
-    labels = tuple(names) if names is not None else tuple(
-        f"lead{index}" for index in range(n_leads)
+    labels = (
+        tuple(names)
+        if names is not None
+        else tuple(f"lead{index}" for index in range(n_leads))
     )
     if len(labels) != n_leads:
         raise CompatError(f"{len(labels)} names for {n_leads} leads")
@@ -374,9 +367,7 @@ def system_from_qmeq(
     hamiltonian = hamiltonian_from_qmeq(
         space, hsingle, coulomb, herm_hs=herm_hs, herm_c=herm_c
     )
-    channels = channels_from_qmeq(
-        space, nleads, tleads, mulst, tlst, names=lead_names
-    )
+    channels = channels_from_qmeq(space, nleads, tleads, mulst, tlst, names=lead_names)
     if not channels:
         raise CompatError("no lead couples to anything")
     return System.from_hamiltonian(space, hamiltonian, channels)

@@ -36,6 +36,7 @@ analytic, never finite differences [explainer:eq:cohdz]. They are stored as
 ``dK_q/dzeta = -i dK_q/dz`` with ``zeta = i z``; the true ``dK_q/dz`` is
 :data:`~qmeqng.observables.LAPLACE_ORIENTATION` times the stored array.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -149,9 +150,7 @@ class PairBasis:
         ]
         size = len(diagonal) + len(off_diagonal)
         if size > MAX_BASIS_SIZE:
-            growth = (
-                "binom(2n, n)" if sectors.symmetry == "charge" else "2^(2n - 1)"
-            )
+            growth = "binom(2n, n)" if sectors.symmetry == "charge" else "2^(2n - 1)"
             raise BasisTooLargeError(
                 f"{n_states} states give {size} same-{sectors.symmetry} pairs, "
                 f"so each kernel would be {16 * size**2 / 1e9:.1f} GB. The limit "
@@ -274,7 +273,9 @@ class PairBasis:
         return np.diag(-1j * gaps)
 
     def superoperator(
-        self, left: np.ndarray, right: np.ndarray,
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
         columns: np.ndarray | slice | None = None,
     ) -> np.ndarray:
         """Matrix of ``rho -> left @ rho @ right`` on this basis.
@@ -444,8 +445,11 @@ class EnergyMoments:
     def __add__(self, other: EnergyMoments) -> EnergyMoments:
         contact = self.contact_dz_trace
         if other.contact_dz_trace is not None:
-            contact = (other.contact_dz_trace.copy() if contact is None
-                       else contact + other.contact_dz_trace)
+            contact = (
+                other.contact_dz_trace.copy()
+                if contact is None
+                else contact + other.contact_dz_trace
+            )
         elif contact is not None:
             contact = contact.copy()
         return EnergyMoments(
@@ -470,8 +474,10 @@ class EnergyMoments:
             A new set of moments.
         """
         return EnergyMoments(
-            factor * self.first, factor * self.first_dz,
-            factor * self.charge_energy, factor * self.second,
+            factor * self.first,
+            factor * self.first_dz,
+            factor * self.charge_energy,
+            factor * self.second,
             None if self.contact_dz_trace is None else factor * self.contact_dz_trace,
         )
 
@@ -494,7 +500,9 @@ class EnergyMoments:
             self.first_dz[:, inner[0], inner[1]],
             self.charge_energy[:, :, inner[0], inner[1]],
             self.second[:, :, inner[0], inner[1]],
-            None if self.contact_dz_trace is None else self.contact_dz_trace[:, positions].copy(),
+            None
+            if self.contact_dz_trace is None
+            else self.contact_dz_trace[:, positions].copy(),
         )
 
 
@@ -601,15 +609,14 @@ class Kernel:
         return Kernel(
             basis=self.basis,
             blocks={q: factor * block for q, block in self.blocks.items()},
-            derivatives={
-                q: factor * block for q, block in self.derivatives.items()
-            },
+            derivatives={q: factor * block for q, block in self.derivatives.items()},
             n_channels=self.n_channels,
             lead_blocks=(
                 None if self.lead_blocks is None else factor * self.lead_blocks
             ),
             energy_moments=(
-                None if self.energy_moments is None
+                None
+                if self.energy_moments is None
                 else self.energy_moments.scaled(factor)
             ),
         )
@@ -649,9 +656,7 @@ class Kernel:
                 total += factor * block
         return total
 
-    def moment(
-        self, weights: np.ndarray, *, derivative: bool = False
-    ) -> np.ndarray:
+    def moment(self, weights: np.ndarray, *, derivative: bool = False) -> np.ndarray:
         """``sum_q (weights . q) K_q``: the first counting moment.
 
         With ``weights`` an indicator on one channel this is that channel's
@@ -718,8 +723,10 @@ class Kernel:
         """
         return self._weighted_sum(
             self.blocks,
-            lambda transfer: float(np.dot(left_weights, transfer))
-            * float(np.dot(right_weights, transfer)),
+            lambda transfer: (
+                float(np.dot(left_weights, transfer))
+                * float(np.dot(right_weights, transfer))
+            ),
         )
 
     def tilted(self, chi: np.ndarray, *, derivative: bool = False) -> np.ndarray:

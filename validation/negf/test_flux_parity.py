@@ -13,6 +13,7 @@ kernel, which is why ``tests/test_energy_transport.py`` can write
 ``L_ij(B) = L_ji(-B)`` but cannot yet grade its ``-B`` half against its ``+B``
 half.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -20,7 +21,9 @@ import pytest
 
 import qmeqng as ng
 from qmeqng.negf import (
-    NoninteractingModel, current_analytic, lead_weights,
+    NoninteractingModel,
+    current_analytic,
+    lead_weights,
 )
 
 from systems import three_leads, time_reversed, two_levels
@@ -42,12 +45,14 @@ def _exact_current(model, scale, lead):
 def _odd(model, scale, *, method=None, lead=0):
     """``I(B) - I(-B)`` in one lead, from a kernel or from the exact result."""
     if method is None:
-        return (_exact_current(model, scale, lead)
-                - _exact_current(time_reversed(model), scale, lead))
+        return _exact_current(model, scale, lead) - _exact_current(
+            time_reversed(model), scale, lead
+        )
     name = model.at(scale).channel_names[lead]
-    return (ng.solve(model.at(scale), method, counting=False).current[name]
-            - ng.solve(time_reversed(model).at(scale), method,
-                       counting=False).current[name])
+    return (
+        ng.solve(model.at(scale), method, counting=False).current[name]
+        - ng.solve(time_reversed(model).at(scale), method, counting=False).current[name]
+    )
 
 
 def _exponent(values):
@@ -88,8 +93,10 @@ def test_three_leads_have_one_and_it_is_second_order():
 @pytest.mark.negf
 @pytest.mark.parametrize(
     "method",
-    [pytest.param("RTD1", id="rtd1"),
-     pytest.param(ng.Davies(lamb_shift="none"), id="davies")],
+    [
+        pytest.param("RTD1", id="rtd1"),
+        pytest.param(ng.Davies(lamb_shift="none"), id="davies"),
+    ],
 )
 def test_a_first_order_kernel_returns_exactly_none_of_it(method):
     """And that is right at its order, but it is not a small error -- it is all.
@@ -145,8 +152,7 @@ def test_the_ule_closure_produces_one_of_its_own():
 
     flat = two_levels(phases=True)
     spurious = [
-        abs(_odd(flat, scale, method=ng.ULE(lamb_shift="none")))
-        for scale in SCALES
+        abs(_odd(flat, scale, method=ng.ULE(lamb_shift="none"))) for scale in SCALES
     ]
     assert _exponent(spurious) == pytest.approx(2.0, abs=0.15)
     assert spurious[0] > 1e-9
@@ -175,10 +181,13 @@ def test_the_flux_odd_part_is_below_a_first_order_error_bar():
         reference = abs(_odd(model, scale))
         name = model.at(scale).channel_names[0]
         exact = _exact_current(model, scale, 0)
-        first = abs(ng.solve(model.at(scale), "RTD1",
-                             counting=False).current[name] - exact)
-        second = abs(ng.solve(model.at(scale), ng.RTD(order=2),
-                              counting=False).current[name] - exact)
+        first = abs(
+            ng.solve(model.at(scale), "RTD1", counting=False).current[name] - exact
+        )
+        second = abs(
+            ng.solve(model.at(scale), ng.RTD(order=2), counting=False).current[name]
+            - exact
+        )
         ratios.append(first / reference)
         assert second < 0.02 * reference, (scale, second / reference)
     assert all(ratio > 3.0 for ratio in ratios), ratios

@@ -10,6 +10,7 @@ Closed forms: the Andreev current [explainer:eq:andreevcurrent], its binomial
 counting statistics in charge two [explainer:eq:andreevfcs], and the large-gap
 Josephson current, each approached as ``1/|Delta|``.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -41,8 +42,18 @@ def _pairing(m, pairs):
     return matrix
 
 
-def normal_superconductor(level, gamma_n, gamma_s, bias, temperature, gap,
-                          phase=0.0, zeeman=0.0, temperature_s=None, field=0.0):
+def normal_superconductor(
+    level,
+    gamma_n,
+    gamma_s,
+    bias,
+    temperature,
+    gap,
+    phase=0.0,
+    zeeman=0.0,
+    temperature_s=None,
+    field=0.0,
+):
     """One spinful level between a normal lead and a BCS lead.
 
     Modes ``(up, dn)``; channels ``(N.up, N.dn, S.up, S.dn)``.
@@ -64,15 +75,21 @@ def normal_superconductor(level, gamma_n, gamma_s, bias, temperature, gap,
 def josephson_junction(level, gamma, phase, temperature, gap):
     """One spinful level between two BCS leads at phases ``+-phase/2``."""
     couplings = np.full((2, 4), 0.0, dtype=complex)
-    couplings[0, 0] = couplings[1, 1] = couplings[0, 2] = couplings[1, 3] = np.sqrt(gamma)
+    couplings[0, 0] = couplings[1, 1] = couplings[0, 2] = couplings[1, 3] = np.sqrt(
+        gamma
+    )
     return nambu.NambuModel(
         hamiltonian=level * np.eye(2, dtype=complex),
         couplings=couplings,
         mu=np.zeros(4),
         temperature=np.full(4, temperature),
-        pairing=_pairing(4, [
-            (0, 1, gap * np.exp(0.5j * phase)), (2, 3, gap * np.exp(-0.5j * phase)),
-        ]),
+        pairing=_pairing(
+            4,
+            [
+                (0, 1, gap * np.exp(0.5j * phase)),
+                (2, 3, gap * np.exp(-0.5j * phase)),
+            ],
+        ),
         band_offset=np.zeros(4),
     )
 
@@ -88,9 +105,15 @@ def andreev_current(level, gamma_n, gamma_s, bias, temperature):
     """``I_N = 2 int dw/2pi R_A (f^e - f^h)`` [explainer:eq:andreevcurrent]."""
     reach = abs(bias) + 40 * temperature
     value, _ = quad(
-        lambda w: andreev_probability(w, level, gamma_n, gamma_s)
-        * (fermi((w - bias) / temperature) - fermi((w + bias) / temperature)),
-        -reach, reach, points=[-bias, bias], limit=400, epsabs=1e-14,
+        lambda w: (
+            andreev_probability(w, level, gamma_n, gamma_s)
+            * (fermi((w - bias) / temperature) - fermi((w + bias) / temperature))
+        ),
+        -reach,
+        reach,
+        points=[-bias, bias],
+        limit=400,
+        epsabs=1e-14,
     )
     return 2.0 * value / (2.0 * np.pi)
 
@@ -107,8 +130,12 @@ def test_the_bcs_function_is_the_band_integral_it_replaces():
     delta, offsets = 0.7 * np.exp(0.4j), np.array([0.25, -0.05])
     pairing = _pairing(2, [(0, 1, delta)])
     model = nambu.NambuModel(
-        np.zeros((1, 1)), np.array([[1.0, 0.5]]), np.zeros(2), np.full(2, 0.1),
-        pairing, offsets,
+        np.zeros((1, 1)),
+        np.array([[1.0, 0.5]]),
+        np.zeros(2),
+        np.full(2, 0.1),
+        pairing,
+        offsets,
     )
 
     def band(z):
@@ -116,18 +143,23 @@ def test_the_bcs_function_is_the_band_integral_it_replaces():
             e = np.diag(offsets + xi)
             lead = np.block([[e, -pairing], [-pairing.conj().T, -e]])
             return np.linalg.inv(z * np.eye(4) - lead).ravel()
+
         value, _ = quad_vec(resolvent, -np.inf, np.inf, epsabs=1e-13, epsrel=1e-11)
         return value.reshape(4, 4) / (2.0 * np.pi)
 
     for z in (0.3 + 0.2j, 1.1 + 0.05j, -1.3 + 0.1j, 0.6j):
         np.testing.assert_allclose(
-            model.lead_function(z, real_axis=False)[0], band(z), atol=1e-9,
+            model.lead_function(z, real_axis=False)[0],
+            band(z),
+            atol=1e-9,
         )
 
 
 @pytest.mark.parametrize("energy", [0.2, -0.5, 0.9, 1.2, -1.6])
 def test_the_real_axis_branch_is_the_retarded_limit(energy):
-    model = normal_superconductor(0.1, 0.2, 0.5, 0.0, 0.1, gap=0.8, phase=0.3, zeeman=0.3)
+    model = normal_superconductor(
+        0.1, 0.2, 0.5, 0.0, 0.1, gap=0.8, phase=0.3, zeeman=0.3
+    )
     np.testing.assert_allclose(
         model.lead_function(energy, real_axis=True)[0],
         model.lead_function(energy + 1e-11j, real_axis=False)[0],
@@ -140,7 +172,8 @@ def test_the_bcs_density_of_states_is_the_diagonal_above_the_gap():
     for energy in (1.5, -2.0):
         lead = model.lead_function(energy, real_axis=True)[0]
         assert lead[2, 2] == pytest.approx(
-            -0.5j * abs(energy) / np.sqrt(energy**2 - 1.0), rel=1e-12,
+            -0.5j * abs(energy) / np.sqrt(energy**2 - 1.0),
+            rel=1e-12,
         )
     inside = model.lead_function(0.4, real_axis=True, normal=False)[0]
     np.testing.assert_allclose(inside, inside.conj().T, atol=1e-15)
@@ -150,7 +183,15 @@ def test_the_bcs_density_of_states_is_the_diagonal_above_the_gap():
 def test_the_propagator_has_the_particle_hole_symmetry():
     """``G^r(w) = -tau_x G^r(-w)^* tau_x`` [explainer:eq:phsymmetry]."""
     model = normal_superconductor(
-        0.3, 0.2, 1.0, 0.5, 0.05, gap=1.5, phase=0.7, zeeman=0.4, field=0.2,
+        0.3,
+        0.2,
+        1.0,
+        0.5,
+        0.05,
+        gap=1.5,
+        phase=0.7,
+        zeeman=0.4,
+        field=0.2,
     )
     swap = np.kron(np.array([[0.0, 1.0], [1.0, 0.0]]), np.eye(2))
     for energy in (0.05, 0.3, 1.1, 2.5):
@@ -170,21 +211,28 @@ def test_zero_gap_is_the_normal_solver():
     h, couplings = _random_device(rng, 2, 3)
     mu, temperature = np.array([0.3, -0.2, 0.05]), np.array([0.1, 0.25, 0.15])
     normal = negf.NoninteractingModel(h, couplings, mu, temperature, np.arange(3))
-    model = nambu.NambuModel(h, couplings, mu, temperature, np.zeros((3, 3)), np.zeros(3))
+    model = nambu.NambuModel(
+        h, couplings, mu, temperature, np.zeros((3, 3)), np.zeros(3)
+    )
     expected_currents, _ = negf.channel_currents(normal)
     expected_correlation = negf.correlation_matrix(normal)
     for reference in (None, 0.05, 0.3):
         currents, correlation = nambu.stationary(model, reference_temperature=reference)
         np.testing.assert_allclose(currents, expected_currents, atol=1e-13)
-        np.testing.assert_allclose(correlation[:2, :2], expected_correlation, atol=1e-11)
+        np.testing.assert_allclose(
+            correlation[:2, :2], expected_correlation, atol=1e-11
+        )
         np.testing.assert_array_equal(correlation[:2, 2:], 0.0)
     np.testing.assert_allclose(
-        nambu.normal_covariance(model), negf.channel_covariance(normal), atol=1e-14,
+        nambu.normal_covariance(model),
+        negf.channel_covariance(normal),
+        atol=1e-14,
     )
     weights = np.array([1.0, -0.5, 0.0])
     np.testing.assert_allclose(
         nambu.cumulants(model, weights, order=3).real,
-        negf.cumulants(normal, weights, order=3).real, atol=1e-11,
+        negf.cumulants(normal, weights, order=3).real,
+        atol=1e-11,
     )
 
 
@@ -198,8 +246,12 @@ def test_nothing_depends_on_the_reference_temperature():
     rng = np.random.default_rng(RNG_SEED + 1)
     h, couplings = _random_device(rng, 2, 4, scale=0.5)
     model = nambu.NambuModel(
-        h, couplings, np.array([0.2, -0.3, 0.0, 0.0]), np.array([0.05, 0.1, 0.08, 0.08]),
-        _pairing(4, [(2, 3, 0.9 * np.exp(0.6j))]), np.array([0.0, 0.0, 0.15, -0.15]),
+        h,
+        couplings,
+        np.array([0.2, -0.3, 0.0, 0.0]),
+        np.array([0.05, 0.1, 0.08, 0.08]),
+        _pairing(4, [(2, 3, 0.9 * np.exp(0.6j))]),
+        np.array([0.0, 0.0, 0.15, -0.15]),
     )
     currents, correlation = nambu.stationary(model)
     for reference in (0.03, 0.2):
@@ -220,10 +272,17 @@ def test_charge_is_conserved_and_only_phase_differences_matter():
 
     def build(chi):
         return nambu.NambuModel(
-            h, couplings, np.array([0.3, 0.3, 0.0, 0.0, 0.0, 0.0]), np.full(6, 0.07),
-            _pairing(6, [
-                (2, 3, 1.2 * np.exp(1j * (chi + 0.4))), (4, 5, 0.9 * np.exp(1j * (chi - 1.0))),
-            ]),
+            h,
+            couplings,
+            np.array([0.3, 0.3, 0.0, 0.0, 0.0, 0.0]),
+            np.full(6, 0.07),
+            _pairing(
+                6,
+                [
+                    (2, 3, 1.2 * np.exp(1j * (chi + 0.4))),
+                    (4, 5, 0.9 * np.exp(1j * (chi - 1.0))),
+                ],
+            ),
             np.array([0.0, 0.0, 0.1, -0.1, 0.0, 0.0]),
         )
 
@@ -232,7 +291,9 @@ def test_charge_is_conserved_and_only_phase_differences_matter():
     rotated_currents, rotated = nambu.stationary(build(1.3))
     np.testing.assert_allclose(rotated_currents, currents, atol=1e-12)
     np.testing.assert_allclose(rotated[:2, :2], correlation[:2, :2], atol=1e-10)
-    np.testing.assert_allclose(rotated[:2, 2:], np.exp(1.3j) * correlation[:2, 2:], atol=1e-10)
+    np.testing.assert_allclose(
+        rotated[:2, 2:], np.exp(1.3j) * correlation[:2, 2:], atol=1e-10
+    )
 
 
 # -- large gap ---------------------------------------------------------------
@@ -249,25 +310,37 @@ def test_large_gap_is_the_static_pairing_model():
     h, normal = _random_device(rng, 2, 2, scale=0.4)
     _, paired = _random_device(rng, 2, 2, scale=0.5)
     phase, mu, temperature = 0.8, np.array([0.3, -0.1]), np.array([0.1, 0.07])
-    projector = np.outer(paired[:, 0], paired[:, 1]) - np.outer(paired[:, 1], paired[:, 0])
+    projector = np.outer(paired[:, 0], paired[:, 1]) - np.outer(
+        paired[:, 1], paired[:, 0]
+    )
     static = nambu.NambuModel(
-        h, normal, mu, temperature, np.zeros((2, 2)), np.zeros(2),
+        h,
+        normal,
+        mu,
+        temperature,
+        np.zeros((2, 2)),
+        np.zeros(2),
         device_pairing=-0.5 * np.exp(1j * phase) * projector,
     )
     static_currents, static_correlation = nambu.stationary(static)
     errors = []
     for gap in (1e3, 1e4):
         model = nambu.NambuModel(
-            h, np.hstack([normal, paired]), np.concatenate([mu, [0.0, 0.0]]),
+            h,
+            np.hstack([normal, paired]),
+            np.concatenate([mu, [0.0, 0.0]]),
             np.concatenate([temperature, [0.05, 0.05]]),
-            _pairing(4, [(2, 3, gap * np.exp(1j * phase))]), np.zeros(4),
+            _pairing(4, [(2, 3, gap * np.exp(1j * phase))]),
+            np.zeros(4),
         )
         currents, correlation = nambu.stationary(model)
-        errors.append(max(
-            np.abs(currents[:2] - static_currents).max(),
-            np.abs(correlation - static_correlation).max(),
-            abs(currents[2:].sum() + static_currents.sum()),
-        ))
+        errors.append(
+            max(
+                np.abs(currents[:2] - static_currents).max(),
+                np.abs(correlation - static_correlation).max(),
+                abs(currents[2:].sum() + static_currents.sum()),
+            )
+        )
     assert errors[1] < 1e-4
     assert 8.0 < errors[0] / errors[1] < 12.0
 
@@ -298,7 +371,9 @@ def test_large_gap_josephson_current(level, phase):
     temperature = 0.01
     bound = np.sqrt(level**2 + np.cos(phase / 2) ** 2)
     expected = -np.sin(phase) / (2 * bound) * np.tanh(bound / (2 * temperature))
-    currents, _ = nambu.stationary(josephson_junction(level, 1.0, phase, temperature, 1e4))
+    currents, _ = nambu.stationary(
+        josephson_junction(level, 1.0, phase, temperature, 1e4)
+    )
     assert currents.sum() == pytest.approx(0.0, abs=1e-12)
     assert currents[:2].sum() == pytest.approx(expected, rel=5e-4)
 
@@ -311,11 +386,19 @@ def test_large_gap_counting_is_binomial_in_charge_two():
     lam = radius * np.exp(2j * np.pi * np.arange(nodes) / nodes)
 
     def generating(omega):
-        fe, fh = fermi((omega - bias) / temperature), fermi((omega + bias) / temperature)
+        fe, fh = (
+            fermi((omega - bias) / temperature),
+            fermi((omega + bias) / temperature),
+        )
         probability = andreev_probability(omega, level, gamma_n, gamma_s)
-        return np.log(1 + probability * (
-            (np.exp(2j * lam) - 1) * fe * (1 - fh) + (np.exp(-2j * lam) - 1) * fh * (1 - fe)
-        ))
+        return np.log(
+            1
+            + probability
+            * (
+                (np.exp(2j * lam) - 1) * fe * (1 - fh)
+                + (np.exp(-2j * lam) - 1) * fh * (1 - fe)
+            )
+        )
 
     reach = bias + 40 * temperature
     total, _ = quad_vec(generating, -reach, reach, points=[-bias, bias], epsabs=1e-14)
@@ -337,7 +420,9 @@ def test_pair_amplitude_at_large_gap():
     """
     for level in (0.0, 0.7):
         for phase in (0.0, 1.1):
-            model = normal_superconductor(level, 1e-3, 1.0, 0.0, 0.01, gap=1e4, phase=phase)
+            model = normal_superconductor(
+                level, 1e-3, 1.0, 0.0, 0.01, gap=1e4, phase=phase
+            )
             _, correlation = nambu.stationary(model)
             bound = np.sqrt(level**2 + 0.25)
             expected = np.exp(1j * phase) / (4 * bound) * np.tanh(bound / 0.02)
@@ -359,11 +444,22 @@ def test_the_full_scattering_matrix_is_unitary_at_every_energy():
     order; the integrals never sample an edge itself.
     """
     model = normal_superconductor(
-        0.3, 0.4, 0.8, 1.5, 0.2, gap=1.0, phase=0.7, zeeman=0.3, field=0.2,
+        0.3,
+        0.4,
+        0.8,
+        1.5,
+        0.2,
+        gap=1.0,
+        phase=0.7,
+        zeeman=0.3,
+        field=0.2,
     )
-    beside = [edge + side * distance
-              for edge in (-1.15, -0.85, 0.85, 1.15)
-              for side in (-1.0, 1.0) for distance in (1e-4, 1e-8)]
+    beside = [
+        edge + side * distance
+        for edge in (-1.15, -0.85, 0.85, 1.15)
+        for side in (-1.0, 1.0)
+        for distance in (1e-4, 1e-8)
+    ]
     for energy in (-2.5, -1.2, -0.9, 0.0, 0.4, 1.3, 4.0, *beside):
         s = nambu.channel_scattering_matrix(model, energy)
         np.testing.assert_allclose(s.conj().T @ s, np.eye(s.shape[0]), atol=1e-12)
@@ -397,7 +493,9 @@ def test_counting_reaches_the_normal_solver_as_the_gap_closes():
     uncounted, the normal solver of :mod:`qmeqng.negf`, an independent
     implementation, gives the cumulants of the other lead. The difference
     closes linearly in the gap."""
-    reference_model = normal_superconductor(0.2, 0.3, 0.6, 1.2, 0.15, gap=1.0, phase=0.4)
+    reference_model = normal_superconductor(
+        0.2, 0.3, 0.6, 1.2, 0.15, gap=1.0, phase=0.4
+    )
     plain = negf.NoninteractingModel(
         hamiltonian=np.asarray(reference_model.hamiltonian),
         couplings=np.asarray(reference_model.couplings),
@@ -446,8 +544,12 @@ def test_a_josephson_junction_out_of_equilibrium_is_not_unique():
     model = josephson_junction(0.2, 1.0, 1.0, 0.05, 2.0)
     nambu.stationary(model)
     warmer = nambu.NambuModel(
-        model.hamiltonian, model.couplings, model.mu, np.array([0.05, 0.05, 0.1, 0.1]),
-        model.pairing, model.band_offset,
+        model.hamiltonian,
+        model.couplings,
+        model.mu,
+        np.array([0.05, 0.05, 0.1, 0.1]),
+        model.pairing,
+        model.band_offset,
     )
     with pytest.raises(negf.NonUniqueStateError, match="reached by no normal channel"):
         nambu.stationary(warmer)
@@ -458,17 +560,27 @@ def test_a_decoupled_mode_is_not_unique():
     couplings = np.array(model.couplings)
     couplings[1] = 0.0
     with pytest.raises(negf.NonUniqueStateError, match="couples to no channel"):
-        nambu.stationary(nambu.NambuModel(
-            model.hamiltonian, couplings, model.mu, model.temperature,
-            model.pairing, model.band_offset,
-        ))
+        nambu.stationary(
+            nambu.NambuModel(
+                model.hamiltonian,
+                couplings,
+                model.mu,
+                model.temperature,
+                model.pairing,
+                model.band_offset,
+            )
+        )
 
 
 def test_a_channel_with_two_partners_is_refused():
     with pytest.raises(nambu.UnsupportedModelError, match="one pair"):
         nambu.NambuModel(
-            np.zeros((1, 1)), np.ones((1, 3)), np.zeros(3), np.full(3, 0.1),
-            _pairing(3, [(0, 1, 1.0), (0, 2, 0.5)]), np.zeros(3),
+            np.zeros((1, 1)),
+            np.ones((1, 3)),
+            np.zeros(3),
+            np.full(3, 0.1),
+            _pairing(3, [(0, 1, 1.0), (0, 2, 0.5)]),
+            np.zeros(3),
         )
 
 
@@ -476,9 +588,21 @@ def test_a_channel_with_two_partners_is_refused():
 def _junction(level=0.5, bias=0.7, gap=50.0, phase=0.0, mu_s=0.0, temperature=0.01):
     dot = ng.Hubbard(sites=("d",), spinful=True, energy=level + mu_s)
     leads = [
-        ng.Lead("N", mu=bias + mu_s, temperature=temperature, coupling={"d": np.sqrt(0.2)}, spinful=True),
-        ng.Lead("S", mu=mu_s, temperature=temperature, coupling={"d": 1.0}, spinful=True,
-                delta=gap * np.exp(1j * phase)),
+        ng.Lead(
+            "N",
+            mu=bias + mu_s,
+            temperature=temperature,
+            coupling={"d": np.sqrt(0.2)},
+            spinful=True,
+        ),
+        ng.Lead(
+            "S",
+            mu=mu_s,
+            temperature=temperature,
+            coupling={"d": 1.0},
+            spinful=True,
+            delta=gap * np.exp(1j * phase),
+        ),
     ]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DegenerateSubspaceWarning)
@@ -492,7 +616,9 @@ def test_solve_reads_the_pairing_and_conserves_charge():
     assert result.current["I_N"] == pytest.approx(-result.current["I_S"], abs=1e-14)
     assert result.noise[("I_N", "I_N")] == pytest.approx(result.noise[("I_S", "I_S")])
     assert result.cumulants["I_N"][0] == pytest.approx(result.current["I_N"], rel=1e-10)
-    assert result.cumulants["I_N"][1] == pytest.approx(result.noise[("I_N", "I_N")], rel=1e-10)
+    assert result.cumulants["I_N"][1] == pytest.approx(
+        result.noise[("I_N", "I_N")], rel=1e-10
+    )
     assert result.diagnostics.problems() == []
 
 
@@ -515,8 +641,14 @@ def test_the_superconductors_mu_is_the_frame():
     for mu_s in (0.0, 0.3):
         dot, leads, system = _junction(mu_s=mu_s)
         result = ng.solve(system, "NEGF", counters=ng.counters_of(leads, spin=False))
-        results.append((result.current["I_N"], result.noise[("I_N", "I_N")],
-                        result.expectation(pair), result.expectation(space.number)))
+        results.append(
+            (
+                result.current["I_N"],
+                result.noise[("I_N", "I_N")],
+                result.expectation(pair),
+                result.expectation(space.number),
+            )
+        )
     np.testing.assert_allclose(results[1], results[0], rtol=1e-10)
 
 
@@ -534,9 +666,12 @@ def test_the_state_carries_the_correlations_it_was_built_from():
         for k, second in enumerate(space.modes):
             normal = result.system.in_eigenbasis(space.cdag(second) * space.c(first))
             anomalous = result.system.in_eigenbasis(space.c(second) * space.c(first))
-            assert np.trace(normal @ density) == pytest.approx(correlation[j, k], abs=1e-12)
+            assert np.trace(normal @ density) == pytest.approx(
+                correlation[j, k], abs=1e-12
+            )
             assert np.trace(anomalous @ density) == pytest.approx(
-                correlation[j, 2 + k], abs=1e-12,
+                correlation[j, 2 + k],
+                abs=1e-12,
             )
 
 
@@ -546,20 +681,30 @@ def test_without_pairing_the_state_is_the_normal_gaussian_state():
     h, couplings = _random_device(rng, 3, 2)
     hamiltonian = sum(
         h[j, k] * space.cdag(first) * space.c(second)
-        for j, first in enumerate(space.modes) for k, second in enumerate(space.modes)
+        for j, first in enumerate(space.modes)
+        for k, second in enumerate(space.modes)
     )
     channels = [
-        Channel(name, 0.1 * index, 0.1, dict(zip(space.modes, couplings[:, index], strict=True)))
+        Channel(
+            name,
+            0.1 * index,
+            0.1,
+            dict(zip(space.modes, couplings[:, index], strict=True)),
+        )
         for index, name in enumerate(("L", "R"))
     ]
     system = System.from_hamiltonian(space, hamiltonian, channels)
     correlation = negf.correlation_matrix(noninteracting.single_particle_model(system))
-    doubled = np.block([
-        [correlation, np.zeros((3, 3))], [np.zeros((3, 3)), np.eye(3) - correlation.T],
-    ])
+    doubled = np.block(
+        [
+            [correlation, np.zeros((3, 3))],
+            [np.zeros((3, 3)), np.eye(3) - correlation.T],
+        ]
+    )
     np.testing.assert_allclose(
         noninteracting.gaussian_state(system, doubled),
-        noninteracting.density_matrix(system, correlation), atol=1e-13,
+        noninteracting.density_matrix(system, correlation),
+        atol=1e-13,
     )
 
 
@@ -589,9 +734,20 @@ def test_an_interacting_junction_is_refused():
     dot = ng.Hubbard(sites=("d",), spinful=True, energy=-1.0, charging=2.0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DegenerateSubspaceWarning)
-        system = dot.wire([
-            ng.Lead("N", mu=0.1, temperature=0.05, coupling={"d": 0.3}, spinful=True),
-            ng.Lead("S", mu=0.0, temperature=0.05, coupling={"d": 1.0}, spinful=True, delta=5.0),
-        ])
+        system = dot.wire(
+            [
+                ng.Lead(
+                    "N", mu=0.1, temperature=0.05, coupling={"d": 0.3}, spinful=True
+                ),
+                ng.Lead(
+                    "S",
+                    mu=0.0,
+                    temperature=0.05,
+                    coupling={"d": 1.0},
+                    spinful=True,
+                    delta=5.0,
+                ),
+            ]
+        )
     with pytest.raises(ng.MethodError, match="non-interacting"):
         ng.solve(system, "NEGF", counting=False)

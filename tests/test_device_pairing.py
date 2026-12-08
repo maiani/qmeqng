@@ -17,6 +17,7 @@ states the term and one that carries the lead converge as ``1/|Delta|``, both
 through ``solve``. And ``"NEGF"`` reads the pairing from a problem and from a
 system alike.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -26,9 +27,19 @@ import pytest
 
 import qmeqng as ng
 from qmeqng import nambu
-from qmeqng.fockspace import FockSpace, FockSpaceError, SingleParticleBasis, bdg_hamiltonian
+from qmeqng.fockspace import (
+    FockSpace,
+    FockSpaceError,
+    SingleParticleBasis,
+    bdg_hamiltonian,
+)
 from qmeqng.problem import Problem, interaction_operator, quadratic_operator
-from qmeqng.system import Channel, DegenerateSubspaceWarning, SuperconductingChannel, SystemError
+from qmeqng.system import (
+    Channel,
+    DegenerateSubspaceWarning,
+    SuperconductingChannel,
+    SystemError,
+)
 
 RNG_SEED = 20260925
 
@@ -46,8 +57,12 @@ def _antisymmetric(rng, n, scale=1.0):
 def _normal_channels(modes, rng, scale=0.3):
     return tuple(
         Channel(
-            f"{lead}{index}", mu=mu, temperature=temperature,
-            coupling={mode: scale * complex(rng.normal(), rng.normal()) for mode in modes},
+            f"{lead}{index}",
+            mu=mu,
+            temperature=temperature,
+            coupling={
+                mode: scale * complex(rng.normal(), rng.normal()) for mode in modes
+            },
         )
         for index, (lead, mu, temperature) in enumerate(
             (("L", 0.4, 0.2), ("R", -0.3, 0.15))
@@ -62,7 +77,9 @@ def test_the_fock_space_is_built_on_the_single_particle_basis():
     assert space.basis is basis and space.modes == basis.modes
     assert FockSpace(["a", "b", "c"]).basis == basis
     assert [space.position(mode) for mode in basis] == [0, 1, 2]
-    assert basis.matrix({("a", "c"): 2.0, ("c", "a"): 3.0})[[0, 2], [2, 0]].tolist() == [2.0, 3.0]
+    assert basis.matrix({("a", "c"): 2.0, ("c", "a"): 3.0})[
+        [0, 2], [2, 0]
+    ].tolist() == [2.0, 3.0]
     with pytest.raises(FockSpaceError, match="unknown mode"):
         basis.position("d")
     with pytest.raises(FockSpaceError, match="unique"):
@@ -72,7 +89,9 @@ def test_the_fock_space_is_built_on_the_single_particle_basis():
 def test_a_problem_carries_its_single_particle_basis():
     rng = np.random.default_rng(RNG_SEED)
     problem = Problem(
-        modes=("x", "y"), one_body=_hermitian(rng, 2), channels=_normal_channels(("x", "y"), rng),
+        modes=("x", "y"),
+        one_body=_hermitian(rng, 2),
+        channels=_normal_channels(("x", "y"), rng),
     )
     assert problem.basis == SingleParticleBasis(["x", "y"])
     assert problem.space().basis == problem.basis
@@ -92,8 +111,11 @@ def test_the_quadratic_part_is_the_bdg_matrix():
     modes = ("a", "b", "c")
     h, delta = _hermitian(rng, 3), _antisymmetric(rng, 3, 0.4)
     problem = Problem(
-        modes=modes, one_body=h, channels=_normal_channels(modes, rng),
-        device_pairing=delta, offset=0.7,
+        modes=modes,
+        one_body=h,
+        channels=_normal_channels(modes, rng),
+        device_pairing=delta,
+        offset=0.7,
     )
     bdg = problem.single_particle_hamiltonian()
     assert bdg.shape == (6, 6)
@@ -102,9 +124,15 @@ def test_the_quadratic_part_is_the_bdg_matrix():
 
     space = problem.space()
     spinor = _nambu_spinor(space)
-    from_bdg = 0.7 * np.eye(space.dim) + 0.5 * np.trace(h) * np.eye(space.dim) + 0.5 * sum(
-        bdg[a, b] * spinor[a].conj().T @ spinor[b]
-        for a in range(6) for b in range(6)
+    from_bdg = (
+        0.7 * np.eye(space.dim)
+        + 0.5 * np.trace(h) * np.eye(space.dim)
+        + 0.5
+        * sum(
+            bdg[a, b] * spinor[a].conj().T @ spinor[b]
+            for a in range(6)
+            for b in range(6)
+        )
     )
     quadratic = quadratic_operator(space, problem.one_body, 0.7, problem.device_pairing)
     np.testing.assert_allclose(quadratic.matrix, from_bdg, atol=1e-13)
@@ -118,42 +146,60 @@ def test_the_whole_is_the_quadratic_part_plus_the_interaction():
     modes = ("up", "dn")
     delta = np.array([[0.0, 0.3 * np.exp(0.5j)], [-0.3 * np.exp(0.5j), 0.0]])
     problem = Problem(
-        modes=modes, one_body=np.diag([0.2, -0.1]).astype(complex),
-        channels=_normal_channels(modes, rng), device_pairing=delta,
+        modes=modes,
+        one_body=np.diag([0.2, -0.1]).astype(complex),
+        channels=_normal_channels(modes, rng),
+        device_pairing=delta,
         two_body={("up", "dn", "dn", "up"): 1.3},
     )
     space = problem.space()
     interaction = problem.interaction_hamiltonian(space)
     np.testing.assert_allclose(
-        interaction.matrix, 1.3 * (space.n("up") * space.n("dn")).matrix, atol=1e-15,
+        interaction.matrix,
+        1.3 * (space.n("up") * space.n("dn")).matrix,
+        atol=1e-15,
     )
     np.testing.assert_allclose(
-        interaction.matrix, interaction_operator(space, problem.two_body).matrix, atol=0.0,
+        interaction.matrix,
+        interaction_operator(space, problem.two_body).matrix,
+        atol=0.0,
     )
     quadratic = quadratic_operator(space, problem.one_body, 0.0, problem.device_pairing)
     np.testing.assert_allclose(
-        problem.hamiltonian(space).matrix, quadratic.matrix + interaction.matrix, atol=1e-15,
+        problem.hamiltonian(space).matrix,
+        quadratic.matrix + interaction.matrix,
+        atol=1e-15,
     )
     pairing_term = delta[0, 1] * (space.cdag("up") * space.cdag("dn"))
     expected = (
-        0.2 * space.n("up") - 0.1 * space.n("dn") + pairing_term + pairing_term.dag()
+        0.2 * space.n("up")
+        - 0.1 * space.n("dn")
+        + pairing_term
+        + pairing_term.dag()
         + 1.3 * space.n("up") * space.n("dn")
     )
-    np.testing.assert_allclose(problem.hamiltonian(space).matrix, expected.matrix, atol=1e-15)
+    np.testing.assert_allclose(
+        problem.hamiltonian(space).matrix, expected.matrix, atol=1e-15
+    )
 
 
 # -- the pairing a problem accepts ------------------------------------------
-@pytest.mark.parametrize("pairing, message", [
-    (np.ones((2, 2)), "antisymmetric"),
-    (np.zeros((3, 3)), r"must be \(2, 2\)"),
-    (np.array([[0.0, np.inf], [-np.inf, 0.0]]), "finite"),
-])
+@pytest.mark.parametrize(
+    "pairing, message",
+    [
+        (np.ones((2, 2)), "antisymmetric"),
+        (np.zeros((3, 3)), r"must be \(2, 2\)"),
+        (np.array([[0.0, np.inf], [-np.inf, 0.0]]), "finite"),
+    ],
+)
 def test_a_pairing_that_means_nothing_is_refused(pairing, message):
     rng = np.random.default_rng(RNG_SEED + 3)
     with pytest.raises(SystemError, match=message):
         Problem(
-            modes=("a", "b"), one_body=np.zeros((2, 2)),
-            channels=_normal_channels(("a", "b"), rng), device_pairing=pairing,
+            modes=("a", "b"),
+            one_body=np.zeros((2, 2)),
+            channels=_normal_channels(("a", "b"), rng),
+            device_pairing=pairing,
         )
 
 
@@ -163,12 +209,16 @@ def test_no_pairing_is_the_number_conserving_problem():
     levels = np.diag([0.1, 0.4]).astype(complex)
     plain = Problem(modes=("a", "b"), one_body=levels, channels=channels)
     zero = Problem(
-        modes=("a", "b"), one_body=levels, channels=channels,
+        modes=("a", "b"),
+        one_body=levels,
+        channels=channels,
         device_pairing=np.zeros((2, 2)),
     )
     assert zero.device_pairing is None and zero.conserves_charge
     assert plain.system().sectors.symmetry == "charge"
-    np.testing.assert_allclose(zero.hamiltonian().matrix, plain.hamiltonian().matrix, atol=0.0)
+    np.testing.assert_allclose(
+        zero.hamiltonian().matrix, plain.hamiltonian().matrix, atol=0.0
+    )
 
 
 # -- solving a paired problem -----------------------------------------------
@@ -177,8 +227,12 @@ def _paired_orbital(scale=0.05, pairing=0.25 * np.exp(0.4j), interaction=None):
     modes = ("up", "dn")
     delta = np.array([[0.0, pairing], [-pairing, 0.0]])
     channels = tuple(
-        Channel(f"{lead}.{spin}", mu=mu, temperature=temperature,
-                coupling={spin: np.sqrt(scale) * amplitude})
+        Channel(
+            f"{lead}.{spin}",
+            mu=mu,
+            temperature=temperature,
+            coupling={spin: np.sqrt(scale) * amplitude},
+        )
         for lead, mu, temperature, amplitudes in (
             ("L", 0.6, 0.3, {"up": 0.9, "dn": 0.7 * np.exp(0.3j)}),
             ("R", -0.4, 0.25, {"up": 0.5 * np.exp(-0.2j), "dn": 0.8}),
@@ -186,8 +240,11 @@ def _paired_orbital(scale=0.05, pairing=0.25 * np.exp(0.4j), interaction=None):
         for spin, amplitude in amplitudes.items()
     )
     return Problem(
-        modes=modes, one_body=np.diag([0.4, 0.2]).astype(complex),
-        channels=channels, device_pairing=delta, two_body=interaction or {},
+        modes=modes,
+        one_body=np.diag([0.4, 0.2]).astype(complex),
+        channels=channels,
+        device_pairing=delta,
+        two_body=interaction or {},
     )
 
 
@@ -200,7 +257,8 @@ def test_a_paired_problem_builds_a_parity_system():
         np.testing.assert_allclose(
             ng.solve(problem, method).current_array,
             ng.solve(system, method).current_array,
-            rtol=1e-12, atol=0.0,
+            rtol=1e-12,
+            atol=0.0,
         )
 
 
@@ -211,22 +269,36 @@ def test_negf_solves_a_paired_problem_exactly():
     from_terms = ng.solve(problem, "NEGF")
     from_system = ng.solve(problem.system(), "NEGF")
     model = nambu.NambuModel(
-        problem.one_body, problem.couplings.T, problem.mu, problem.temperature,
-        np.zeros((4, 4)), np.zeros(4), device_pairing=problem.device_pairing,
+        problem.one_body,
+        problem.couplings.T,
+        problem.mu,
+        problem.temperature,
+        np.zeros((4, 4)),
+        np.zeros(4),
+        device_pairing=problem.device_pairing,
     )
     currents, _ = nambu.stationary(model)
     np.testing.assert_allclose(from_terms.current_array, currents, rtol=1e-12, atol=0.0)
-    np.testing.assert_allclose(from_system.current_array, currents, rtol=1e-10, atol=1e-16)
     np.testing.assert_allclose(
-        from_system.noise_array, from_terms.noise_array, rtol=1e-8, atol=1e-16,
+        from_system.current_array, currents, rtol=1e-10, atol=1e-16
+    )
+    np.testing.assert_allclose(
+        from_system.noise_array,
+        from_terms.noise_array,
+        rtol=1e-8,
+        atol=1e-16,
     )
     assert abs(from_terms.current_array.sum()) > 1e-3 * np.abs(currents).max()
     np.testing.assert_allclose(
-        from_terms.density, from_system.density, atol=1e-10,
+        from_terms.density,
+        from_system.density,
+        atol=1e-10,
     )
     # Every same-parity coherence is in the exact state, as Redfield keeps them.
     kept = ng.solve(problem, "Redfield", counting=False).retained_coherences
-    assert from_terms.retained_coherences == from_system.retained_coherences == kept == 4
+    assert (
+        from_terms.retained_coherences == from_system.retained_coherences == kept == 4
+    )
 
 
 def test_the_first_order_methods_converge_to_negf_on_a_paired_problem():
@@ -264,8 +336,14 @@ def test_a_large_gap_lead_is_a_pairing_term_through_solve():
     g_up = {"1": 0.5 * np.exp(0.3j), "2": 0.2}
     g_dn = {"1": -0.3, "2": 0.4 * np.exp(-0.6j)}
     normal = tuple(
-        Channel(name, mu=mu, temperature=temperature,
-                coupling={mode: 0.4 * complex(rng.normal(), rng.normal()) for mode in modes})
+        Channel(
+            name,
+            mu=mu,
+            temperature=temperature,
+            coupling={
+                mode: 0.4 * complex(rng.normal(), rng.normal()) for mode in modes
+            },
+        )
         for name, mu, temperature in (("N1", 0.3, 0.1), ("N2", -0.1, 0.07))
     )
     basis = SingleParticleBasis(modes)
@@ -273,7 +351,9 @@ def test_a_large_gap_lead_is_a_pairing_term_through_solve():
     dn = np.array([g_dn.get(mode, 0.0) for mode in basis], dtype=complex)
     projector = np.outer(up, dn) - np.outer(dn, up)
     static = Problem(
-        modes=modes, one_body=h, channels=normal,
+        modes=modes,
+        one_body=h,
+        channels=normal,
         device_pairing=-0.5 * np.exp(1j * phase) * projector,
     )
     reference = ng.solve(static, "NEGF", counting=False).current_array
@@ -281,17 +361,22 @@ def test_a_large_gap_lead_is_a_pairing_term_through_solve():
     errors = []
     for gap in (1e3, 1e4):
         lead = SuperconductingChannel(
-            ("S.a", "S.b"), mu=0.0, temperature=0.05, coupling=(g_up, g_dn),
+            ("S.a", "S.b"),
+            mu=0.0,
+            temperature=0.05,
+            coupling=(g_up, g_dn),
             delta=gap * np.exp(1j * phase),
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DegenerateSubspaceWarning)
             problem = Problem(modes=modes, one_body=h, channels=normal + (lead,))
         currents = ng.solve(problem, "NEGF", counting=False).current_array
-        errors.append(max(
-            np.abs(currents[:2] - reference).max(),
-            abs(currents[2:].sum() + reference.sum()),
-        ))
+        errors.append(
+            max(
+                np.abs(currents[:2] - reference).max(),
+                abs(currents[2:].sum() + reference.sum()),
+            )
+        )
     assert errors[1] < 1e-4
     assert 8.0 < errors[0] / errors[1] < 12.0
 
@@ -301,12 +386,17 @@ def test_a_paired_device_beside_a_superconductor_at_another_potential_is_refused
     ``mu = 0``; a superconducting channel at ``mu = 0.2`` winds against it."""
     problem = _paired_orbital()
     lead = SuperconductingChannel(
-        ("S.up", "S.dn"), mu=0.2, temperature=0.1,
-        coupling=({"up": 0.1}, {"dn": 0.1}), delta=1.0,
+        ("S.up", "S.dn"),
+        mu=0.2,
+        temperature=0.1,
+        coupling=({"up": 0.1}, {"dn": 0.1}),
+        delta=1.0,
     )
     shifted = Problem(
-        modes=problem.modes, one_body=problem.one_body,
-        channels=problem.channels + (lead,), device_pairing=problem.device_pairing,
+        modes=problem.modes,
+        one_body=problem.one_body,
+        channels=problem.channels + (lead,),
+        device_pairing=problem.device_pairing,
     )
     with pytest.raises(ng.MethodError, match="winds against it"):
         ng.solve(shifted, "NEGF", counting=False)

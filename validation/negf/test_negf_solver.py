@@ -25,21 +25,34 @@ PAULI_Y = np.array([[0.0, -1.0j], [1.0j, 0.0]], dtype=complex)
 PAULI_Z = np.array([[1.0, 0.0], [0.0, -1.0]], dtype=complex)
 
 
-def single_resonant_level(gamma_left, gamma_right, level=0.0, bias=0.0,
-                          temperature=1.0):
+def single_resonant_level(
+    gamma_left, gamma_right, level=0.0, bias=0.0, temperature=1.0
+):
     """Spinless one-level dot between two channels, in reference solver conventions."""
     return NoninteractingModel(
         hamiltonian=np.array([[level]], dtype=complex),
-        couplings=np.array([[np.sqrt(gamma_left), np.sqrt(gamma_right)]],
-                           dtype=complex),
+        couplings=np.array(
+            [[np.sqrt(gamma_left), np.sqrt(gamma_right)]], dtype=complex
+        ),
         mu=np.array([bias / 2.0, -bias / 2.0]),
         temperature=np.array([temperature, temperature]),
         lead_of_channel=np.array([0, 1]),
     )
 
 
-def spinful_double_dot(epsilon1, epsilon2, tc, b1, b2, g_left, g_right,
-                       mu_left, mu_right, temperature_left, temperature_right):
+def spinful_double_dot(
+    epsilon1,
+    epsilon2,
+    tc,
+    b1,
+    b2,
+    g_left,
+    g_right,
+    mu_left,
+    mu_right,
+    temperature_left,
+    temperature_right,
+):
     """Test fixture for a spinful DQD in the ``(1up, 1dn, 2up, 2dn)`` basis."""
     identity = np.eye(2, dtype=complex)
 
@@ -72,11 +85,13 @@ def spinful_double_dot(epsilon1, epsilon2, tc, b1, b2, g_left, g_right,
     # The DQD is expressed through the generic adapter: it is a regression
     # fixture, not a privileged NEGF model.
     model = model_from_qmeq(
-        nsingle=4, hsingle=hamiltonian, coulomb={}, nleads=4,
+        nsingle=4,
+        hsingle=hamiltonian,
+        coulomb={},
+        nleads=4,
         tleads=tleads,
         mulst=[mu_left, mu_left, mu_right, mu_right],
-        tlst=[temperature_left, temperature_left,
-              temperature_right, temperature_right],
+        tlst=[temperature_left, temperature_left, temperature_right, temperature_right],
     )
     return NoninteractingModel(
         hamiltonian=model.hamiltonian,
@@ -87,8 +102,9 @@ def spinful_double_dot(epsilon1, epsilon2, tc, b1, b2, g_left, g_right,
     ), np.array([0, 1, 0, 1])
 
 
-def interference_double_dot(flux_left=1.0, flux_right=0.5, hopping_phase=0.0,
-                            left_shift=0.0, right_shift=0.0):
+def interference_double_dot(
+    flux_left=1.0, flux_right=0.5, hopping_phase=0.0, left_shift=0.0, right_shift=0.0
+):
     """A DQD at prescribed plaquette fluxes, with an explicit gauge choice.
 
     ``Phi_alpha = a_{alpha 1} + a_{12} - a_{alpha 2}``. Given the fluxes and a
@@ -101,25 +117,25 @@ def interference_double_dot(flux_left=1.0, flux_right=0.5, hopping_phase=0.0,
     a_l1 = flux_left - a12 + a_l2
     a_r1 = flux_right - a12 + a_r2
     return spinful_double_dot(
-        epsilon1=-1.0, epsilon2=0.7,
+        epsilon1=-1.0,
+        epsilon2=0.7,
         tc=0.4 * np.exp(1j * a12),
-        b1=[0.2, 0.0, 0.5], b2=[0.0, 0.0, -0.3],
+        b1=[0.2, 0.0, 0.5],
+        b2=[0.0, 0.0, -0.3],
         g_left=np.array([0.22 * np.exp(1j * a_l1), 0.13 * np.exp(1j * a_l2)]),
         g_right=np.array([0.17 * np.exp(1j * a_r1), 0.25 * np.exp(1j * a_r2)]),
-        mu_left=3.0, mu_right=-3.0,
-        temperature_left=1.0, temperature_right=1.0,
+        mu_left=3.0,
+        mu_right=-3.0,
+        temperature_left=1.0,
+        temperature_right=1.0,
     )
 
 
 def observables(model, spin_of_channel):
     """Charge and spin current and noise at the left lead."""
     charge = cumulants(model, lead_weights(model, 0), order=2)
-    spin = cumulants(
-        model, lead_weights(model, 0, "spin", spin_of_channel), order=2
-    )
-    return np.array([
-        charge[1].real, charge[2].real, spin[1].real, spin[2].real
-    ])
+    spin = cumulants(model, lead_weights(model, 0, "spin", spin_of_channel), order=2)
+    return np.array([charge[1].real, charge[2].real, spin[1].real, spin[2].real])
 
 
 def test_qmeq_adapter_handles_an_arbitrary_noninteracting_multiterminal_dot():
@@ -132,25 +148,41 @@ def test_qmeq_adapter_handles_an_arbitrary_noninteracting_multiterminal_dot():
     """
     sparse = model_from_qmeq(
         nsingle=3,
-        hsingle={(0, 0): -0.4, (1, 1): 0.2, (2, 2): 0.8,
-                 (0, 1): 0.3j, (1, 2): -0.2 + 0.1j},
+        hsingle={
+            (0, 0): -0.4,
+            (1, 1): 0.2,
+            (2, 2): 0.8,
+            (0, 1): 0.3j,
+            (1, 2): -0.2 + 0.1j,
+        },
         coulomb={(0, 1, 1, 0): 0.0},
         nleads=3,
-        tleads={(0, 0): 0.15, (0, 1): 0.04j, (1, 1): 0.12,
-                (1, 2): -0.09j, (2, 0): 0.06, (2, 2): 0.11},
+        tleads={
+            (0, 0): 0.15,
+            (0, 1): 0.04j,
+            (1, 1): 0.12,
+            (1, 2): -0.09j,
+            (2, 0): 0.06,
+            (2, 2): 0.11,
+        },
         mulst={0: 0.7, 1: -0.5, 2: 0.1},
         tlst=[0.6, 0.8, 1.1],
     )
-    dense_hsingle = np.array([
-        [-0.4, 0.3j, 0.0],
-        [123.0, 0.2, -0.2 + 0.1j],
-        [456.0, 789.0, 0.8],
-    ])
+    dense_hsingle = np.array(
+        [
+            [-0.4, 0.3j, 0.0],
+            [123.0, 0.2, -0.2 + 0.1j],
+            [456.0, 789.0, 0.8],
+        ]
+    )
     dense = model_from_qmeq(
-        3, dense_hsingle, {}, 3,
-        np.array([[0.15, 0.04j, 0.0], [0.0, 0.12, -0.09j],
-                  [0.06, 0.0, 0.11]]),
-        [0.7, -0.5, 0.1], [0.6, 0.8, 1.1],
+        3,
+        dense_hsingle,
+        {},
+        3,
+        np.array([[0.15, 0.04j, 0.0], [0.0, 0.12, -0.09j], [0.06, 0.0, 0.11]]),
+        [0.7, -0.5, 0.1],
+        [0.6, 0.8, 1.1],
     )
     np.testing.assert_allclose(sparse.hamiltonian, dense.hamiltonian)
     np.testing.assert_allclose(sparse.couplings, dense.couplings)
@@ -158,26 +190,35 @@ def test_qmeq_adapter_handles_an_arbitrary_noninteracting_multiterminal_dot():
         sparse_current = current_analytic(sparse, lead_weights(sparse, lead))
         dense_current = current_analytic(dense, lead_weights(dense, lead))
         assert sparse_current == pytest.approx(dense_current, rel=1e-12)
-    currents = [current_analytic(sparse, lead_weights(sparse, lead))
-                for lead in range(3)]
+    currents = [
+        current_analytic(sparse, lead_weights(sparse, lead)) for lead in range(3)
+    ]
     assert sum(currents) == pytest.approx(0.0, abs=1e-12)
 
 
-@pytest.mark.parametrize("coulomb", [
-    {(0, 1, 1, 0): 0.2},
-    [[0, 1, 1, 0, 0.2]],
-    np.array([[0, 1, 1, 0, 0.2]]),
-])
+@pytest.mark.parametrize(
+    "coulomb",
+    [
+        {(0, 1, 1, 0): 0.2},
+        [[0, 1, 1, 0, 0.2]],
+        np.array([[0, 1, 1, 0, 0.2]]),
+    ],
+)
 def test_qmeq_adapter_refuses_interactions(coulomb):
     with pytest.raises(ValueError, match="non-interacting"):
         model_from_qmeq(
-            nsingle=2, hsingle={(0, 0): 0.0, (1, 1): 0.3}, coulomb=coulomb,
-            nleads=1, tleads={(0, 0): 0.1, (0, 1): 0.1}, mulst={0: 0.0},
+            nsingle=2,
+            hsingle={(0, 0): 0.0, (1, 1): 0.3},
+            coulomb=coulomb,
+            nleads=1,
+            tleads={(0, 0): 0.1, (0, 1): 0.1},
+            mulst={0: 0.0},
             tlst={0: 1.0},
         )
 
 
 # ---------------------------------------------------------------- check 1
+
 
 @pytest.mark.parametrize("flux", [0.0, 0.7, np.pi])
 def test_scattering_matrix_is_unitary(flux):
@@ -206,18 +247,18 @@ def test_unitarity_holds_for_a_rank_deficient_coupling():
         hamiltonian=np.array([[0.3, 0.2], [0.2, -0.4]], dtype=complex),
         # both channels couple to the same dot combination: one dark mode.
         couplings=np.array([[0.2, 0.15], [0.2, 0.15]], dtype=complex),
-        mu=np.array([2.0, -2.0]), temperature=np.array([1.0, 1.0]),
+        mu=np.array([2.0, -2.0]),
+        temperature=np.array([1.0, 1.0]),
         lead_of_channel=np.array([0, 1]),
     )
     identity = np.eye(2)
     for energy in np.linspace(-20.0, 20.0, 201):
         scattering = model.scattering_matrix(energy)
-        assert np.max(
-            np.abs(scattering @ scattering.conj().T - identity)
-        ) < 1e-13
+        assert np.max(np.abs(scattering @ scattering.conj().T - identity)) < 1e-13
 
 
 # ---------------------------------------------------------------- check 2
+
 
 def test_zeroth_cumulant_vanishes_and_cumulants_are_real():
     """Check 2: F(0) = 0, and the cumulants carry no imaginary part."""
@@ -254,6 +295,7 @@ def test_cumulants_do_not_depend_on_the_contour_radius(radius):
 
 # ---------------------------------------------------------------- check 3
 
+
 @pytest.mark.parametrize("gamma, bias", [(0.1, 40.0), (0.25, 60.0)])
 def test_breit_wigner_reduction_to_machine_precision(gamma, bias):
     """Check 3: exact agreement with the closed-form resonant-level result.
@@ -274,30 +316,21 @@ def test_breit_wigner_reduction_to_machine_precision(gamma, bias):
         def occupation(mu):
             x = (energy - mu) / temperature
             return (
-                np.exp(-x) / (1.0 + np.exp(-x)) if x > 0.0
-                else 1.0 / (1.0 + np.exp(x))
+                np.exp(-x) / (1.0 + np.exp(-x)) if x > 0.0 else 1.0 / (1.0 + np.exp(x))
             )
 
         f_left = occupation(bias / 2.0)
         f_right = occupation(-bias / 2.0)
-        transmission = gamma_left * gamma_right / (
-            energy**2 + (gamma / 2.0) ** 2
-        )
+        transmission = gamma_left * gamma_right / (energy**2 + (gamma / 2.0) ** 2)
         current = transmission * (f_left - f_right)
         noise = (
-            transmission * (
-                f_left * (1.0 - f_left) + f_right * (1.0 - f_right)
-            )
+            transmission * (f_left * (1.0 - f_left) + f_right * (1.0 - f_right))
             + transmission * (1.0 - transmission) * (f_left - f_right) ** 2
         )
         return current / (2.0 * np.pi), noise / (2.0 * np.pi)
 
-    exact_current = quad(
-        lambda e: integrands(e)[0], -np.inf, np.inf, epsabs=1e-14
-    )[0]
-    exact_noise = quad(
-        lambda e: integrands(e)[1], -np.inf, np.inf, epsabs=1e-14
-    )[0]
+    exact_current = quad(lambda e: integrands(e)[0], -np.inf, np.inf, epsabs=1e-14)[0]
+    exact_noise = quad(lambda e: integrands(e)[1], -np.inf, np.inf, epsabs=1e-14)[0]
 
     values = cumulants(model, np.array([1.0, 0.0]), order=2)
     assert values[1].real == pytest.approx(exact_current, rel=1e-11)
@@ -305,6 +338,7 @@ def test_breit_wigner_reduction_to_machine_precision(gamma, bias):
 
 
 # ---------------------------------------------------------------- check 4
+
 
 def test_johnson_nyquist_at_zero_bias():
     """Check 4: ``S = 2 T G`` in this convention, not ``4 T G``.
@@ -324,18 +358,23 @@ def test_johnson_nyquist_at_zero_bias():
     step = 1e-4
     weights = np.array([1.0, 0.0])
     forward = current_analytic(
-        single_resonant_level(gamma / 2, gamma / 2, bias=+step,
-                              temperature=temperature), weights
+        single_resonant_level(
+            gamma / 2, gamma / 2, bias=+step, temperature=temperature
+        ),
+        weights,
     )
     backward = current_analytic(
-        single_resonant_level(gamma / 2, gamma / 2, bias=-step,
-                              temperature=temperature), weights
+        single_resonant_level(
+            gamma / 2, gamma / 2, bias=-step, temperature=temperature
+        ),
+        weights,
     )
     conductance = (forward - backward) / (2.0 * step)
     assert noise == pytest.approx(2.0 * temperature * conductance, rel=1e-7)
 
 
 # ---------------------------------------------------------------- check 5
+
 
 def test_poisson_limit_gives_unit_fano_factor():
     """Check 5: at large bias and small transmission the Fano factor is 1."""
@@ -360,28 +399,24 @@ def test_symmetric_barrier_gives_one_half_fano_factor():
     )
     values = cumulants(model, np.array([1.0, 0.0]), order=2)
     expected_current = gamma_left * gamma_right / (gamma_left + gamma_right)
-    expected_fano = (gamma_left**2 + gamma_right**2) / (
-        gamma_left + gamma_right
-    ) ** 2
+    expected_fano = (gamma_left**2 + gamma_right**2) / (gamma_left + gamma_right) ** 2
     assert values[1].real == pytest.approx(expected_current, rel=1e-4)
-    assert values[2].real / values[1].real == pytest.approx(
-        expected_fano, rel=1e-3
-    )
+    assert values[2].real / values[1].real == pytest.approx(expected_fano, rel=1e-3)
 
 
 # ---------------------------------------------------------------- check 6
 
+
 @pytest.mark.parametrize(
     "hopping_phase, left_shift, right_shift",
     [
-        (0.3, 0.0, 0.0),      # rephase dot state 1
-        (0.5, 0.5, 0.5),      # rephase dot state 2
-        (0.0, 0.4, 0.4),      # global lead phase
-        (-0.8, 0.25, -0.6),   # both dot states, independently
+        (0.3, 0.0, 0.0),  # rephase dot state 1
+        (0.5, 0.5, 0.5),  # rephase dot state 2
+        (0.0, 0.4, 0.4),  # global lead phase
+        (-0.8, 0.25, -0.6),  # both dot states, independently
     ],
 )
-def test_gauge_invariance_of_observables(hopping_phase, left_shift,
-                                        right_shift):
+def test_gauge_invariance_of_observables(hopping_phase, left_shift, right_shift):
     """Check 6a: only the plaquette fluxes may enter an observable.
 
     See ``NoninteractingModel.amplitude_matrix`` for the conjugation this pins.
@@ -393,8 +428,10 @@ def test_gauge_invariance_of_observables(hopping_phase, left_shift,
         right_shift=right_shift,
     )
     np.testing.assert_allclose(
-        observables(rotated, spin), observables(reference, spin),
-        rtol=1e-10, atol=1e-15,
+        observables(rotated, spin),
+        observables(reference, spin),
+        rtol=1e-10,
+        atol=1e-15,
     )
 
 
@@ -407,8 +444,10 @@ def test_observables_are_periodic_in_each_flux(lead):
     else:
         shifted, _ = interference_double_dot(flux_right=0.5 + 2.0 * np.pi)
     np.testing.assert_allclose(
-        observables(shifted, spin), observables(reference, spin),
-        rtol=1e-10, atol=1e-15,
+        observables(shifted, spin),
+        observables(reference, spin),
+        rtol=1e-10,
+        atol=1e-15,
     )
 
 
@@ -420,13 +459,12 @@ def test_flux_actually_changes_the_observables():
     """
     reference, spin = interference_double_dot()
     shifted, _ = interference_double_dot(flux_left=1.0 + np.pi)
-    difference = np.abs(
-        observables(shifted, spin) - observables(reference, spin)
-    )
+    difference = np.abs(observables(shifted, spin) - observables(reference, spin))
     assert np.max(difference / np.abs(observables(reference, spin))) > 0.1
 
 
 # ---------------------------------------------- convention pins (exit gate)
+
 
 def test_current_is_positive_into_the_dot_from_the_higher_potential():
     """Sign convention: currents are positive inward."""
@@ -454,20 +492,23 @@ def test_two_terminal_noise_is_symmetric_between_leads():
 def test_spin_weighting_reduces_to_the_channel_difference():
     """Spin convention: ``I^Sz = (I_up - I_down) / 2``, evaluated per channel."""
     model, spin = interference_double_dot()
-    up = np.array([
-        1.0 if (model.lead_of_channel[c] == 0 and spin[c] == 0) else 0.0
-        for c in range(model.nchannels)
-    ])
-    down = np.array([
-        1.0 if (model.lead_of_channel[c] == 0 and spin[c] == 1) else 0.0
-        for c in range(model.nchannels)
-    ])
-    spin_current = cumulants(
-        model, lead_weights(model, 0, "spin", spin), order=1
-    )[1].real
+    up = np.array(
+        [
+            1.0 if (model.lead_of_channel[c] == 0 and spin[c] == 0) else 0.0
+            for c in range(model.nchannels)
+        ]
+    )
+    down = np.array(
+        [
+            1.0 if (model.lead_of_channel[c] == 0 and spin[c] == 1) else 0.0
+            for c in range(model.nchannels)
+        ]
+    )
+    spin_current = cumulants(model, lead_weights(model, 0, "spin", spin), order=1)[
+        1
+    ].real
     expected = 0.5 * (
-        cumulants(model, up, order=1)[1].real
-        - cumulants(model, down, order=1)[1].real
+        cumulants(model, up, order=1)[1].real - cumulants(model, down, order=1)[1].real
     )
     assert spin_current == pytest.approx(expected, rel=1e-10, abs=1e-16)
 
@@ -475,12 +516,17 @@ def test_spin_weighting_reduces_to_the_channel_difference():
 def test_equilibrium_carries_no_current_at_unequal_couplings():
     """Zero bias and zero thermal bias give zero current in every channel."""
     model, spin = spinful_double_dot(
-        epsilon1=-0.5, epsilon2=0.4, tc=0.3 * np.exp(0.7j),
-        b1=[0.1, 0.0, 0.2], b2=[0.0, 0.0, -0.1],
+        epsilon1=-0.5,
+        epsilon2=0.4,
+        tc=0.3 * np.exp(0.7j),
+        b1=[0.1, 0.0, 0.2],
+        b2=[0.0, 0.0, -0.1],
         g_left=np.array([0.3, 0.1 * np.exp(0.9j)]),
         g_right=np.array([0.05, 0.4]),
-        mu_left=0.0, mu_right=0.0,
-        temperature_left=1.0, temperature_right=1.0,
+        mu_left=0.0,
+        mu_right=0.0,
+        temperature_left=1.0,
+        temperature_right=1.0,
     )
     for lead in (0, 1):
         value = cumulants(model, lead_weights(model, lead), order=1)[1].real
@@ -488,7 +534,9 @@ def test_equilibrium_carries_no_current_at_unequal_couplings():
 
 
 @pytest.mark.parametrize(
-    "gamma, level", [(0.05, 0.0), (8.0, 30.0)], ids=["weak", "broad and far"],
+    "gamma, level",
+    [(0.05, 0.0), (8.0, 30.0)],
+    ids=["weak", "broad and far"],
 )
 def test_the_transport_window_is_wide_enough(gamma, level):
     """The thermal window must not move the answer, however broad the level.
@@ -504,9 +552,11 @@ def test_the_transport_window_is_wide_enough(gamma, level):
     weights = np.array([1.0, 0.0])
     default = cumulants(model, weights, order=2)
     low, high = model.transport_window()
-    reach = 10.0 * 2.0 * gamma          # ten widths of the level
+    reach = 10.0 * 2.0 * gamma  # ten widths of the level
     widened = cumulants(
-        model, weights, order=2,
+        model,
+        weights,
+        order=2,
         window=(min(low, level - reach), max(high, level + reach)),
     )
     assert widened[1].real == pytest.approx(default[1].real, rel=1e-9, abs=1e-15)
@@ -517,7 +567,8 @@ def _thermal_bias_level(level):
     return NoninteractingModel(
         hamiltonian=np.array([[level]], dtype=complex),
         couplings=np.array([[np.sqrt(0.05), np.sqrt(0.05)]], dtype=complex),
-        mu=np.array([0.0, 0.0]), temperature=np.array([2.0, 1.0]),
+        mu=np.array([0.0, 0.0]),
+        temperature=np.array([2.0, 1.0]),
         lead_of_channel=np.array([0, 1]),
     )
 

@@ -25,6 +25,7 @@ Conventions (e = hbar = kB = 1), matching design-doc H_dot:
 The full three-component Zeeman vector is supported.  Its off-diagonal spin terms are
 ``(Bx-i By)d_up^dag d_down/2 + (Bx+i By)d_down^dag d_up/2``.
 """
+
 from __future__ import annotations
 import numpy as np
 
@@ -63,8 +64,8 @@ def _build_annihilation_ops():
     return ops
 
 
-C = _build_annihilation_ops()          # annihilation operators
-CD = [c.conj().T for c in C]           # creation operators
+C = _build_annihilation_ops()  # annihilation operators
+CD = [c.conj().T for c in C]  # creation operators
 NUM = [CD[p] @ C[p] for p in range(NMODES)]  # number operators n_p
 
 

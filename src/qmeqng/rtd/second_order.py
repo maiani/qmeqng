@@ -92,6 +92,7 @@ block out of it, so a retained coherence keeps its first-order self-energy --
 the broadening that cuts off the near-degenerate divergence. Eliminating it
 would leave the slow block with no damping at all.
 """
+
 from __future__ import annotations
 
 import math
@@ -130,15 +131,15 @@ class DiagramRows:
 
     family: diagrams.DiagramFamily
     channels: tuple[int, ...]
-    states: np.ndarray          # (n_labels, n_rows) state index per label
+    states: np.ndarray  # (n_labels, n_rows) state index per label
     amplitude_real: np.ndarray  # (n_rows,) Re of the vertex product
     amplitude_imag: np.ndarray  # (n_rows,) Im of it; nonzero only with phases
-    branch_middle: np.ndarray   # (n_rows,) p_2, broadcast for the integrals
-    x: np.ndarray               # dimensionless cut arguments
+    branch_middle: np.ndarray  # (n_rows,) p_2, broadcast for the integrals
+    x: np.ndarray  # dimensionless cut arguments
     g: np.ndarray
     y: np.ndarray
-    cut_energies: np.ndarray    # (3, n_rows) raw cut energies
-    line_mu: np.ndarray         # (2, n_rows) each line's lead chemical potential
+    cut_energies: np.ndarray  # (3, n_rows) raw cut energies
+    line_mu: np.ndarray  # (2, n_rows) each line's lead chemical potential
     line_temperature: np.ndarray  # (2, n_rows) each line's lead temperature
     line_electron_hole: np.ndarray  # (2, n_rows) eta of each line's opening vertex
     line_opening_branch: np.ndarray  # (2, n_rows) p of each line's opening vertex
@@ -252,11 +253,13 @@ def _rows_for(
     product_amplitude = product_amplitude[keep]
 
     # Rule 2: the cut energy is E_ket - E_bra for the pair standing at that cut.
-    cut_energies = np.stack([
-        energies[states[family.ket_label[cut]]]
-        - energies[states[family.bra_label[cut]]]
-        for cut in range(1, family.n_vertices)
-    ])
+    cut_energies = np.stack(
+        [
+            energies[states[family.ket_label[cut]]]
+            - energies[states[family.bra_label[cut]]]
+            for cut in range(1, family.n_vertices)
+        ]
+    )
     # The chemical-potential offset puts each line on its own lead's Fermi
     # surface; the signs are which lines cross which cut.
     signs = family.cut_mu_signs(len(channels))
@@ -266,9 +269,7 @@ def _rows_for(
     # Each line's own lead temperature. Equal to `temperature` for every line
     # unless the leads are thermally biased, which is the whole difference
     # between the two integral paths in `_evaluate`.
-    line_temperature = np.array([
-        system.temperature[channel] for channel in channels
-    ])
+    line_temperature = np.array([system.temperature[channel] for channel in channels])
     # The line's opening vertex -- its earlier one -- fixes both its eta, the
     # sign the cut offsets use, and its occupation; see `line_integrals`.
     opening = [first for first, _ in family.matching]
@@ -280,9 +281,7 @@ def _rows_for(
     )
 
     def per_row(values: np.ndarray) -> np.ndarray:
-        return np.broadcast_to(
-            values[:, None], (len(values), states.shape[1])
-        ).copy()
+        return np.broadcast_to(values[:, None], (len(values), states.shape[1])).copy()
 
     return DiagramRows(
         family=family,
@@ -361,9 +360,15 @@ def line_integrals(
         The second is ``None`` unless ``shift``.
     """
     arguments = (
-        exchange, opening_branch[1], energies[0], energies[1], energies[2],
-        electron_hole[0] * mu[0], temperature[0],
-        electron_hole[1] * mu[1], temperature[1],
+        exchange,
+        opening_branch[1],
+        energies[0],
+        energies[1],
+        energies[2],
+        electron_hole[0] * mu[0],
+        temperature[0],
+        electron_hole[1] * mu[1],
+        temperature[1],
     )
     if not shift:
         first, second = unequal_integrals.diagram_integrals(*arguments)
@@ -375,8 +380,11 @@ def line_integrals(
 
 
 def _evaluate(
-    rows: Sequence[DiagramRows], temperature: float, counting: bool,
-    unequal: bool = False, coherent: bool = False,
+    rows: Sequence[DiagramRows],
+    temperature: float,
+    counting: bool,
+    unequal: bool = False,
+    coherent: bool = False,
 ):
     """Evaluate every row's diagram value and Laplace derivative.
 
@@ -440,9 +448,9 @@ def _evaluate(
         def stack_lines(name):
             return np.concatenate([getattr(row, name) for row in selected], axis=1)
 
-        signs = np.concatenate([
-            np.full(row.size, float(row.family.sign)) for row in selected
-        ])
+        signs = np.concatenate(
+            [np.full(row.size, float(row.family.sign)) for row in selected]
+        )
         real = stack("amplitude_real")
         imaginary = stack("amplitude_imag")
 
@@ -539,13 +547,16 @@ def _add_with_inverse(
     if split.any():
         np.add.at(block, (rows[split], columns[split]), values[split])
         np.add.at(
-            block, (mirror[rows[split]], mirror[columns[split]]),
+            block,
+            (mirror[rows[split]], mirror[columns[split]]),
             partner * np.conj(values[split]),
         )
 
 
 def _energy_phases(
-    row: DiagramRows, energies: np.ndarray, n_channels: int,
+    row: DiagramRows,
+    energies: np.ndarray,
+    n_channels: int,
     outer: tuple[int, int] | None = None,
 ) -> np.ndarray:
     """``phi_c`` of every row: half its channel-``c`` vertices' ``dE_v``.
@@ -568,12 +579,12 @@ def _energy_phases(
     last = family.n_vertices - 1
     for vertex in range(family.n_vertices):
         before = (
-            family.ket_label[vertex] if family.branch[vertex] > 0
+            family.ket_label[vertex]
+            if family.branch[vertex] > 0
             else family.bra_label[vertex]
         )
         change = (
-            energies[row.states[family.created[vertex]]]
-            - energies[row.states[before]]
+            energies[row.states[family.created[vertex]]] - energies[row.states[before]]
         )
         if outer is not None and vertex == 0:
             change = outer[0] * family.branch[0] * change
@@ -584,7 +595,14 @@ def _energy_phases(
 
 
 def _add_energy_moments(
-    moments, rows, columns, weight, derivative, phases, transfer, mirror,
+    moments,
+    rows,
+    columns,
+    weight,
+    derivative,
+    phases,
+    transfer,
+    mirror,
     counting,
 ) -> None:
     """Scatter one group of rows into :class:`~qmeqng.kernel.EnergyMoments`.
@@ -599,33 +617,48 @@ def _add_energy_moments(
         _add_value(moments.first[c], rows, columns, weight * phases[c], mirror)
         if counting:
             _add_derivative(
-                moments.first_dz[c], rows, columns, derivative * phases[c],
+                moments.first_dz[c],
+                rows,
+                columns,
+                derivative * phases[c],
                 mirror,
             )
         for other in range(n_channels):
             if transfer[other]:
                 _add_value(
-                    moments.charge_energy[other, c], rows, columns,
-                    weight * transfer[other] * phases[c], mirror,
+                    moments.charge_energy[other, c],
+                    rows,
+                    columns,
+                    weight * transfer[other] * phases[c],
+                    mirror,
                 )
             if np.any(phases[other]):
                 _add_value(
-                    moments.second[c, other], rows, columns,
-                    weight * phases[c] * phases[other], mirror,
+                    moments.second[c, other],
+                    rows,
+                    columns,
+                    weight * phases[c] * phases[other],
+                    mirror,
                 )
 
 
 def _add_value(
-    block: np.ndarray, rows: np.ndarray, columns: np.ndarray,
-    values: np.ndarray, mirror: np.ndarray,
+    block: np.ndarray,
+    rows: np.ndarray,
+    columns: np.ndarray,
+    values: np.ndarray,
+    mirror: np.ndarray,
 ) -> None:
     """Scatter diagram values. The index-inverted partner is ``+conj(v)``."""
     _add_with_inverse(block, rows, columns, values, mirror, +1)
 
 
 def _add_derivative(
-    block: np.ndarray, rows: np.ndarray, columns: np.ndarray,
-    values: np.ndarray, mirror: np.ndarray,
+    block: np.ndarray,
+    rows: np.ndarray,
+    columns: np.ndarray,
+    values: np.ndarray,
+    mirror: np.ndarray,
 ) -> None:
     """Scatter Laplace derivatives. The partner is ``-conj(v)``.
 
@@ -639,7 +672,8 @@ def _add_derivative(
 
 
 def _evaluated_rows(
-    rows: Sequence[DiagramRows], values: list[np.ndarray],
+    rows: Sequence[DiagramRows],
+    values: list[np.ndarray],
     derivatives: list[np.ndarray],
 ):
     """Each row with its slice of :func:`_evaluate`'s output.
@@ -671,7 +705,8 @@ def _transfer_key(
 
 
 def _block(
-    store: dict[tuple[int, ...], np.ndarray], transfer: tuple[int, ...],
+    store: dict[tuple[int, ...], np.ndarray],
+    transfer: tuple[int, ...],
     size: int,
 ) -> np.ndarray:
     """``store[transfer]``, created as a zero ``(size, size)`` block if absent."""
@@ -734,7 +769,11 @@ def population_block(
     for family in diagrams.families(2):
         for channels in product(range(system.n_channels), repeat=2):
             built = _rows_for(
-                family, system, channels, sectors, amplitude_floor,
+                family,
+                system,
+                channels,
+                sectors,
+                amplitude_floor,
                 temperature,
             )
             if built is not None:
@@ -762,8 +801,11 @@ def population_block(
             target_rows = row.states[row_label]
             transfer = _transfer_key(row, system.n_channels, outer)
             _add_value(
-                _block(blocks, transfer, size), target_rows, columns,
-                sign * value, mirror,
+                _block(blocks, transfer, size),
+                target_rows,
+                columns,
+                sign * value,
+                mirror,
             )
             if lead_blocks is not None:
                 # Vertices are ordered from the initial (rightmost) to the
@@ -771,21 +813,30 @@ def population_block(
                 # local-conservation current identity.
                 lead = row.channels[family.line_of_vertex[-1]]
                 _add_value(
-                    lead_blocks[lead], target_rows, columns,
-                    sign * value, mirror,
+                    lead_blocks[lead],
+                    target_rows,
+                    columns,
+                    sign * value,
+                    mirror,
                 )
             _add_derivative(
-                _block(derivative_blocks, transfer, size), target_rows,
-                columns, sign * derivative, mirror,
+                _block(derivative_blocks, transfer, size),
+                target_rows,
+                columns,
+                sign * derivative,
+                mirror,
             )
             if energy_moments is not None:
                 _add_energy_moments(
-                    energy_moments, target_rows, columns, sign * value,
+                    energy_moments,
+                    target_rows,
+                    columns,
+                    sign * value,
                     sign * derivative,
-                    _energy_phases(
-                        row, system.energies, system.n_channels, outer
-                    ),
-                    transfer, mirror, counting,
+                    _energy_phases(row, system.energies, system.n_channels, outer),
+                    transfer,
+                    mirror,
+                    counting,
                 )
 
     return blocks, derivative_blocks
@@ -899,8 +950,13 @@ def coherence_blocks(
                     pinned[family.column_bra] = column_pair[1]
                 for channels in product(range(system.n_channels), repeat=2):
                     built = _rows_for(
-                        family, system, channels, sectors, amplitude_floor,
-                        temperature, pinned,
+                        family,
+                        system,
+                        channels,
+                        sectors,
+                        amplitude_floor,
+                        temperature,
+                        pinned,
                     )
                     if built is not None:
                         rows.append(built)
@@ -909,7 +965,11 @@ def coherence_blocks(
         return blocks, derivative_blocks
 
     values, derivatives = _evaluate(
-        rows, temperature, counting, unequal, coherent=True,
+        rows,
+        temperature,
+        counting,
+        unequal,
+        coherent=True,
     )
     for row, value, derivative in _evaluated_rows(rows, values, derivatives):
         family = row.family
@@ -928,14 +988,15 @@ def coherence_blocks(
         if not keep.any():
             continue
 
-        positions = np.array([
-            lookup[(int(a), int(b))]
-            for a, b in zip(row_ket[keep], row_bra[keep])
-        ])
-        columns = np.array([
-            lookup[(int(a), int(b))]
-            for a, b in zip(column_ket[keep], column_bra[keep])
-        ])
+        positions = np.array(
+            [lookup[(int(a), int(b))] for a, b in zip(row_ket[keep], row_bra[keep])]
+        )
+        columns = np.array(
+            [
+                lookup[(int(a), int(b))]
+                for a, b in zip(column_ket[keep], column_bra[keep])
+            ]
+        )
 
         transfer = _transfer_key(
             row, system.n_channels, (family.branch[0], family.branch[-1])
@@ -944,7 +1005,10 @@ def coherence_blocks(
         kept_value = sign * value[keep]
         kept_derivative = sign * derivative[keep]
         _add_value(
-            _block(blocks, transfer, size), positions, columns, kept_value,
+            _block(blocks, transfer, size),
+            positions,
+            columns,
+            kept_value,
             mirror,
         )
         if lead_blocks is not None:
@@ -952,15 +1016,23 @@ def coherence_blocks(
             _add_value(lead_blocks[lead], positions, columns, kept_value, mirror)
         if counting:
             _add_derivative(
-                _block(derivative_blocks, transfer, size), positions, columns,
-                kept_derivative, mirror,
+                _block(derivative_blocks, transfer, size),
+                positions,
+                columns,
+                kept_derivative,
+                mirror,
             )
         if energy_moments is not None:
             _add_energy_moments(
-                energy_moments, positions, columns, kept_value,
+                energy_moments,
+                positions,
+                columns,
+                kept_value,
                 kept_derivative,
                 _energy_phases(row, system.energies, system.n_channels)[:, keep],
-                transfer, mirror, counting,
+                transfer,
+                mirror,
+                counting,
             )
     return blocks, derivative_blocks
 
@@ -1055,14 +1127,15 @@ def second_order_kernel(
     # One named call per block, so that the assembly says what it is building.
     lead_blocks = (
         np.zeros((system.n_channels, basis.size, basis.size), dtype=complex)
-        if lead_resolved else None
+        if lead_resolved
+        else None
     )
     energy_moments = (
-        EnergyMoments.zeros(system.n_channels, basis.size)
-        if energy_counting else None
+        EnergyMoments.zeros(system.n_channels, basis.size) if energy_counting else None
     )
     blocks, derivative_blocks = population_block(
-        system, basis,
+        system,
+        basis,
         counting=counting,
         amplitude_floor=amplitude_floor,
         temperature=temperature,
@@ -1072,7 +1145,8 @@ def second_order_kernel(
     )
     if retained is not None and len(np.atleast_1d(retained)):
         extra, extra_derivatives = coherence_blocks(
-            system, basis,
+            system,
+            basis,
             retained=retained,
             counting=counting,
             amplitude_floor=amplitude_floor,
@@ -1082,7 +1156,8 @@ def second_order_kernel(
             energy_moments=energy_moments,
         )
         for store, source in (
-            (blocks, extra), (derivative_blocks, extra_derivatives),
+            (blocks, extra),
+            (derivative_blocks, extra_derivatives),
         ):
             for key, block in source.items():
                 if key in store:

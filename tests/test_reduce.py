@@ -7,6 +7,7 @@ when the splitting exceeds the broadening, divergent when it does not. These
 tests separate the two statements, because conflating them is what makes the
 retention threshold look like a convention.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -31,9 +32,7 @@ def test_exact_elimination_is_independent_of_the_partition(system):
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
     generator = basis.free_liouvillian(system.energies) + kernel.total
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
 
     everything = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.ELIMINATE
@@ -41,7 +40,7 @@ def test_exact_elimination_is_independent_of_the_partition(system):
     one_at_a_time = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.KEEP
     )
-    one_at_a_time[-1] = False        # eliminate a single coherence first
+    one_at_a_time[-1] = False  # eliminate a single coherence first
     partial = reduction.reduce_generator(
         generator, basis, system.energies, one_at_a_time, bare_resolvent=False
     )
@@ -51,7 +50,10 @@ def test_exact_elimination_is_independent_of_the_partition(system):
     still_to_go = np.zeros(partial.retained.size, dtype=bool)
     still_to_go[: basis.n_populations] = True
     stepwise = reduction.reduce_generator(
-        partial.generator, stepwise_basis, system.energies, still_to_go,
+        partial.generator,
+        stepwise_basis,
+        system.energies,
+        still_to_go,
         bare_resolvent=False,
     )
     all_at_once = reduction.reduce_generator(
@@ -64,9 +66,7 @@ def test_exact_elimination_is_independent_of_the_partition(system):
 def test_threshold_zero_reduces_auto_to_eliminate(system):
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     auto = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.AUTO, threshold=0.0
     )
@@ -79,9 +79,7 @@ def test_threshold_zero_reduces_auto_to_eliminate(system):
 def test_a_large_threshold_reduces_auto_to_keep(system):
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     auto = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.AUTO, threshold=1e12
     )
@@ -91,9 +89,7 @@ def test_a_large_threshold_reduces_auto_to_keep(system):
 def test_populations_are_always_retained(system):
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     for mode in reduction.MODES:
         mask = reduction.retention_mask(basis, system.energies, rates, mode=mode)
         assert np.all(mask[basis.populations])
@@ -111,14 +107,16 @@ def test_the_retained_set_is_closed_under_conjugation(system):
     """
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     mirror = basis.conjugate_permutation
     for mode in reduction.MODES:
         for threshold in (0.0, 1.0, 1e3):
             mask = reduction.retention_mask(
-                basis, system.energies, rates, mode=mode, threshold=threshold,
+                basis,
+                system.energies,
+                rates,
+                mode=mode,
+                threshold=threshold,
             )
             assert np.array_equal(mask, mask[mirror]), f"{mode} at {threshold}"
 
@@ -134,9 +132,7 @@ def test_unknown_modes_and_negative_thresholds_are_refused(system):
         )
 
 
-@pytest.mark.parametrize(
-    ("scale", "tolerance"), [(0.05, 2e-3), (0.0125, 5e-4)]
-)
+@pytest.mark.parametrize(("scale", "tolerance"), [(0.05, 2e-3), (0.0125, 5e-4)])
 def test_away_from_degeneracy_all_three_modes_agree(scale, tolerance):
     """The three modes are the same block set reduced differently, so they may
     differ only through the order-2 truncation -- at relative ``O(Gamma/dE)``.
@@ -144,9 +140,9 @@ def test_away_from_degeneracy_all_three_modes_agree(scale, tolerance):
     the statement and not just its size."""
     weak = two_levels(phases=True).at(scale)
     currents = {
-        mode: ng.solve(
-            weak, ng.RTD(order=2, coherences=mode), counting=False
-        ).current["c0"]
+        mode: ng.solve(weak, ng.RTD(order=2, coherences=mode), counting=False).current[
+            "c0"
+        ]
         for mode in reduction.MODES
     }
     values = np.array(list(currents.values()))
@@ -161,9 +157,7 @@ def test_auto_retains_exactly_the_quasi_degenerate_pairs():
     retained = {}
     for splitting in (2.0, 1e-4, 0.0):
         system = quasi_degenerate(splitting=splitting)
-        result = ng.solve(
-            system, ng.RTD(order=2, coherences="auto"), counting=False
-        )
+        result = ng.solve(system, ng.RTD(order=2, coherences="auto"), counting=False)
         retained[splitting] = result.retained_coherences
     assert retained[2.0] == 0, "a well-split pair is eliminated"
     assert retained[0.0] > 0, "a degenerate pair is retained"
@@ -190,8 +184,10 @@ def test_auto_reads_every_scale_the_bare_resolvent_drops(level, splitting, scale
         mode: ng.solve(system, ng.RTD(order=2, coherences=mode), counting=False)
         for mode in (reduction.AUTO, reduction.KEEP, reduction.ELIMINATE)
     }
-    current = {mode: result.current["L0"] + result.current["L1"]
-               for mode, result in results.items()}
+    current = {
+        mode: result.current["L0"] + result.current["L1"]
+        for mode, result in results.items()
+    }
     assert abs(current["eliminate"] / current["keep"] - 1) > 0.02, (
         f"this fixture is supposed to be where eliminating fails ({scale}); "
         "it no longer is, so the test is not testing what it says"
@@ -206,6 +202,7 @@ def test_order_one_auto_keeps_a_driven_degenerate_pair(level):
     ``"auto"`` must retain a driven, degenerate pair just as order 2 does --
     otherwise the answer depends on which basis spans the degenerate doublet,
     which only relabels the states."""
+
     def current(angle, mode):
         system = valley_doublet(level=level, splitting=0.0, basis_angle=angle)
         result = ng.solve(system, ng.RTD(order=1, coherences=mode), counting=False)
@@ -216,7 +213,10 @@ def test_order_one_auto_keeps_a_driven_degenerate_pair(level):
         "this fixture is supposed to be one where dropping the pair depends on "
         "the basis; it no longer is, so the test is not testing what it says"
     )
-    (auto, retained), (rotated, _) = current(0.0, reduction.AUTO), current(0.7, reduction.AUTO)
+    (auto, retained), (rotated, _) = (
+        current(0.0, reduction.AUTO),
+        current(0.7, reduction.AUTO),
+    )
     assert retained > 0
     assert auto == pytest.approx(current(0.0, reduction.KEEP)[0], rel=1e-12)
     assert rotated == pytest.approx(auto, rel=1e-9)
@@ -251,9 +251,7 @@ def test_bare_and_full_resolvents_agree_away_from_degeneracy():
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
     generator = basis.free_liouvillian(system.energies) + kernel.total
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     mask = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.ELIMINATE
     )
@@ -295,9 +293,7 @@ def test_reduced_kernel_stays_transfer_resolved(system):
     applies to the result unchanged."""
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     mask = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.ELIMINATE
     )
@@ -324,9 +320,7 @@ def test_the_reduced_laplace_derivative_is_imaginary_on_the_populations(system):
     """
     basis = PairBasis.from_charges(system.charges)
     kernel = first_order_kernel(system, basis)
-    rates = reduction.escape_rates(
-        kernel.total[basis.populations, basis.populations]
-    )
+    rates = reduction.escape_rates(kernel.total[basis.populations, basis.populations])
     mask = reduction.retention_mask(
         basis, system.energies, rates, mode=reduction.ELIMINATE
     )

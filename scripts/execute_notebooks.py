@@ -14,6 +14,7 @@ then executed to the end with errors allowed, and each refusal is kept as its
 one-line message rather than a traceback. Any other error aborts, and nothing is
 written.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -42,7 +43,10 @@ def _execute(notebook, allow_errors: bool) -> None:
         if cell.cell_type == "code":
             cell.outputs, cell.execution_count = [], None
     NotebookClient(
-        notebook, timeout=TIMEOUT, kernel_name="python3", allow_errors=allow_errors,
+        notebook,
+        timeout=TIMEOUT,
+        kernel_name="python3",
+        allow_errors=allow_errors,
         resources={"metadata": {"path": str(EXAMPLES)}},
     ).execute()
 
@@ -62,7 +66,9 @@ def execute(path: Path) -> str:
                 if output.get("output_type") != "error":
                     continue
                 if output["ename"] != "MethodError":
-                    raise RuntimeError(f"{path.name}: {output['ename']}: {output['evalue']}") from error
+                    raise RuntimeError(
+                        f"{path.name}: {output['ename']}: {output['evalue']}"
+                    ) from error
                 output["traceback"] = [f"{output['ename']}: {output['evalue']}"]
                 refusals += 1
         note = f", stops at {refusals} refusal{'s' if refusals != 1 else ''}"

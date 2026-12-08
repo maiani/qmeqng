@@ -26,6 +26,9 @@ jobs:
       - name: Check Python sources
         run: ruff check --output-format=github .
 
+      - name: Check Python formatting
+        run: ruff format --check .
+
   markdown:
     name: Markdown
     runs-on: ubuntu-latest

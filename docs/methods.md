@@ -144,8 +144,10 @@ by a contour integral:
 import qmeqng as ng
 
 model = ng.Hubbard(sites=("1",), spinful=True, energy=0.2, charging=0.0)
-leads = [ng.Lead("L", mu=0.3, temperature=1.0, coupling={"1": 0.2}, spinful=True),
-         ng.Lead("R", mu=-0.3, temperature=1.0, coupling={"1": 0.2}, spinful=True)]
+leads = [
+    ng.Lead("L", mu=0.3, temperature=1.0, coupling={"1": 0.2}, spinful=True),
+    ng.Lead("R", mu=-0.3, temperature=1.0, coupling={"1": 0.2}, spinful=True),
+]
 exact = ng.solve(model.wire(leads), "NEGF")
 second_order = ng.solve(model.wire(leads), "RTD2")
 ```
@@ -179,10 +181,16 @@ model [explainer:eq:largegapderived], both to the precision of the quadrature:
 ```python
 import numpy as np
 
-leads = [ng.Lead("N", mu=0.3, temperature=0.05, coupling={"1": 0.4}, spinful=True),
-         ng.Lead("S", mu=0.0, temperature=0.05, coupling={"1": 1.0}, spinful=True, delta=20.0)]
-andreev = ng.solve(model.wire(leads), "NEGF", counters=ng.counters_of(leads, spin=False))
-andreev.noise[("I_N", "I_N")] / andreev.current["I_N"]   # Normal-lead Fano factor
+leads = [
+    ng.Lead("N", mu=0.3, temperature=0.05, coupling={"1": 0.4}, spinful=True),
+    ng.Lead(
+        "S", mu=0.0, temperature=0.05, coupling={"1": 1.0}, spinful=True, delta=20.0
+    ),
+]
+andreev = ng.solve(
+    model.wire(leads), "NEGF", counters=ng.counters_of(leads, spin=False)
+)
+andreev.noise[("I_N", "I_N")] / andreev.current["I_N"]  # Normal-lead Fano factor
 ```
 
 The counting statistics are those of the normal channels, halved for the

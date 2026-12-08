@@ -40,6 +40,7 @@ here:
 an eigensystem that is already built, from a Fock-space operator or from
 arrays.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -161,7 +162,9 @@ class Problem:
             raise SystemError("one_body must be Hermitian")
         object.__setattr__(self, "one_body", 0.5 * (h + h.conj().T))
         object.__setattr__(
-            self, "device_pairing", _checked_pairing(self.device_pairing, len(modes)),
+            self,
+            "device_pairing",
+            _checked_pairing(self.device_pairing, len(modes)),
         )
 
         if not np.isfinite(self.offset):
@@ -174,7 +177,9 @@ class Problem:
         try:
             resolved = _resolve_channels(channels, FockSpace(basis))
         except FockSpaceError as error:
-            raise SystemError(f"a channel couples to an unknown mode: {error}") from None
+            raise SystemError(
+                f"a channel couples to an unknown mode: {error}"
+            ) from None
         object.__setattr__(self, "channel_names", resolved.names)
         object.__setattr__(self, "mu", resolved.mu)
         object.__setattr__(self, "temperature", resolved.temperature)
@@ -298,8 +303,11 @@ class Problem:
             If ``space`` has other modes.
         """
         return terms_operator(
-            self._checked_space(space), self.one_body, self.two_body,
-            self.offset, self.device_pairing,
+            self._checked_space(space),
+            self.one_body,
+            self.two_body,
+            self.offset,
+            self.device_pairing,
         )
 
     def space(self) -> FockSpace:
@@ -345,7 +353,7 @@ class Problem:
                 f"need {needed / 2**30:.1f} GiB (the limit is "
                 f"{MAX_FOCK_BYTES / 2**30:.0f} GiB, MAX_FOCK_BYTES in "
                 "qmeqng.problem). A non-interacting problem of this size is "
-                "solved without it by \"NEGF\"."
+                'solved without it by "NEGF".'
             )
         space = self.space()
         return System.from_hamiltonian(space, self.hamiltonian(space), self.channels)
@@ -385,9 +393,12 @@ class Problem:
         channels = []
         for entry in self.channels:
             if isinstance(entry, SuperconductingChannel):
-                channels.append(replace(
-                    entry, coupling=tuple(scaled(part) for part in entry.coupling),
-                ))
+                channels.append(
+                    replace(
+                        entry,
+                        coupling=tuple(scaled(part) for part in entry.coupling),
+                    )
+                )
             else:
                 channels.append(replace(entry, coupling=scaled(entry.coupling)))
         return replace(self, channels=tuple(channels))
@@ -402,7 +413,9 @@ class Problem:
 
 
 def quadratic_operator(
-    space: FockSpace, one_body: np.ndarray, offset: float = 0.0,
+    space: FockSpace,
+    one_body: np.ndarray,
+    offset: float = 0.0,
     pairing: np.ndarray | None = None,
 ) -> Operator:
     """``offset + sum h_pq d^dag_p d_q + (1/2) sum (Delta_pq d^dag_p d^dag_q + h.c.)``.
@@ -442,7 +455,8 @@ def quadratic_operator(
 
 
 def interaction_operator(
-    space: FockSpace, two_body: Mapping[Quartet, complex],
+    space: FockSpace,
+    two_body: Mapping[Quartet, complex],
 ) -> Operator:
     """``sum V_pqrs d^dag_p d^dag_q d_r d_s``, by mode name.
 
@@ -463,22 +477,28 @@ def interaction_operator(
 
 
 def _add_interaction(
-    matrix: np.ndarray, space: FockSpace, two_body: Mapping[Quartet, complex],
+    matrix: np.ndarray,
+    space: FockSpace,
+    two_body: Mapping[Quartet, complex],
 ) -> np.ndarray:
     """``matrix`` plus each two-body term in turn, in the order they are held."""
     creation = [space.cdag(mode).matrix for mode in space.modes]
     annihilation = [creator.conj().T for creator in creation]
     for (p, q, r, s), value in two_body.items():
         matrix = matrix + value * (
-            creation[space.position(p)] @ creation[space.position(q)]
-            @ annihilation[space.position(r)] @ annihilation[space.position(s)]
+            creation[space.position(p)]
+            @ creation[space.position(q)]
+            @ annihilation[space.position(r)]
+            @ annihilation[space.position(s)]
         )
     return matrix
 
 
 def terms_operator(
-    space: FockSpace, one_body: np.ndarray,
-    two_body: Mapping[Quartet, complex], offset: float = 0.0,
+    space: FockSpace,
+    one_body: np.ndarray,
+    two_body: Mapping[Quartet, complex],
+    offset: float = 0.0,
     pairing: np.ndarray | None = None,
 ) -> Operator:
     """The whole Hamiltonian: :func:`quadratic_operator` plus :func:`interaction_operator`.
@@ -539,7 +559,8 @@ def _breaks_structure(defect: np.ndarray, matrix: np.ndarray) -> bool:
 
 
 def _canonical_two_body(
-    terms: Mapping[Quartet, complex], modes: Sequence[str],
+    terms: Mapping[Quartet, complex],
+    modes: Sequence[str],
 ) -> dict[Quartet, complex]:
     """The two-body terms with ``p < q`` and ``r < s``, merged and checked.
 

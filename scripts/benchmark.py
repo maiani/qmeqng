@@ -27,6 +27,7 @@ comparing the two tables.
 
 Run: python3 scripts/benchmark.py [--repeats N] [--stages | --first-order]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,15 +42,15 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import qmeqng as ng                                    # noqa: E402
-from qmeqng.compat import system_from_qmeq             # noqa: E402
-from qmeqng.kernel import PairBasis                    # noqa: E402
-from qmeqng.rtd import diagrams, second_order          # noqa: E402
+import qmeqng as ng
+from qmeqng.compat import system_from_qmeq
+from qmeqng.kernel import PairBasis
+from qmeqng.rtd import diagrams, second_order
 
 # The reference second-order point: two spinful orbitals, so 4 modes, 16
 # many-body states and 4 channels. Spin-orbital order is 1up, 1dn, 2up, 2dn.
 GATE, HOPPING, BIAS, TEMPERATURE = 0.2625, 0.15, 0.08, 0.05
-ZEEMAN = 0.045         # splits the spin sectors, so no coherence is retained
+ZEEMAN = 0.045  # splits the spin sectors, so no coherence is retained
 CHARGING, INTERORBITAL = 1.0, 0.6
 # Weak enough that eliminating the same-charge coherences is a controlled step
 # rather than a marginal one -- the splitting beats the escape broadening by a
@@ -81,7 +82,11 @@ def reference_point(flux: bool) -> dict:
         tleads[lead, spin] = COUPLING[near] * (phases[0] if left else 1.0)
         tleads[lead, 2 + spin] = COUPLING[far] * (1.0 if left else phases[1])
     return dict(
-        nsingle=4, hsingle=hsingle, coulomb=coulomb, nleads=4, tleads=tleads,
+        nsingle=4,
+        hsingle=hsingle,
+        coulomb=coulomb,
+        nleads=4,
+        tleads=tleads,
         mulst={lead: (+0.5 if lead < 2 else -0.5) * BIAS for lead in range(4)},
         tlst={lead: TEMPERATURE for lead in range(4)},
     )
@@ -93,7 +98,10 @@ def diagram_rows(system) -> int:
     for family in diagrams.families(2):
         for channels in product(range(system.n_channels), repeat=2):
             rows = second_order._rows_for(
-                family, system, channels, system.charge_sectors,
+                family,
+                system,
+                channels,
+                system.charge_sectors,
                 second_order.AMPLITUDE_FLOOR_SCALE * TEMPERATURE**2,
                 float(np.min(system.temperature)),
             )
@@ -118,8 +126,12 @@ def qmeq_run(qmeq, model: dict, kerntype: str):
         # both sides compute the same second cumulant.
         extra["countingleads"] = [0, 1]
     builder = qmeq.Builder(
-        **model, dband=1.0e6, kerntype=kerntype, itype=1,
-        principal_part="digamma", **extra,
+        **model,
+        dband=1.0e6,
+        kerntype=kerntype,
+        itype=1,
+        principal_part="digamma",
+        **extra,
     )
     builder.solve()
     return np.asarray(builder.current, dtype=float)
@@ -180,13 +192,22 @@ def first_order_models():
     """
     yield "reference point, flux", system_from_qmeq(**reference_point(True))
     ring = ng.Hubbard.chain(
-        3, spinful=True, closed=True, flux=0.7, hopping=0.3, energy=-0.4,
-        zeeman=0.05, charging=1.5,
+        3,
+        spinful=True,
+        closed=True,
+        flux=0.7,
+        hopping=0.3,
+        energy=-0.4,
+        zeeman=0.05,
+        charging=1.5,
     )
-    leads = ng.biased([
-        ng.Lead("L", mu=0.0, temperature=0.2, coupling={1: 0.1}, spinful=True),
-        ng.Lead("R", mu=0.0, temperature=0.3, coupling={2: 0.08}, spinful=True),
-    ], bias=0.5)
+    leads = ng.biased(
+        [
+            ng.Lead("L", mu=0.0, temperature=0.2, coupling={1: 0.1}, spinful=True),
+            ng.Lead("R", mu=0.0, temperature=0.3, coupling={2: 0.08}, spinful=True),
+        ],
+        bias=0.5,
+    )
     yield "three-site ring, flux", ring.wire(leads).system()
 
 
@@ -222,8 +243,9 @@ def first_order_timings(repeats: int) -> int:
             lambda: ng.solve_coupling_sweep(system, SWEEP_SCALES, "RTD1"),
             repeats,
         )
-        print(f"{'RTD1 sweep':>12} {'':>13} {sweep:13.4f}s  "
-              f"({len(SWEEP_SCALES)} scales)")
+        print(
+            f"{'RTD1 sweep':>12} {'':>13} {sweep:13.4f}s  ({len(SWEEP_SCALES)} scales)"
+        )
     return 0
 
 
@@ -231,11 +253,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument(
-        "--stages", action="store_true",
+        "--stages",
+        action="store_true",
         help="print stage shares of a solve instead of the comparison",
     )
     parser.add_argument(
-        "--first-order", action="store_true",
+        "--first-order",
+        action="store_true",
         help="time the first-order methods on this package alone",
     )
     arguments = parser.parse_args()
@@ -252,7 +276,7 @@ def main() -> int:
         print("QmeQ not importable; timing this package only.\n")
 
     if qmeq is not None:
-        status = getattr(qmeq, "get_backend_status", lambda: {})()
+        status = getattr(qmeq, "get_backend_status", dict)()
         print(f"QmeQ backend: {status.get('active', 'unknown')}\n")
 
     method = ng.RTD(order=2, coherences="eliminate")
@@ -271,8 +295,7 @@ def main() -> int:
             error = np.abs(mine - theirs).max() / np.abs(theirs).max()
             print(f"  currents agree to {error:.1e} -- timings are comparable")
             if error > 1e-9:
-                print("  REFUSING to quote timings: the two solve different "
-                      "problems")
+                print("  REFUSING to quote timings: the two solve different problems")
                 return 1
 
         for counting in (False, True):

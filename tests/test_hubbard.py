@@ -4,6 +4,7 @@ They are convenience over ``System`` and ``FockSpace``, so what matters is that
 they build exactly what the long form builds -- and that the two ways a caller
 could silently double a term are refused instead.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -16,7 +17,8 @@ from qmeqng.leads import Lead, biased, counters_of
 
 def test_a_spinful_dot_builds_the_hamiltonian_the_long_form_builds():
     dot = Hubbard(
-        sites=("1", "2"), spinful=True,
+        sites=("1", "2"),
+        spinful=True,
         energy={"1": -1.2, "2": -1.0},
         hopping={("1", "2"): 0.08 + 0.03j},
         charging={"1": 4.0, "2": 4.2},
@@ -37,12 +39,8 @@ def test_a_spinful_dot_builds_the_hamiltonian_the_long_form_builds():
         expected = expected + 0.5 * (bx - 1j * by) * space.transfer(up, down)
         expected = expected + 0.5 * (bx + 1j * by) * space.transfer(down, up)
     for spin in ("up", "dn"):
-        expected = expected + (0.08 + 0.03j) * space.transfer(
-            f"1.{spin}", f"2.{spin}"
-        )
-        expected = expected + (0.08 - 0.03j) * space.transfer(
-            f"2.{spin}", f"1.{spin}"
-        )
+        expected = expected + (0.08 + 0.03j) * space.transfer(f"1.{spin}", f"2.{spin}")
+        expected = expected + (0.08 - 0.03j) * space.transfer(f"2.{spin}", f"1.{spin}")
     n1 = space.n("1.up") + space.n("1.dn")
     n2 = space.n("2.up") + space.n("2.dn")
     expected = expected + 2.5 * (n1 * n2)
@@ -90,7 +88,9 @@ def test_a_lead_that_does_not_match_the_model_is_refused(spinful):
     couple to."""
     dot = Hubbard(sites=("a",), spinful=spinful)
     matching = Lead("L", mu=0.0, temperature=0.05, coupling={"a": 0.1}, spinful=spinful)
-    other = Lead("R", mu=0.0, temperature=0.05, coupling={"a": 0.1}, spinful=not spinful)
+    other = Lead(
+        "R", mu=0.0, temperature=0.05, coupling={"a": 0.1}, spinful=not spinful
+    )
     assert dot.wire([matching]).channel_names == matching.channel_names
     with pytest.raises(ValueError, match=r"leads \['R'\] do not match"):
         dot.wire([matching, other])
@@ -101,9 +101,15 @@ def test_a_site_may_be_any_hashable_label(spinful):
     """A lattice coordinate is a site: ``str`` spells it in the mode names, and
     a lead keyed by the same label reaches exactly those modes."""
     a, b = (0, 0), (0, 1)
-    model = Hubbard(sites=(a, b), spinful=spinful, energy={a: 0.1}, hopping={(a, b): 0.2})
+    model = Hubbard(
+        sites=(a, b), spinful=spinful, energy={a: 0.1}, hopping={(a, b): 0.2}
+    )
     lead = Lead("L", mu=0.1, temperature=0.05, coupling={a: 0.1}, spinful=spinful)
-    spelled = ("(0, 0).up", "(0, 0).dn", "(0, 1).up", "(0, 1).dn") if spinful else ("(0, 0)", "(0, 1)")
+    spelled = (
+        ("(0, 0).up", "(0, 0).dn", "(0, 1).up", "(0, 1).dn")
+        if spinful
+        else ("(0, 0)", "(0, 1)")
+    )
     assert model.modes == spelled
     reached = {mode for channel in lead.channels() for mode in channel.coupling}
     assert reached == set(spelled[: 2 if spinful else 1])
@@ -117,7 +123,9 @@ def test_a_wire_numbers_its_sites_and_closes_into_a_ring():
     assert wire.sites == (1, 2, 3, 4)
     assert set(wire.hopping) == set(wire.interaction) == {(1, 2), (2, 3), (3, 4)}
     ring = Hubbard.chain(4, spinful=False, hopping=0.3, interaction=0.5, closed=True)
-    assert set(ring.hopping) == set(ring.interaction) == {(1, 2), (2, 3), (3, 4), (4, 1)}
+    assert (
+        set(ring.hopping) == set(ring.interaction) == {(1, 2), (2, 3), (3, 4), (4, 1)}
+    )
     with pytest.raises(ValueError, match="at least three sites"):
         Hubbard.chain(2, spinful=False, hopping=0.3, closed=True)
     with pytest.raises(ValueError, match="needs a closed wire"):
@@ -130,7 +138,9 @@ def test_a_threaded_ring_has_the_levels_its_flux_predicts(n_sites, flux):
     """The hopping product round ``1 -> ... -> n -> 1`` is ``t^n e^{i flux}``,
     and the one-electron levels are ``eps + 2 t cos((2 pi m + flux) / n)``."""
     t, eps = 0.3, -0.2
-    ring = Hubbard.chain(n_sites, spinful=False, hopping=t, energy=eps, closed=True, flux=flux)
+    ring = Hubbard.chain(
+        n_sites, spinful=False, hopping=t, energy=eps, closed=True, flux=flux
+    )
     loop = [*zip(range(1, n_sites), range(2, n_sites + 1)), (n_sites, 1)]
     assert np.prod([ring.hopping[bond] for bond in loop]) == pytest.approx(
         t**n_sites * np.exp(1j * flux), abs=1e-14
@@ -160,7 +170,9 @@ def test_a_three_terminal_ring_is_nonreciprocal_as_a_field_requires():
     level = eps + 2 * t * np.cos((2 * np.pi + flux) / 6)
 
     def conductances(flux):
-        ring = Hubbard.chain(6, spinful=False, hopping=t, energy=eps, closed=True, flux=flux)
+        ring = Hubbard.chain(
+            6, spinful=False, hopping=t, energy=eps, closed=True, flux=flux
+        )
         return _conductances(ring, contacts, energy=level)
 
     forward, backward = conductances(flux), conductances(-flux)
@@ -175,9 +187,13 @@ def test_spreading_the_flux_is_a_gauge_choice_only_for_single_site_contacts():
     that each touch one site, and disagree once a lead touches two: it closes a
     smaller loop, which the two placements thread differently."""
     flux, t = 1.1, 0.3
-    spread = Hubbard.chain(4, spinful=False, hopping=t, energy=0.02, closed=True, flux=flux)
+    spread = Hubbard.chain(
+        4, spinful=False, hopping=t, energy=0.02, closed=True, flux=flux
+    )
     closing = Hubbard(
-        sites=(1, 2, 3, 4), spinful=False, energy=0.02,
+        sites=(1, 2, 3, 4),
+        spinful=False,
+        energy=0.02,
         hopping={(1, 2): t, (2, 3): t, (3, 4): t, (4, 1): t * np.exp(1j * flux)},
     )
     single = {"A": {1: 0.4}, "B": {3: 0.4}}
@@ -185,9 +201,13 @@ def test_spreading_the_flux_is_a_gauge_choice_only_for_single_site_contacts():
         _conductances(closing, single)["A"]["B"], abs=1e-12
     )
     bridged = {"A": {1: 0.4, 2: 0.4}, "B": {3: 0.4}}
-    assert abs(
-        _conductances(spread, bridged)["A"]["B"] - _conductances(closing, bridged)["A"]["B"]
-    ) > 1e-3
+    assert (
+        abs(
+            _conductances(spread, bridged)["A"]["B"]
+            - _conductances(closing, bridged)["A"]["B"]
+        )
+        > 1e-3
+    )
 
 
 def test_scalars_broadcast_over_orbitals():
@@ -215,7 +235,9 @@ def test_listing_a_hop_twice_is_refused_rather_than_doubled():
     """The Hermitian partner is added automatically, so a second entry would
     double the term silently."""
     with pytest.raises(ValueError, match="would double the term silently"):
-        Hubbard(sites=("a", "b"), spinful=True, hopping={("a", "b"): 1.0, ("b", "a"): 1.0})
+        Hubbard(
+            sites=("a", "b"), spinful=True, hopping={("a", "b"): 1.0, ("b", "a"): 1.0}
+        )
     with pytest.raises(ValueError, match="joins a site to itself"):
         Hubbard(sites=("a",), spinful=True, hopping={("a", "a"): 1.0})
     with pytest.raises(ValueError, match="unique"):
@@ -232,21 +254,27 @@ def test_a_bad_zeeman_shape_is_refused():
         Hubbard(sites=("a",), spinful=True, zeeman={"a": (1.0, 2.0)})
 
 
-@pytest.mark.parametrize("parameters", [
-    {"zeeman": {"b": 0.1}},
-    {"charging": {"b": 1.0}},
-    {"interaction": {("a", "b"): 1.0}},
-])
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"zeeman": {"b": 0.1}},
+        {"charging": {"b": 1.0}},
+        {"interaction": {("a", "b"): 1.0}},
+    ],
+)
 def test_a_parameter_on_an_unknown_site_is_refused_at_definition(parameters):
     with pytest.raises(ValueError, match="unknown sites"):
         Hubbard(sites=("a",), spinful=True, **parameters)
 
 
-@pytest.mark.parametrize("parameters", [
-    {"energy": 0.1 + 0.2j},
-    {"charging": {"a": 1.0j}},
-    {"interaction": 0.5j},
-])
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"energy": 0.1 + 0.2j},
+        {"charging": {"a": 1.0j}},
+        {"interaction": 0.5j},
+    ],
+)
 def test_an_imaginary_energy_or_interaction_is_refused(parameters):
     with pytest.raises(ValueError, match="must be real"):
         Hubbard(sites=("a", "b"), spinful=True, **parameters)
@@ -267,7 +295,9 @@ def test_gating_shifts_every_level_together():
 
 
 def test_a_spinful_lead_is_two_channels():
-    lead = Lead("L", mu=0.2, temperature=0.05, coupling={"1": 0.3, "2": 0.1}, spinful=True)
+    lead = Lead(
+        "L", mu=0.2, temperature=0.05, coupling={"1": 0.3, "2": 0.1}, spinful=True
+    )
     channels = lead.channels()
     assert [channel.name for channel in channels] == ["L.up", "L.dn"]
     assert all(channel.mu == 0.2 for channel in channels)
@@ -328,21 +358,20 @@ def test_the_dark_mode_is_orthogonal_to_the_coupling_it_names():
     empty = np.zeros(space.dim, dtype=complex)
     empty[0] = 1.0
     norm = np.sqrt(sum(abs(value) ** 2 for value in coupling.values()))
-    bright = sum(
-        coupling[site] * space.cdag(f"{site}.up").matrix
-        for site in ("1", "2")
-    ) / norm
-    occupied = bright @ empty
-    assert occupied.conj() @ (dark.matrix @ occupied) == pytest.approx(
-        0.0, abs=1e-14
+    bright = (
+        sum(coupling[site] * space.cdag(f"{site}.up").matrix for site in ("1", "2"))
+        / norm
     )
+    occupied = bright @ empty
+    assert occupied.conj() @ (dark.matrix @ occupied) == pytest.approx(0.0, abs=1e-14)
     with pytest.raises(ValueError, match="two-dimensional space"):
         dark_mode_number(space, {"1": 1.0}, spinful=True)
 
 
 def test_the_whole_high_level_path_solves():
     dot = Hubbard(
-        sites=("1", "2"), spinful=True,
+        sites=("1", "2"),
+        spinful=True,
         energy={"1": -0.4, "2": -0.2},
         hopping={("1", "2"): 0.05},
         charging=1.5,

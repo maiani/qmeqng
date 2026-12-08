@@ -11,6 +11,7 @@ that shares with it only the scattering matrix -- with a flux, unequal
 temperatures, a bias and three channels, and at an exceptional point of
 ``h - i Gamma / 2``, where an eigenvector basis would fail.
 """
+
 import numpy as np
 import pytest
 from scipy.integrate import quad_vec
@@ -27,10 +28,10 @@ from qmeqng.negf import (
 def three_channel_ring():
     """Two levels, a flux through the hopping, three channels, all unequal."""
     return NoninteractingModel(
-        hamiltonian=np.array([[0.3, 0.2 * np.exp(0.7j)],
-                              [0.2 * np.exp(-0.7j), -0.4]]),
-        couplings=np.array([[0.5, 0.2j, 0.3 * np.exp(1.1j)],
-                            [0.1 * np.exp(-0.4j), 0.6, 0.25]]),
+        hamiltonian=np.array([[0.3, 0.2 * np.exp(0.7j)], [0.2 * np.exp(-0.7j), -0.4]]),
+        couplings=np.array(
+            [[0.5, 0.2j, 0.3 * np.exp(1.1j)], [0.1 * np.exp(-0.4j), 0.6, 0.25]]
+        ),
         mu=np.array([0.4, -0.2, 0.1]),
         temperature=np.array([0.3, 0.15, 0.5]),
         lead_of_channel=np.array([0, 1, 2]),
@@ -57,9 +58,12 @@ def exceptional_point(detuning=0.0):
 
 def _real_line(integrand, model):
     """``integrand`` over the whole real axis, broken at the model's features."""
-    points = np.concatenate([
-        model.mu, np.linalg.eigvalsh(model.hamiltonian),
-    ])
+    points = np.concatenate(
+        [
+            model.mu,
+            np.linalg.eigvalsh(model.hamiltonian),
+        ]
+    )
     edges = [-np.inf, *sorted(points), np.inf]
     return sum(
         quad_vec(integrand, low, high, epsabs=1e-14, epsrel=1e-12)[0]
@@ -69,6 +73,7 @@ def _real_line(integrand, model):
 
 def landauer_currents(model):
     """``int dE/(2 pi) E^p sum_c' |S_cc'|^2 (f_c - f_c')``, ``p = 0, 1``."""
+
     def integrand(energy):
         probability = np.abs(model.scattering_matrix(energy)) ** 2
         f = model.occupations(energy)
@@ -92,8 +97,9 @@ def lesser_integral(model):
     return _real_line(integrand, model).reshape(model.nstates, model.nstates)
 
 
-@pytest.mark.parametrize("model", [three_channel_ring(), exceptional_point()],
-                         ids=["ring", "exceptional"])
+@pytest.mark.parametrize(
+    "model", [three_channel_ring(), exceptional_point()], ids=["ring", "exceptional"]
+)
 def test_the_closed_forms_are_the_real_axis_integrals(model):
     """Currents of charge and energy, and the correlation matrix.
 
@@ -133,7 +139,9 @@ def test_the_energy_covariance_is_the_second_contour_cumulant():
             lambda energy: _cumulant_integrand(
                 model, energy, a + b * energy, 2, 0.1, 32
             )[2],
-            *model.transport_window(), epsabs=1e-13, epsrel=1e-10,
+            *model.transport_window(),
+            epsabs=1e-13,
+            epsrel=1e-10,
         )[0].real
         vector = np.concatenate([a, b])
         assert vector @ covariance @ vector == pytest.approx(contour, rel=1e-8)

@@ -5,6 +5,7 @@ hand; here it is derived from the rules, so the table becomes a test rather than
 an input. Every row of it is checked, including the row-pair labels the note
 spells out for only two of the twelve blocks.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -57,9 +58,7 @@ def test_crossing_number_distinguishes_nested_from_crossed():
     assert diagrams.crossing_number(((0, 2), (1, 3))) == 1
 
 
-@pytest.mark.parametrize(
-    ("order", "expected"), [(1, 1), (2, 16), (3, 640), (4, 37888)]
-)
+@pytest.mark.parametrize(("order", "expected"), [(1, 1), (2, 16), (3, 640), (4, 37888)])
 def test_family_counts(order, expected):
     """Order 2's count was checked independently against the block table before
     that table was deleted; the others follow from the same predicate."""
@@ -110,9 +109,7 @@ def test_paired_vertices_share_a_line_and_oppose_in_eta():
         for line, (first, second) in enumerate(family.matching):
             assert family.line_of_vertex[first] == line
             assert family.line_of_vertex[second] == line
-            assert (
-                family.electron_hole[first] == -family.electron_hole[second]
-            )
+            assert family.electron_hole[first] == -family.electron_hole[second]
 
 
 def test_outer_branches_and_the_first_line_are_fixed_by_convention():
@@ -156,9 +153,9 @@ def test_transition_labels_are_charge_adjacent():
     for family in diagrams.families(2):
         for vertex in range(family.n_vertices):
             upper, lower = family.transition(vertex)
-            assert (
-                family.label_charge[upper] - family.label_charge[lower] == 1
-            ), "a vertex joins two charge-adjacent labels, upper first"
+            assert family.label_charge[upper] - family.label_charge[lower] == 1, (
+                "a vertex joins two charge-adjacent labels, upper first"
+            )
 
 
 def test_topology_naming_is_refused_above_order_two():
@@ -177,6 +174,7 @@ def test_order_zero_is_refused():
 # `families` closes every diagram onto a population, which is what makes it the
 # dd block. `coherence_families` relaxes that at one end or both, and these
 # tests pin the bookkeeping the relaxation has to preserve.
+
 
 def test_a_coherence_pair_always_has_equal_charges():
     """The invariant that says the label bookkeeping is right.

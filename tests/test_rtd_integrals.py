@@ -8,6 +8,7 @@ reliable check is numerical continuity: evaluate the generic form at
 is for -- and it is what showed the note's [explainer:eq:Ddeg3] to carry the
 wrong sign on its ``f(x) phi'(x)`` term.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -150,10 +151,12 @@ def test_the_series_reach_is_a_convergence_parameter_not_a_convention():
         values = []
         for reach in (1e-2, 1e-3, 1e-4):
             integrals.SERIES_REACH = reach
-            values.append([
-                _scalar(family(1.0, x, g, y))
-                for family in (integrals.direct, integrals.exchange)
-            ])
+            values.append(
+                [
+                    _scalar(family(1.0, x, g, y))
+                    for family in (integrals.direct, integrals.exchange)
+                ]
+            )
         assert np.allclose(values, values[0], rtol=0, atol=0)
     finally:
         integrals.SERIES_REACH = saved
@@ -198,7 +201,8 @@ def test_the_closed_forms_are_accurate_near_the_singular_sets(label, family, app
         x, g, y = mp.mpf(x), mp.mpf(g), mp.mpf(y)
         if family is integrals.direct:
             return (
-                (fermi(x) + bose(g)) * phi(g - x) - (fermi(y) + bose(g)) * phi(g - y)
+                (fermi(x) + bose(g)) * phi(g - x)
+                - (fermi(y) + bose(g)) * phi(g - y)
                 - (bose(g) + mp.mpf(1) / 2) * (phi(x) - phi(y))
                 + (phi(x) - phi(y)) / 2
             ) / (x - y)
@@ -211,7 +215,12 @@ def test_the_closed_forms_are_accurate_near_the_singular_sets(label, family, app
         arguments = approach(distance)
         want = float(reference(*arguments))
         got = _scalar(family(1.0, *[np.array([a]) for a in arguments]))
-        assert abs(got - want) <= 1e-12 * max(abs(want), 1e-3), (label, distance, got, want)
+        assert abs(got - want) <= 1e-12 * max(abs(want), 1e-3), (
+            label,
+            distance,
+            got,
+            want,
+        )
 
 
 @pytest.mark.parametrize(("label", "family", "approach"), NEAR_SINGULAR)
@@ -221,18 +230,25 @@ def test_the_series_and_the_direct_quotient_meet_at_the_reach(label, family, app
     The two points straddle the reach by a relative 1e-12, so that the change
     of the function between them is below the tolerance.
     """
-    below = _scalar(family(1.0, *[np.array([a]) for a in approach(REACH * (1 - 1e-12))]))
-    above = _scalar(family(1.0, *[np.array([a]) for a in approach(REACH * (1 + 1e-12))]))
+    below = _scalar(
+        family(1.0, *[np.array([a]) for a in approach(REACH * (1 - 1e-12))])
+    )
+    above = _scalar(
+        family(1.0, *[np.array([a]) for a in approach(REACH * (1 + 1e-12))])
+    )
     assert abs(below - above) <= 1e-12 * max(abs(below), 1e-3), (label, below, above)
 
 
 @pytest.mark.parametrize(("label", "family", "approach"), NEAR_SINGULAR)
-def test_the_derivative_on_each_singular_set_is_that_of_the_function(label, family, approach):
+def test_the_derivative_on_each_singular_set_is_that_of_the_function(
+    label, family, approach
+):
     """A dual differentiates the expression that runs, and the uniform shift moves
     ``g`` off ``g = 0`` and ``g - x - y`` off zero. On each singular set the tangent
     must match a central difference that steps off it."""
     with_shift = (
-        integrals.direct_with_shift if family is integrals.direct
+        integrals.direct_with_shift
+        if family is integrals.direct
         else integrals.exchange_with_shift
     )
     x, g, y = (np.array([a]) for a in approach(0.0))

@@ -21,6 +21,7 @@ so the currents can differ in the eleventh digit with neither route being wrong.
 orders below anything physical; a failure here is a defect in the reuse, not a
 conditioning surprise.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -91,8 +92,7 @@ def test_a_sweep_reproduces_solving_each_point(reference, method):
         warnings.simplefilter("ignore")
         swept = solve_coupling_sweep(reference, SCALES, method)
         direct = [
-            ng.solve(reference.with_coupling_scale(scale), method)
-            for scale in SCALES
+            ng.solve(reference.with_coupling_scale(scale), method) for scale in SCALES
         ]
     compare(swept, direct, f"{method} sweep")
 
@@ -108,8 +108,7 @@ def test_the_results_come_back_in_the_order_asked_for(reference):
         warnings.simplefilter("ignore")
         swept = solve_coupling_sweep(reference, order, "RTD2")
         direct = [
-            ng.solve(reference.with_coupling_scale(scale), "RTD2")
-            for scale in order
+            ng.solve(reference.with_coupling_scale(scale), "RTD2") for scale in order
         ]
     compare(swept, direct, "out-of-order sweep")
 
@@ -138,9 +137,7 @@ def test_a_sweep_that_crosses_a_retention_boundary_rebuilds(reference):
             "longer does, so the test is not testing what it says"
         )
         swept = solve_coupling_sweep(base, scales, method)
-        direct = [
-            ng.solve(base.with_coupling_scale(scale), method) for scale in scales
-        ]
+        direct = [ng.solve(base.with_coupling_scale(scale), method) for scale in scales]
     compare(swept, direct, "boundary-crossing sweep")
     assert [one.retained_coherences for one in swept] == [
         other.retained_coherences for other in direct
@@ -223,8 +220,7 @@ def test_the_markovian_closures_are_swept_point_by_point(reference, method):
         warnings.simplefilter("ignore")
         swept = solve_coupling_sweep(reference, SCALES, method)
         direct = [
-            ng.solve(reference.with_coupling_scale(scale), method)
-            for scale in SCALES
+            ng.solve(reference.with_coupling_scale(scale), method) for scale in SCALES
         ]
     for one, other in zip(swept, direct, strict=True):
         np.testing.assert_array_equal(one.current_array, other.current_array)

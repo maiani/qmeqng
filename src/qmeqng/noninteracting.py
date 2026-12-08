@@ -50,6 +50,7 @@ correlation matrix ``N_jk = <d_k^dagger d_j>`` of
 
 a product of commuting factors, rotated into the system's eigenbasis.
 """
+
 from __future__ import annotations
 
 import math
@@ -252,9 +253,12 @@ def nambu_model(source: System | Problem) -> nambu.NambuModel:
     m = source.n_channels
     if source.pairing is None:
         return nambu.NambuModel(
-            hamiltonian=h, couplings=couplings, mu=mu,
+            hamiltonian=h,
+            couplings=couplings,
+            mu=mu,
             temperature=np.asarray(source.temperature, dtype=float),
-            pairing=np.zeros((m, m), dtype=complex), band_offset=np.zeros(m),
+            pairing=np.zeros((m, m), dtype=complex),
+            band_offset=np.zeros(m),
             device_pairing=device_pairing,
         )
     pairing = np.asarray(source.pairing, dtype=complex)
@@ -333,8 +337,7 @@ def density_matrix(system: System, correlation: np.ndarray) -> np.ndarray:
     for k, occupation in enumerate(occupations):
         # b_k = sum_j conj(U_jk) d_j, so that <b_k^dag b_l> = n_k delta_kl.
         lowering = sum(
-            np.conj(orbitals[j, k]) * annihilation[j]
-            for j in range(space.n_modes)
+            np.conj(orbitals[j, k]) * annihilation[j] for j in range(space.n_modes)
         )
         number = lowering.conj().T @ lowering
         state = state @ (
@@ -377,7 +380,10 @@ def gaussian_state(system: System, correlation: np.ndarray) -> np.ndarray:
     majorana = []
     for mode in space.modes:
         lowering = space.c(mode).matrix
-        majorana += [lowering + lowering.conj().T, 1.0j * (lowering.conj().T - lowering)]
+        majorana += [
+            lowering + lowering.conj().T,
+            1.0j * (lowering.conj().T - lowering),
+        ]
     identity = np.eye(space.dim, dtype=complex)
     state = identity.copy()
     index = 0
@@ -385,7 +391,9 @@ def gaussian_state(system: System, correlation: np.ndarray) -> np.ndarray:
         if form[index + 1, index] == 0.0:
             index += 1
             continue
-        strength = np.clip(0.5 * (form[index, index + 1] - form[index + 1, index]), -1.0, 1.0)
+        strength = np.clip(
+            0.5 * (form[index, index + 1] - form[index + 1, index]), -1.0, 1.0
+        )
         first, second = (
             sum(orthogonal[a, column] * majorana[a] for a in range(2 * space.n_modes))
             for column in (index, index + 1)
@@ -397,7 +405,8 @@ def gaussian_state(system: System, correlation: np.ndarray) -> np.ndarray:
 
 
 def _paired_counters(
-    system: System | Problem, weights: np.ndarray,
+    system: System | Problem,
+    weights: np.ndarray,
 ) -> np.ndarray:
     """Each counter as weights on the normal channels alone.
 
@@ -411,7 +420,9 @@ def _paired_counters(
     if system.pairing is None:
         return weights
     paired = np.any(np.asarray(system.pairing) != 0.0, axis=1)
-    names = [name for name, flag in zip(system.channel_names, paired, strict=True) if flag]
+    names = [
+        name for name, flag in zip(system.channel_names, paired, strict=True) if flag
+    ]
     on_paired = weights[:, paired]
     uneven = np.ptp(on_paired, axis=1) != 0.0
     if np.any(uneven):
@@ -426,7 +437,8 @@ def _paired_counters(
 
 
 def _state(
-    source: System | Problem, correlation: np.ndarray,
+    source: System | Problem,
+    correlation: np.ndarray,
     anomalous: np.ndarray | None,
 ) -> StationaryState:
     """The Gaussian state, with its density matrix formed on first read."""
@@ -436,10 +448,12 @@ def _state(
         if anomalous is None:
             density = density_matrix(system, correlation)
         else:
-            doubled = np.block([
-                [correlation, anomalous],
-                [anomalous.conj().T, np.eye(n) - correlation.T],
-            ])
+            doubled = np.block(
+                [
+                    [correlation, anomalous],
+                    [anomalous.conj().T, np.eye(n) - correlation.T],
+                ]
+            )
             density = gaussian_state(system, doubled)
         # The first-order rates, a property of the system rather than of the
         # method, so the field means the same thing in every Result. A paired
@@ -450,17 +464,23 @@ def _state(
             return density, None
         basis = PairBasis.from_sectors(system.sectors)
         populations = PairBasis(
-            pairs=basis.pairs[:basis.n_populations],
+            pairs=basis.pairs[: basis.n_populations],
             n_populations=basis.n_populations,
         )
         return density, escape_rates(first_order_kernel(system, populations).total)
 
     if isinstance(source, Problem):
         return StationaryState(
-            problem=source, correlation=correlation, anomalous=anomalous, form=form,
+            problem=source,
+            correlation=correlation,
+            anomalous=anomalous,
+            form=form,
         )
     return StationaryState(
-        system=source, correlation=correlation, anomalous=anomalous, form=form,
+        system=source,
+        correlation=correlation,
+        anomalous=anomalous,
+        form=form,
     )
 
 
@@ -494,7 +514,8 @@ def _solve_paired(
     # Refused before the solve, which is the expensive part.
     normal_weights = (
         _paired_counters(source, weights)
-        if counting or cumulant_order is not None else None
+        if counting or cumulant_order is not None
+        else None
     )
     try:
         channel_currents, correlation = nambu.stationary(model)
@@ -507,11 +528,14 @@ def _solve_paired(
             channel_covariance = nambu.normal_covariance(model)
             covariance = normal_weights @ channel_covariance @ normal_weights.T
         if cumulant_order is not None:
-            cumulant_array = np.array([
-                np.real(nambu.cumulants(model, row, order=cumulant_order)[1:])
-                if row.size else np.zeros(cumulant_order)
-                for row in normal_weights
-            ])
+            cumulant_array = np.array(
+                [
+                    np.real(nambu.cumulants(model, row, order=cumulant_order)[1:])
+                    if row.size
+                    else np.zeros(cumulant_order)
+                    for row in normal_weights
+                ]
+            )
     n = model.nstates
     return Result(
         cumulant_array=cumulant_array,
@@ -572,7 +596,12 @@ def solve_negf(
     """
     if source.pairing is not None or not source.conserves_charge:
         return _solve_paired(
-            source, method, counters, counting, energy, cumulant_order,
+            source,
+            method,
+            counters,
+            counting,
+            energy,
+            cumulant_order,
         )
     model = single_particle_model(source)
     names, weights = counters
@@ -601,10 +630,12 @@ def solve_negf(
 
     cumulant_array = None
     if cumulant_order is not None:
-        cumulant_array = np.array([
-            np.real(negf.cumulants(model, row, order=cumulant_order)[1:])
-            for row in weights
-        ])
+        cumulant_array = np.array(
+            [
+                np.real(negf.cumulants(model, row, order=cumulant_order)[1:])
+                for row in weights
+            ]
+        )
     energy_covariance = None
     if energy and counting:
         pairs = observables.energy_counters(weights, source.mu)

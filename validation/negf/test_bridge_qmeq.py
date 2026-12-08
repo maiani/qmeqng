@@ -19,10 +19,12 @@ from qmeqng.negf import (
 
 
 def test_adapter_converts_qmeq_tunnelling_amplitudes_and_phases():
-    tleads = np.array([
-        [0.11 + 0.07j, -0.03j],
-        [0.04 - 0.02j, 0.09],
-    ])
+    tleads = np.array(
+        [
+            [0.11 + 0.07j, -0.03j],
+            [0.04 - 0.02j, 0.09],
+        ]
+    )
     model = model_from_qmeq(
         nsingle=2,
         hsingle=np.diag([-0.3, 0.4]),
@@ -63,8 +65,10 @@ def test_qmeq_conversion_converges_to_the_golden_rule():
     """
     hopping = 0.4 * np.exp(0.7j)
     unit = {
-        (0, 0): 0.2, (0, 1): 0.05 * np.exp(-0.4j),
-        (1, 0): 0.06 * np.exp(1.1j), (1, 1): 0.25,
+        (0, 0): 0.2,
+        (0, 1): 0.05 * np.exp(-0.4j),
+        (1, 0): 0.06 * np.exp(1.1j),
+        (1, 1): 0.25,
     }
     hsingle = {(0, 0): -1.0, (1, 1): -1.2, (0, 1): hopping}
     mulst, tlst = {0: 0.3, 1: -0.3}, {0: 0.8, 1: 0.8}
@@ -73,14 +77,26 @@ def test_qmeq_conversion_converges_to_the_golden_rule():
     for scale in (1.0, 0.5, 0.25, 0.125):
         tleads = {key: scale * value for key, value in unit.items()}
         builder = qmeq.Builder(
-            nsingle=2, hsingle=hsingle, coulomb={}, nleads=2, tleads=tleads,
-            mulst=mulst, tlst=tlst, dband=1.0e6, kerntype="pyPauli", itype=1,
+            nsingle=2,
+            hsingle=hsingle,
+            coulomb={},
+            nleads=2,
+            tleads=tleads,
+            mulst=mulst,
+            tlst=tlst,
+            dband=1.0e6,
+            kerntype="pyPauli",
+            itype=1,
         )
         builder.solve()
         golden = float(np.asarray(builder.current)[0])
         model = model_from_qmeq(
-            nsingle=2, hsingle=hsingle, nleads=2, tleads=tleads,
-            mulst=mulst, tlst=tlst,
+            nsingle=2,
+            hsingle=hsingle,
+            nleads=2,
+            tleads=tleads,
+            mulst=mulst,
+            tlst=tlst,
         )
         exact = float(current_analytic(model, np.array([1.0, 0.0])))
         errors.append(abs(golden - exact) / abs(golden))
@@ -146,9 +162,7 @@ def test_negf_orientation_pins_the_flux_sign():
     scales = (0.08, 0.04, 0.02, 0.01)
 
     def model(scale):
-        amplitude = np.array(
-            [[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex
-        )
+        amplitude = np.array([[0.9, 0.35], [0.4, 1.0], [0.55, 0.7]], dtype=complex)
         amplitude[0, 1] *= np.exp(0.7j)
         amplitude[1, 0] *= np.exp(-0.4j)
         amplitude[2, 1] *= np.exp(1.3j)
@@ -158,8 +172,11 @@ def test_negf_orientation_pins_the_flux_sign():
             hsingle={(0, 0): 0.35, (1, 1): -0.22, (0, 1): 0.18 + 0.11j},
             coulomb={},
             nleads=3,
-            tleads={(lead, mode): amplitude[lead, mode]
-                    for lead in range(3) for mode in range(2)},
+            tleads={
+                (lead, mode): amplitude[lead, mode]
+                for lead in range(3)
+                for mode in range(2)
+            },
             mulst={0: 0.6, 1: -0.6, 2: 0.15},
             tlst={0: 0.5, 1: 0.5, 2: 0.5},
         )
@@ -167,8 +184,7 @@ def test_negf_orientation_pins_the_flux_sign():
     errors = []
     for scale in scales:
         parameters = model(scale)
-        builder = qmeq.Builder(**parameters, dband=1e6, kerntype='pyRTD',
-                               itype=1)
+        builder = qmeq.Builder(**parameters, dband=1e6, kerntype="pyRTD", itype=1)
         builder.solve()
         exact_model = model_from_qmeq(**parameters)
         exact = current_analytic(exact_model, lead_weights(exact_model, 0))

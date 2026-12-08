@@ -40,6 +40,7 @@ number ``2^(2n - 1)``: 128 at four modes, 8192 at seven. See
 rather than an OOM kill. It is a real limit of the whole design: these kernels
 diagonalise the device exactly.
 """
+
 from __future__ import annotations
 
 from collections.abc import Hashable, Iterable, Mapping, Sequence
@@ -297,7 +298,8 @@ class FockSpace:
 
     def __init__(self, modes: Iterable[str] | SingleParticleBasis) -> None:
         self.basis = (
-            modes if isinstance(modes, SingleParticleBasis)
+            modes
+            if isinstance(modes, SingleParticleBasis)
             else SingleParticleBasis(modes)
         )
         self.modes = self.basis.modes
@@ -344,9 +346,11 @@ class FockSpace:
         operators = []
         for position in range(self.n_modes):
             factors = [
-                _PARITY if q < position else
-                _ANNIHILATE if q == position else
-                _IDENTITY2
+                _PARITY
+                if q < position
+                else _ANNIHILATE
+                if q == position
+                else _IDENTITY2
                 for q in range(self.n_modes)
             ]
             matrix = factors[0]
@@ -503,9 +507,7 @@ class FockSpace:
         numpy.ndarray
             Integer, ``(dim,)``.
         """
-        return np.array(
-            [state.bit_count() for state in range(self.dim)], dtype=int
-        )
+        return np.array([state.bit_count() for state in range(self.dim)], dtype=int)
 
     def basis_index(self, occupied: Iterable[str]) -> int:
         """Fock basis index of the state with exactly ``occupied`` filled.
@@ -560,9 +562,7 @@ class FockSpace:
             raise FockSpaceError(
                 f"symmetry must be 'charge' or 'parity', not {symmetry!r}"
             )
-        return {
-            int(label): np.flatnonzero(labels == label) for label in range(count)
-        }
+        return {int(label): np.flatnonzero(labels == label) for label in range(count)}
 
     # -- convenience for the common single-particle + Coulomb form ---------
     def quadratic(self, terms: Mapping[tuple[str, str], complex]) -> Operator:
@@ -593,9 +593,7 @@ class FockSpace:
             )
         return Operator(self, total)
 
-    def density_density(
-        self, terms: Mapping[tuple[str, str], float]
-    ) -> Operator:
+    def density_density(self, terms: Mapping[tuple[str, str], float]) -> Operator:
         """``sum U_pq n_p n_q`` from a mapping of mode-name pairs.
 
         Each pair is counted once, in the order given, so ``{("1up", "1dn"): U}``
@@ -617,9 +615,7 @@ class FockSpace:
         for (first, second), value in terms.items():
             if value == 0.0:
                 continue
-            total += float(value) * (
-                self.n(first).matrix @ self.n(second).matrix
-            )
+            total += float(value) * (self.n(first).matrix @ self.n(second).matrix)
         return Operator(self, total)
 
 

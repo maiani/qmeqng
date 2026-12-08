@@ -63,6 +63,7 @@ pole prescription retains it without re-expanding the final cumulant.
 The band edge enters every principal value of a single occupation as the same
 ``ln D``, and cancels between the two vertex orderings; it is dropped here.
 """
+
 from __future__ import annotations
 
 import math
@@ -102,9 +103,7 @@ _ARRANGEMENTS = {
 
 
 def _occupation(system: System, channel: int, energy: np.ndarray) -> np.ndarray:
-    return specfunc.fermi(
-        (energy - system.mu[channel]) / system.temperature[channel]
-    )
+    return specfunc.fermi((energy - system.mu[channel]) / system.temperature[channel])
 
 
 def _principal_value(system: System, channel: int, energy: np.ndarray) -> np.ndarray:
@@ -115,7 +114,10 @@ def _principal_value(system: System, channel: int, energy: np.ndarray) -> np.nda
 
 
 def _product_principal_value(
-    system: System, x: int, y: int, energy: np.ndarray,
+    system: System,
+    x: int,
+    y: int,
+    energy: np.ndarray,
 ) -> np.ndarray:
     """``P int dw f_x f_y / (w - E) + ln D``.
 
@@ -134,20 +136,29 @@ def _product_principal_value(
 
     scale = max(float(system.temperature[x]), float(system.temperature[y]))
     reach = (
-        _REACH * scale + float(np.max(np.abs(energy)))
-        + abs(float(system.mu[x])) + abs(float(system.mu[y]))
+        _REACH * scale
+        + float(np.max(np.abs(energy)))
+        + abs(float(system.mu[x]))
+        + abs(float(system.mu[y]))
     )
     tail, _ = quad_vec(integrand, 0.0, reach, epsabs=_EPSABS, epsrel=_EPSREL)
     return _principal_value(system, y, energy) - tail
 
 
 def _cached_product(
-    system: System, x: int, y: int, energy: np.ndarray, products: dict,
+    system: System,
+    x: int,
+    y: int,
+    energy: np.ndarray,
+    products: dict,
 ) -> np.ndarray:
     # Equivalent spin channels share the same thermodynamic quadrature.
     key = (
-        float(system.mu[x]), float(system.temperature[x]),
-        float(system.mu[y]), float(system.temperature[y]), energy.tobytes(),
+        float(system.mu[x]),
+        float(system.temperature[x]),
+        float(system.mu[y]),
+        float(system.temperature[y]),
+        energy.tobytes(),
     )
     if key not in products:
         products[key] = _product_principal_value(system, x, y, energy)
@@ -155,7 +166,12 @@ def _cached_product(
 
 
 def _half_line(
-    system: System, x: int, y: int, branch: str, energy: np.ndarray, after: bool,
+    system: System,
+    x: int,
+    y: int,
+    branch: str,
+    energy: np.ndarray,
+    after: bool,
     products: dict,
 ) -> np.ndarray:
     """``int_0^inf dtau e^{-i E tau} G(+-tau)`` of one component, per kappa/2.
@@ -169,7 +185,8 @@ def _half_line(
     (c_x, c_y, c_xy), (spike_after, spike_before) = _COMPOSITE[branch]
     point = -energy if after else energy
     value = (
-        c_x * _occupation(system, x, point) + c_y * _occupation(system, y, point)
+        c_x * _occupation(system, x, point)
+        + c_y * _occupation(system, y, point)
         + c_xy * _occupation(system, x, point) * _occupation(system, y, point)
     )
     principal = (
@@ -183,7 +200,9 @@ def _half_line(
 
 
 def _dressed(
-    operator: np.ndarray, energies: np.ndarray, weight,
+    operator: np.ndarray,
+    energies: np.ndarray,
+    weight,
 ) -> np.ndarray:
     """``operator`` times ``weight(E_row - E_col)`` on its nonzero entries."""
     rows, columns = np.nonzero(operator)
@@ -195,8 +214,11 @@ def _dressed(
 
 
 def _term(
-    basis: PairBasis, sides: tuple[str, str], sign: float,
-    later: np.ndarray, earlier: np.ndarray,
+    basis: PairBasis,
+    sides: tuple[str, str],
+    sign: float,
+    later: np.ndarray,
+    earlier: np.ndarray,
 ) -> np.ndarray:
     """One of the four arrangements of a later and an earlier vertex."""
     identity = np.eye(later.shape[0], dtype=complex)
@@ -220,9 +242,12 @@ def _moved(operator: np.ndarray, side: str, table: np.ndarray) -> np.ndarray:
 
 
 def _phase_weighted(
-    basis: PairBasis, sides: tuple[str, str], sign: float,
+    basis: PairBasis,
+    sides: tuple[str, str],
+    sign: float,
     vertices: tuple[tuple[np.ndarray, int], tuple[np.ndarray, int]],
-    channel: int, table: np.ndarray,
+    channel: int,
+    table: np.ndarray,
 ) -> np.ndarray:
     """``i`` times the term weighted by half of ``table``'s change at ``channel``'s vertices.
 
@@ -277,14 +302,20 @@ def _free_contact_noise(system: System) -> np.ndarray:
                         _occupation(system, x, np.array(w))
                         * (1.0 - _occupation(system, y, np.array(w)))
                     ),
-                    low, high, epsabs=_EPSABS, epsrel=_EPSREL, limit=400,
+                    low,
+                    high,
+                    epsabs=_EPSABS,
+                    epsrel=_EPSREL,
+                    limit=400,
                 )[0] / (2.0 * math.pi)
     correlation = np.einsum("axy,byx,xy->ab", kappa, kappa, occupied_empty)
     return np.real(0.5 * (correlation + correlation.T))
 
 
 def contact_moments(
-    system: System, basis: PairBasis, retained: np.ndarray | None = None,
+    system: System,
+    basis: PairBasis,
+    retained: np.ndarray | None = None,
 ) -> EnergyMoments:
     """What the contact term adds to the energy moments, on ``basis``.
 
@@ -317,8 +348,9 @@ def contact_moments(
     """
     n_channels = system.n_channels
     derivative_trace = _contact_derivative_trace(system, basis)
-    moments = replace(EnergyMoments.zeros(n_channels, basis.size),
-                      contact_dz_trace=derivative_trace)
+    moments = replace(
+        EnergyMoments.zeros(n_channels, basis.size), contact_dz_trace=derivative_trace
+    )
     energies = np.asarray(system.energies, dtype=float)
     charges = np.asarray(system.charges, dtype=float)
     products: dict = {}
@@ -329,19 +361,22 @@ def contact_moments(
             # Later vertex raising from x, earlier lowering into y; then the
             # reverse, with the component's branches swapped.
             for later, earlier, later_lead, earlier_lead, after in (
-                (raising, lowering, x, y, True), (lowering, raising, y, x, False),
+                (raising, lowering, x, y, True),
+                (lowering, raising, y, x, False),
             ):
-                for branches, (later_side, earlier_side, sign, epsilon) in (
-                    _ARRANGEMENTS.items()
-                ):
+                for branches, (
+                    later_side,
+                    earlier_side,
+                    sign,
+                    epsilon,
+                ) in _ARRANGEMENTS.items():
                     component = branches if after else branches[::-1]
                     # Y~_rc = Y_rc (+-i) epsilon (kappa/2) int_0^inf dtau
                     # e^{-i E tau} G(+-tau) at E = E_r - E_c, the upper signs
                     # for ``after``; M_C gains i times each arrangement.
                     factor = (1j if after else -1j) * epsilon * 0.5 * kappa
 
-                    def weight(energy, component=component, factor=factor,
-                               after=after):
+                    def weight(energy, component=component, factor=factor, after=after):
                         return factor * _half_line(
                             system, x, y, component, energy, after, products
                         )
@@ -420,8 +455,13 @@ def _contact_derivative_trace(system: System, basis: PairBasis) -> np.ndarray:
             lower = rx[:, a] * ry[:, b].conj()
             upper = rx[b, :].T * ry[a, :].conj().T
             # -1/2 from the two tunnel commutators; -i for stored orientation.
-            result[counted] += 0.5j * kappa * np.sum(
-                lower * (lower_minus[x] + lower_plus[y])
-                + upper * (upper_minus[x] + upper_plus[y]), axis=0,
+            result[counted] += (
+                0.5j
+                * kappa
+                * np.sum(
+                    lower * (lower_minus[x] + lower_plus[y])
+                    + upper * (upper_minus[x] + upper_plus[y]),
+                    axis=0,
+                )
             )
     return result

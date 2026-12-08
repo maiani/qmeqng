@@ -53,6 +53,7 @@ does not compute. It is written out at the end of this file against a helper
 that refuses, so that adding the third cumulant is all that is needed to turn
 it on.
 """
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -120,36 +121,33 @@ def coefficients(base, scale, method, step=STEP):
 
     return {
         # d^2 I_1 / dA_1^2 and the linear response of S_11
-        "L10_20": scale_second * (
-            current(0, 1, 0) - 2 * current(0, 0, 0) + current(0, -1, 0)
-        ),
-        "L20_10": 0.5 * scale_first * (
-            noise(0, 0, 1, 0) - noise(0, 0, -1, 0)
-        ),
+        "L10_20": scale_second
+        * (current(0, 1, 0) - 2 * current(0, 0, 0) + current(0, -1, 0)),
+        "L20_10": 0.5 * scale_first * (noise(0, 0, 1, 0) - noise(0, 0, -1, 0)),
         # the cross-noise response, d^2 I_1 / dA_2^2, and their partners
-        "L11_01": 0.5 * scale_first * (
-            noise(0, 1, 0, 1) - noise(0, 1, 0, -1)
+        "L11_01": 0.5 * scale_first * (noise(0, 1, 0, 1) - noise(0, 1, 0, -1)),
+        "L10_02": scale_second
+        * (current(0, 0, 1) - 2 * current(0, 0, 0) + current(0, 0, -1)),
+        "L01_11": 0.25
+        * scale_second
+        * (
+            current(1, 1, 1)
+            - current(1, 1, -1)
+            - current(1, -1, 1)
+            + current(1, -1, -1)
         ),
-        "L10_02": scale_second * (
-            current(0, 0, 1) - 2 * current(0, 0, 0) + current(0, 0, -1)
-        ),
-        "L01_11": 0.25 * scale_second * (
-            current(1, 1, 1) - current(1, 1, -1)
-            - current(1, -1, 1) + current(1, -1, -1)
-        ),
-        "L02_10": 0.5 * scale_first * (
-            noise(1, 1, 1, 0) - noise(1, 1, -1, 0)
-        ),
+        "L02_10": 0.5 * scale_first * (noise(1, 1, 1, 0) - noise(1, 1, -1, 0)),
         # the flux-odd row
-        "L20_01": 0.5 * scale_first * (
-            noise(0, 0, 0, 1) - noise(0, 0, 0, -1)
-        ),
-        "L01_20": scale_second * (
-            current(1, 1, 0) - 2 * current(1, 0, 0) + current(1, -1, 0)
-        ),
-        "L10_11": 0.25 * scale_second * (
-            current(0, 1, 1) - current(0, 1, -1)
-            - current(0, -1, 1) + current(0, -1, -1)
+        "L20_01": 0.5 * scale_first * (noise(0, 0, 0, 1) - noise(0, 0, 0, -1)),
+        "L01_20": scale_second
+        * (current(1, 1, 0) - 2 * current(1, 0, 0) + current(1, -1, 0)),
+        "L10_11": 0.25
+        * scale_second
+        * (
+            current(0, 1, 1)
+            - current(0, 1, -1)
+            - current(0, -1, 1)
+            + current(0, -1, -1)
         ),
     }
 
@@ -163,7 +161,9 @@ def symmetrised(scale, method, step=STEP):
     forward = coefficients(equilibrium(), scale, method, step)
     backward = coefficients(
         equilibrium(time_reversed(three_leads(temperature=TEMPERATURE))),
-        scale, method, step,
+        scale,
+        method,
+        step,
     )
     even = {key: forward[key] + backward[key] for key in forward}
     odd = {key: forward[key] - backward[key] for key in forward}
@@ -182,6 +182,7 @@ def residuals(even, odd):
 
 # -- first order: exact, up to the difference quotient ------------------------
 
+
 def test_the_first_order_kernel_satisfies_the_relations_exactly():
     """A classical Markov jump process obeying local detailed balance has an
     exact fluctuation theorem, so these are identities for it.
@@ -198,9 +199,11 @@ def test_the_first_order_kernel_satisfies_the_relations_exactly():
         }
     for key in fine[STEP]:
         coarse, medium, fine_value = (
-            fine[4 * STEP][key], fine[2 * STEP][key], fine[STEP][key]
+            fine[4 * STEP][key],
+            fine[2 * STEP][key],
+            fine[STEP][key],
         )
-        if fine_value < 1e-8:             # Eq. (26) at first order: 0 = 0
+        if fine_value < 1e-8:  # Eq. (26) at first order: 0 = 0
             continue
         assert 3.0 < coarse / medium < 5.0, (key, coarse, medium)
         assert 3.0 < medium / fine_value < 5.0, (key, medium, fine_value)
@@ -301,6 +304,7 @@ def test_the_relations_are_not_satisfied_by_accident():
 
 # -- what is not there yet ----------------------------------------------------
 
+
 def third_cumulant(system, method, counters):
     """``<<I^3>>``, the equilibrium skewness of [SaitoUtsumi2008, Eq. (27)].
 
@@ -320,8 +324,11 @@ def third_cumulant(system, method, counters):
     )
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True,
-                   reason="no third cumulant; see third_cumulant's docstring")
+@pytest.mark.xfail(
+    raises=NotImplementedError,
+    strict=True,
+    reason="no third cumulant; see third_cumulant's docstring",
+)
 def test_the_equilibrium_skewness_relation():
     """Eq. (27): ``L^{30}_{00,+} = 0`` and ``L^{10}_{20,-} = L^{30}_{00,-}/6``.
 
@@ -335,9 +342,9 @@ def test_the_equilibrium_skewness_relation():
     counters = {"I": {"c0": 1.0}}
     forward = third_cumulant(equilibrium().at(scale), "RTD2", counters)
     backward = third_cumulant(
-        equilibrium(time_reversed(three_leads(temperature=TEMPERATURE)))
-        .at(scale),
-        "RTD2", counters,
+        equilibrium(time_reversed(three_leads(temperature=TEMPERATURE))).at(scale),
+        "RTD2",
+        counters,
     )
     even = forward + backward
     odd = forward - backward

@@ -86,6 +86,7 @@ switched off by a flag. Only the sandwich terms transfer charge
 [explainer:eq:tiltedgksl]; the anticommutator halves and the commutator carry
 zero transfer.
 """
+
 from __future__ import annotations
 
 import math
@@ -154,25 +155,33 @@ def ule_shift_correction(first: float, second: float) -> float:
         return 0.0
 
     def numerator(value: float) -> float:
-        return 0.5 * (math.sqrt(float(expit(value-first)))
-                      - math.sqrt(float(expit(value-second)))) ** 2
+        return (
+            0.5
+            * (
+                math.sqrt(float(expit(value - first)))
+                - math.sqrt(float(expit(value - second)))
+            )
+            ** 2
+        )
 
-    reach = max(400.0, abs(first)+80.0, abs(second)+80.0)
+    reach = max(400.0, abs(first) + 80.0, abs(second) + 80.0)
     points: list[float] = []
     for value in sorted(abs(x) for x in (first, second) if abs(x) > 1e-13):
         if not points or value - points[-1] > BREAKPOINT_TOLERANCE * max(1.0, value):
             points.append(value)
     result, _ = quad(
-        lambda value: (numerator(value)-numerator(-value))/value,
-        1.0e-13, reach, points=points or None,
-        limit=400, epsabs=1.0e-13, epsrel=1.0e-11,
+        lambda value: (numerator(value) - numerator(-value)) / value,
+        1.0e-13,
+        reach,
+        points=points or None,
+        limit=400,
+        epsabs=1.0e-13,
+        epsrel=1.0e-11,
     )
     return float(result)
 
 
-def bohr_groups(
-    frequencies: np.ndarray, tolerance: float
-) -> list[np.ndarray]:
+def bohr_groups(frequencies: np.ndarray, tolerance: float) -> list[np.ndarray]:
     """Indices of transitions sharing a Bohr frequency, within ``tolerance``.
 
     Parameters
@@ -190,9 +199,7 @@ def bohr_groups(
     order = np.argsort(frequencies)
     groups: list[list[int]] = []
     for index in order:
-        if groups and abs(
-            frequencies[index] - frequencies[groups[-1][0]]
-        ) <= tolerance:
+        if groups and abs(frequencies[index] - frequencies[groups[-1][0]]) <= tolerance:
             groups[-1].append(int(index))
         else:
             groups.append([int(index)])
@@ -240,17 +247,15 @@ def jump_operators(
             (np.sqrt(1.0 - occupation), -1, True),
         )
         selections = (
-            bohr_groups(transitions, BOHR_TOLERANCE * float(
-                system.temperature[channel]
-            ))
+            bohr_groups(
+                transitions, BOHR_TOLERANCE * float(system.temperature[channel])
+            )
             if secular
             else [np.arange(rows.size)]
         )
         for weight, transfer, conjugate in families:
             for selection in selections:
-                operator = np.zeros(
-                    (system.n_states, system.n_states), dtype=complex
-                )
+                operator = np.zeros((system.n_states, system.n_states), dtype=complex)
                 value = weight[selection] * amplitude[selection]
                 if conjugate:
                     operator[columns[selection], rows[selection]] = np.conj(value)
@@ -330,8 +335,11 @@ def lamb_shift(system: System, weight: str) -> np.ndarray:
             mean = -0.5 * float(specfunc.phi(first) + specfunc.phi(second))
             if weight == "arithmetic":
                 return mean
-            return mean + (ule_shift_correction(-first, -second) if lower
-                           else ule_shift_correction(first, second))
+            return mean + (
+                ule_shift_correction(-first, -second)
+                if lower
+                else ule_shift_correction(first, second)
+            )
 
         for label, states in members.items():
             lower = members.get(sectors.below(label), empty)
@@ -411,10 +419,7 @@ def gkls_kernel(
 
     accumulate(
         zero,
-        -1j * (
-            basis.left_multiply(hamiltonian)
-            - basis.right_multiply(hamiltonian)
-        ),
+        -1j * (basis.left_multiply(hamiltonian) - basis.right_multiply(hamiltonian)),
     )
     for operator, channel, transfer in jump_operators(system, secular=secular):
         product = operator.conj().T @ operator
@@ -423,9 +428,7 @@ def gkls_kernel(
         accumulate(tuple(key), basis.superoperator(operator, operator.conj().T))
         accumulate(
             zero,
-            -0.5 * (
-                basis.left_multiply(product) + basis.right_multiply(product)
-            ),
+            -0.5 * (basis.left_multiply(product) + basis.right_multiply(product)),
         )
     return Kernel(
         basis=basis, blocks=blocks, derivatives={}, n_channels=system.n_channels
@@ -475,18 +478,18 @@ def solve_gkls(
 
     names, weights = counters
     if counting:
-        currents, covariance = observables.cumulants(
-            kernel, generator, state, weights
-        )
+        currents, covariance = observables.cumulants(kernel, generator, state, weights)
     else:
-        currents = np.array([
-            observables.current(kernel, generator, state, row) for row in weights
-        ])
+        currents = np.array(
+            [observables.current(kernel, generator, state, row) for row in weights]
+        )
         covariance = None
 
-    energies, heats = observables.energy_and_heat(
-        kernel, state, weights, system
-    ) if energy else (None, None)
+    energies, heats = (
+        observables.energy_and_heat(kernel, state, weights, system)
+        if energy
+        else (None, None)
+    )
 
     density = basis.unpack(state, system.n_states)
     density = 0.5 * (density + density.conj().T)
@@ -504,17 +507,24 @@ def solve_gkls(
         dropped, dropped_weight = dropped_coherence_weight(system, rates, kept)
     energy_covariance = None
     if energy and counting:
-        pinned = replace(kernel, energy_moments=observables.pinned_energy_moments(
-            kernel, system.energies,
-        ))
+        pinned = replace(
+            kernel,
+            energy_moments=observables.pinned_energy_moments(
+                kernel,
+                system.energies,
+            ),
+        )
         _, energy_covariance = observables.device_energy_covariance(
-            pinned, generator, state,
+            pinned,
+            generator,
+            state,
             observables.energy_counters(weights, system.mu),
         )
     return Result(
         energy_covariance_array=energy_covariance,
         cumulant_array=(
-            None if cumulant_order is None
+            None
+            if cumulant_order is None
             else observables.higher_cumulants(kernel, weights, cumulant_order)
         ),
         energy_array=energies,

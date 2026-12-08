@@ -13,6 +13,7 @@ Prose cannot be kept in sync by intention. The blocks of one page share a
 namespace and run in order, so a page reads as one script.
 
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -92,7 +93,7 @@ def test_every_documented_example_runs(page):
     for number, source in enumerate(blocks(page), start=1):
         try:
             exec(compile(source, f"{page.name}#{number}", "exec"), namespace)
-        except Exception as error:  # noqa: BLE001 -- re-raised with context
+        except Exception as error:
             raise AssertionError(
                 f"{page.relative_to(ROOT)} block {number} failed: "
                 f"{type(error).__name__}: {error}\n\n{source}"
@@ -104,13 +105,15 @@ def test_every_documented_example_runs(page):
 )
 def test_every_qualified_name_in_the_docs_exists(page):
     """``ng.Foo`` in prose or in code must resolve on the package."""
-    missing = sorted({
-        name for name in QUALIFIED.findall(page.read_text())
-        if not hasattr(qmeqng, name) and not _is_submodule(name)
-    })
+    missing = sorted(
+        {
+            name
+            for name in QUALIFIED.findall(page.read_text())
+            if not hasattr(qmeqng, name) and not _is_submodule(name)
+        }
+    )
     assert not missing, (
-        f"{page.relative_to(ROOT)} names {missing}, which the package does not "
-        "export"
+        f"{page.relative_to(ROOT)} names {missing}, which the package does not export"
     )
 
 
@@ -128,15 +131,14 @@ def test_the_package_docstring_examples_run():
     first thing a reader would have copied could not run at all.
     """
     blocks = [
-        textwrap.dedent(block)
-        for block in LITERAL_BLOCK.findall(qmeqng.__doc__ or "")
+        textwrap.dedent(block) for block in LITERAL_BLOCK.findall(qmeqng.__doc__ or "")
     ]
     assert len(blocks) >= 2, "the two-layer examples are gone from __init__"
     namespace: dict[str, object] = {}
     for number, source in enumerate(blocks, start=1):
         try:
             exec(compile(source, f"qmeqng.__doc__#{number}", "exec"), namespace)
-        except Exception as error:  # noqa: BLE001 -- re-raised with context
+        except Exception as error:
             raise AssertionError(
                 f"qmeqng.__doc__ block {number} failed: "
                 f"{type(error).__name__}: {error}\n\n{source}"
@@ -153,7 +155,8 @@ def test_every_public_name_is_documented():
     """
     text = "\n".join(page.read_text() for page in pages())
     missing = sorted(
-        name for name in qmeqng.__all__
+        name
+        for name in qmeqng.__all__
         if name not in UNDOCUMENTED_BY_DESIGN
         and not re.search(rf"\b{re.escape(name)}\b", text)
     )
@@ -163,8 +166,7 @@ def test_every_public_name_is_documented():
 def test_the_exemption_list_does_not_outlive_its_names():
     """An exemption for a name that no longer exists hides the next one."""
     stale = sorted(
-        name for name in UNDOCUMENTED_BY_DESIGN
-        if name not in qmeqng.__all__
+        name for name in UNDOCUMENTED_BY_DESIGN if name not in qmeqng.__all__
     )
     assert not stale, f"exempted but no longer public: {stale}"
 
@@ -185,14 +187,14 @@ def test_both_layers_are_described_on_the_api_page():
     }
     for layer, modules in layers.items():
         names = [
-            name for name in qmeqng.__all__
+            name
+            for name in qmeqng.__all__
             if name not in UNDOCUMENTED_BY_DESIGN
             and getattr(getattr(qmeqng, name, None), "__module__", "") in modules
         ]
         assert names, f"no {layer} names found; the module split moved"
         missing = [
-            name for name in names
-            if not re.search(rf"\b{re.escape(name)}\b", text)
+            name for name in names if not re.search(rf"\b{re.escape(name)}\b", text)
         ]
         assert not missing, f"{layer} names missing from docs/api.md: {missing}"
 

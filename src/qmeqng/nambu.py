@@ -84,6 +84,7 @@ paired channels is read through charge conservation. It is countable only when
 it weights every paired channel alike, since a quasiparticle has no charge of
 its own component.
 """
+
 from __future__ import annotations
 
 import math
@@ -186,7 +187,9 @@ class NambuModel:
         if self.device_pairing is not None:
             local = np.asarray(self.device_pairing, dtype=complex)
             if local.shape != h.shape or not np.allclose(local, -local.T, atol=0.0):
-                raise ValueError("device_pairing must be an antisymmetric (n, n) matrix.")
+                raise ValueError(
+                    "device_pairing must be an antisymmetric (n, n) matrix."
+                )
         partners = np.count_nonzero(pairing, axis=1)
         if np.any(partners > 1):
             channel = int(np.flatnonzero(partners > 1)[0])
@@ -283,7 +286,9 @@ class NambuModel:
         return np.block([[a, zero], [zero, -a.conj()]])
 
     def lead_function(
-        self, z: np.ndarray | float | complex, real_axis: bool,
+        self,
+        z: np.ndarray | float | complex,
+        real_axis: bool,
         normal: bool = True,
     ) -> np.ndarray:
         """The local functions of the channels, ``g(z)``, block diagonal.
@@ -321,7 +326,9 @@ class NambuModel:
         return g
 
     def retarded(
-        self, z: np.ndarray | float | complex, real_axis: bool,
+        self,
+        z: np.ndarray | float | complex,
+        real_axis: bool,
         lead: np.ndarray | None = None,
     ) -> np.ndarray:
         """``G(z) = [z - H - W g(z) W^dag]^{-1}``.
@@ -343,9 +350,7 @@ class NambuModel:
         z = np.atleast_1d(np.asarray(z, dtype=complex))
         lead = self.lead_function(z, real_axis) if lead is None else lead
         h, w = self._matrices
-        inverse = (
-            z[:, None, None] * np.eye(h.shape[0]) - h - w @ lead @ w.conj().T
-        )
+        inverse = z[:, None, None] * np.eye(h.shape[0]) - h - w @ lead @ w.conj().T
         return np.linalg.inv(inverse)
 
     @cached_property
@@ -369,9 +374,12 @@ class NambuModel:
         """
         mu = np.asarray(self.mu, dtype=float)
         temperature = np.asarray(self.temperature, dtype=float)
-        return np.concatenate([
-            fermi((energy - mu) / temperature), fermi((energy + mu) / temperature),
-        ])
+        return np.concatenate(
+            [
+                fermi((energy - mu) / temperature),
+                fermi((energy + mu) / temperature),
+            ]
+        )
 
     def reference_temperature(self) -> float:
         """The temperature of the equilibrium the Matsubara part describes.
@@ -427,8 +435,10 @@ def _gap_root(z: np.ndarray, gap: float, real_axis: bool) -> np.ndarray:
     root = np.empty_like(z)
     root[inside] = np.sqrt((gap - magnitude[inside]) * (gap + magnitude[inside]))
     outside = ~inside
-    root[outside] = -1.0j * np.sign(x[outside]) * np.sqrt(
-        (magnitude[outside] - gap) * (magnitude[outside] + gap)
+    root[outside] = (
+        -1.0j
+        * np.sign(x[outside])
+        * np.sqrt((magnitude[outside] - gap) * (magnitude[outside] + gap))
     )
     # Exactly at a gap edge the function diverges, integrably; the retarded
     # limit from an infinitesimal distance above the axis keeps it finite.
@@ -536,7 +546,9 @@ def _bound_states(model: NambuModel) -> list[float]:
     roots = []
     for index in range(h.shape[0]):
         if bottom[index] < 0.0 < top[index]:
-            roots.append(brentq(lambda x, k=index: spectrum(x)[k], low, high, xtol=1e-12))
+            roots.append(
+                brentq(lambda x, k=index: spectrum(x)[k], low, high, xtol=1e-12)
+            )
     return roots
 
 
@@ -554,8 +566,11 @@ def _breakpoints(model: NambuModel, window: Window) -> list[float] | None:
 
 
 def _integrate_real(
-    integrand: Callable[[float], np.ndarray], model: NambuModel, window: Window,
-    epsabs: float, epsrel: float,
+    integrand: Callable[[float], np.ndarray],
+    model: NambuModel,
+    window: Window,
+    epsabs: float,
+    epsrel: float,
 ) -> np.ndarray:
     """``integrand`` over ``window``, each piece between breakpoints mapped.
 
@@ -575,16 +590,24 @@ def _integrate_real(
         return integrand(x) * (widths[piece] * 0.5 * math.pi * math.sin(math.pi * t))
 
     value, _ = quad_vec(
-        mapped, 0.0, float(widths.size),
+        mapped,
+        0.0,
+        float(widths.size),
         points=list(range(1, widths.size)) or None,
-        epsabs=epsabs, epsrel=epsrel, quadrature="gk21", limit=10000,
+        epsabs=epsabs,
+        epsrel=epsrel,
+        quadrature="gk21",
+        limit=10000,
     )
     return value
 
 
 def _matsubara_sum(
-    summand: Callable[[np.ndarray], np.ndarray], temperature: float,
-    scales: Sequence[float], epsabs: float, epsrel: float,
+    summand: Callable[[np.ndarray], np.ndarray],
+    temperature: float,
+    scales: Sequence[float],
+    epsabs: float,
+    epsrel: float,
 ) -> np.ndarray:
     """``T sum_{n >= 0} F(y_n)`` at ``y_n = (n + 1/2) 2 pi T``.
 
@@ -604,7 +627,12 @@ def _matsubara_sum(
 
     points = sorted({edge / scale for scale in scales if scale > edge})
     integral, _ = quad_vec(
-        tail, 0.0, 1.0, points=points or None, epsabs=epsabs, epsrel=epsrel,
+        tail,
+        0.0,
+        1.0,
+        points=points or None,
+        epsabs=epsabs,
+        epsrel=epsrel,
         quadrature="gk21",
     )
     return (
@@ -615,7 +643,10 @@ def _matsubara_sum(
 
 
 def _equilibrium(
-    model: NambuModel, temperature: float, epsabs: float, epsrel: float,
+    model: NambuModel,
+    temperature: float,
+    epsabs: float,
+    epsrel: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Currents and correlation with every reservoir at ``(0, temperature)``.
 
@@ -654,8 +685,11 @@ def _equilibrium(
 
 
 def _correction(
-    model: NambuModel, temperature: float, window: Window,
-    epsabs: float, epsrel: float,
+    model: NambuModel,
+    temperature: float,
+    window: Window,
+    epsabs: float,
+    epsrel: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """What the reservoirs' departure from ``f(w / temperature)`` adds.
 
@@ -693,7 +727,7 @@ def _unpack(values: np.ndarray, m: int, size: int) -> tuple[np.ndarray, np.ndarr
     imaginary parts after the ``m`` currents.
     """
     square = size * size
-    flat = values[m:m + square] + 1.0j * values[m + square:]
+    flat = values[m : m + square] + 1.0j * values[m + square :]
     return values[:m], flat.reshape(size, size)
 
 
@@ -705,8 +739,10 @@ def _in_equilibrium(model: NambuModel, temperature: float) -> bool:
 
 
 def stationary(
-    model: NambuModel, reference_temperature: float | None = None,
-    epsabs: float = 1e-13, epsrel: float = 1e-11,
+    model: NambuModel,
+    reference_temperature: float | None = None,
+    epsabs: float = 1e-13,
+    epsrel: float = 1e-11,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The channel currents and the Nambu correlation matrix, exactly.
 
@@ -736,7 +772,8 @@ def stationary(
         state is reached by no normal channel.
     """
     temperature = (
-        model.reference_temperature() if reference_temperature is None
+        model.reference_temperature()
+        if reference_temperature is None
         else float(reference_temperature)
     )
     nonequilibrium = not _in_equilibrium(model, temperature)
@@ -744,16 +781,23 @@ def stationary(
     currents, correlation = _equilibrium(model, temperature, epsabs, epsrel)
     if nonequilibrium:
         extra_currents, extra = _correction(
-            model, temperature, model.transport_window(), epsabs, epsrel,
+            model,
+            temperature,
+            model.transport_window(),
+            epsabs,
+            epsrel,
         )
         currents = currents + extra_currents
         correlation = correlation + extra
     correlation = 0.5 * (correlation + correlation.conj().T)
     # The doubling: C = 1 - tau_x C^* tau_x.
     n = model.nstates
-    swap = np.block([
-        [np.zeros((n, n)), np.eye(n)], [np.eye(n), np.zeros((n, n))],
-    ])
+    swap = np.block(
+        [
+            [np.zeros((n, n)), np.eye(n)],
+            [np.eye(n), np.zeros((n, n))],
+        ]
+    )
     correlation = 0.5 * (correlation + np.eye(2 * n) - swap @ correlation.conj() @ swap)
     return currents, correlation
 
@@ -844,7 +888,9 @@ def normal_scattering_matrix(model: NambuModel, energy: float) -> np.ndarray:
 
 
 def normal_covariance(
-    model: NambuModel, epsabs: float = 1e-13, epsrel: float = 1e-11,
+    model: NambuModel,
+    epsabs: float = 1e-13,
+    epsrel: float = 1e-11,
 ) -> np.ndarray:
     """Zero-frequency covariance of the normal channels' transfers.
 
@@ -896,8 +942,12 @@ def normal_covariance(
 
 
 def _log_det_contour(
-    scattering: np.ndarray, occupation: np.ndarray, charges: np.ndarray,
-    radius: float, nnodes: int, energy: float,
+    scattering: np.ndarray,
+    occupation: np.ndarray,
+    charges: np.ndarray,
+    radius: float,
+    nnodes: int,
+    energy: float,
 ) -> np.ndarray:
     """``ln det M(lambda)`` on a circle in ``lambda``, as in :mod:`qmeqng.negf`."""
     identity = np.eye(scattering.shape[0], dtype=complex)
@@ -906,7 +956,9 @@ def _log_det_contour(
     for index, value in enumerate(lam):
         phases = np.exp(1.0j * value * charges)
         scaled = (scattering / phases[:, None]) * phases[None, :]
-        kernel = identity + occupation[:, None] * (scattering.conj().T @ scaled - identity)
+        kernel = identity + occupation[:, None] * (
+            scattering.conj().T @ scaled - identity
+        )
         sign, logabs = np.linalg.slogdet(kernel)
         if sign == 0:
             raise FloatingPointError(
@@ -923,9 +975,13 @@ def _log_det_contour(
 
 
 def cumulants(
-    model: NambuModel, weights: Sequence[float] | np.ndarray, order: int = 2,
-    radius: float = 0.2, nnodes: int = 32,
-    epsabs: float = 1e-13, epsrel: float = 1e-11,
+    model: NambuModel,
+    weights: Sequence[float] | np.ndarray,
+    order: int = 2,
+    radius: float = 0.2,
+    nnodes: int = 32,
+    epsabs: float = 1e-13,
+    epsrel: float = 1e-11,
 ) -> np.ndarray:
     """Zero-frequency cumulants of a weighted count of the normal channels.
 
@@ -967,7 +1023,11 @@ def cumulants(
     def integrand(energy: float) -> np.ndarray:
         logdet = _log_det_contour(
             channel_scattering_matrix(model, energy),
-            model.occupations(energy)[index], charges, radius, nnodes, energy,
+            model.occupations(energy)[index],
+            charges,
+            radius,
+            nnodes,
+            energy,
         )
         modes = np.fft.fft(logdet)[: order + 1] / nnodes
         return ((-1.0j) ** orders) * factorials * modes / radius**orders / (4.0 * np.pi)

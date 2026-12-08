@@ -26,10 +26,13 @@ import qmeqng as ng
 
 # One spinful orbital with charging energy U, between two biased leads.
 dot = ng.Hubbard(sites=("d",), spinful=True, energy=0.0, zeeman=0.2, charging=20.0)
-leads = ng.biased([
-    ng.Lead("L", mu=0.0, temperature=1.0, coupling={"d": 0.1}, spinful=True),
-    ng.Lead("R", mu=0.0, temperature=1.0, coupling={"d": 0.1}, spinful=True),
-], bias=5.0)
+leads = ng.biased(
+    [
+        ng.Lead("L", mu=0.0, temperature=1.0, coupling={"d": 0.1}, spinful=True),
+        ng.Lead("R", mu=0.0, temperature=1.0, coupling={"d": 0.1}, spinful=True),
+    ],
+    bias=5.0,
+)
 counters = ng.counters_of(leads)
 
 for method in ("RTD1", "Redfield", "Davies", "ULE", "RTD2"):

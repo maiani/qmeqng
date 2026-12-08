@@ -24,6 +24,7 @@ The equal-temperature case is included throughout: it is ``p = q = 1``, the
 shortest member of the same family, so agreement there says the general
 machinery degenerates correctly rather than being a separate branch.
 """
+
 from __future__ import annotations
 
 import math
@@ -47,13 +48,25 @@ def complex_quad(integrand, low, high, points=()):
     breaks = sorted({low, high, *(p for p in points if low < p < high)})
     total = 0.0 + 0.0j
     for start, stop in zip(breaks[:-1], breaks[1:]):
-        total += quad(
-            lambda x: integrand(x).real, start, stop,
-            limit=400, epsabs=1e-13, epsrel=1e-12,
-        )[0] + 1j * quad(
-            lambda x: integrand(x).imag, start, stop,
-            limit=400, epsabs=1e-13, epsrel=1e-12,
-        )[0]
+        total += (
+            quad(
+                lambda x: integrand(x).real,
+                start,
+                stop,
+                limit=400,
+                epsabs=1e-13,
+                epsrel=1e-12,
+            )[0]
+            + 1j
+            * quad(
+                lambda x: integrand(x).imag,
+                start,
+                stop,
+                limit=400,
+                epsabs=1e-13,
+                epsrel=1e-12,
+            )[0]
+        )
     return total
 
 
@@ -87,17 +100,26 @@ def test_the_one_line_integral_converges_to_the_closed_form():
     """
     temperature, mu = 0.37, 0.21
     for w in (0.8 + 0.35j, -1.1 + 0.9j, 0.4 - 0.6j, -0.3 - 1.4j, 0.1 + 2.2j):
+
         def residual(bandwidth, w=w):
             numeric = complex_quad(
                 lambda x: ut.fermi(x + 0j, mu, temperature) / (x - w),
-                -bandwidth, bandwidth,
-                (w.real - 1, w.real + 1, mu - 40 * temperature,
-                 mu + 40 * temperature, -1.0, 1.0),
+                -bandwidth,
+                bandwidth,
+                (
+                    w.real - 1,
+                    w.real + 1,
+                    mu - 40 * temperature,
+                    mu + 40 * temperature,
+                    -1.0,
+                    1.0,
+                ),
             )
             closed = ut.single_line(w, mu, temperature) - math.log(
                 bandwidth / (TWO_PI * temperature)
             )
             return numeric - closed
+
         assert_halves_with_the_band(residual, f"I at {w}")
 
 
@@ -125,11 +147,15 @@ def test_the_resolvent_pair_converges_to_the_closed_form(t1, t2):
     closed = ut.resolvent_pair(A1, A3, MU1, t1)
 
     def residual(bandwidth):
-        return complex_quad(
-            lambda w: ut.fermi(w + 0j, MU1, t1) / ((w - A1) * (w - A3)),
-            -bandwidth, bandwidth,
-            (MU1 - 60 * t1, MU1 + 60 * t1, A1.real, A3.real),
-        ) - closed
+        return (
+            complex_quad(
+                lambda w: ut.fermi(w + 0j, MU1, t1) / ((w - A1) * (w - A3)),
+                -bandwidth,
+                bandwidth,
+                (MU1 - 60 * t1, MU1 + 60 * t1, A1.real, A3.real),
+            )
+            - closed
+        )
 
     assert_halves_with_the_band(residual, "L")
 
@@ -144,10 +170,12 @@ def test_the_two_fermi_integral_matches_quadrature(t1, t2):
     """
     numeric = complex_quad(
         lambda w: (
-            ut.fermi(w + 0j, MU1, t1) * ut.fermi(A2 - w, MU2, t2)
+            ut.fermi(w + 0j, MU1, t1)
+            * ut.fermi(A2 - w, MU2, t2)
             / ((w - A1) * (w - A3))
         ),
-        -200.0, 200.0,
+        -200.0,
+        200.0,
         (MU1 - 60 * t1, MU1 + 60 * t1, (A2 - MU2).real, A1.real, A3.real),
     )
     closed = ut.two_fermi(A1, A2, A3, MU1, t1, MU2, t2)
@@ -161,23 +189,26 @@ def test_the_residue_sum_converges_to_the_closed_form(t1, t2):
     closed = ut.residue_sum(A1, A2, A3, MU1, t1, MU2, t2)
 
     def residual(bandwidth):
-        return complex_quad(
-            lambda w: (
-                ut.fermi(w + 0j, MU1, t1)
-                * psi(0.5 + 1j * (A2 - w - MU2) / (TWO_PI * t2))
-                / ((w - A1) * (w - A3))
-            ),
-            -bandwidth, bandwidth,
-            (MU1 - 60 * t1, MU1 + 60 * t1, A1.real, A3.real),
-        ) - closed
+        return (
+            complex_quad(
+                lambda w: (
+                    ut.fermi(w + 0j, MU1, t1)
+                    * psi(0.5 + 1j * (A2 - w - MU2) / (TWO_PI * t2))
+                    / ((w - A1) * (w - A3))
+                ),
+                -bandwidth,
+                bandwidth,
+                (MU1 - 60 * t1, MU1 + 60 * t1, A1.real, A3.real),
+            )
+            - closed
+        )
 
     assert_halves_with_the_band(residual, "Q")
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "t1, t2", [pytest.param(0.30, 0.30, id="equal"),
-               pytest.param(0.30, 0.15, id="2:1")]
+    "t1, t2", [pytest.param(0.30, 0.30, id="equal"), pytest.param(0.30, 0.15, id="2:1")]
 )
 def test_the_assembled_master_integral_converges_to_the_closed_form(t1, t2):
     """The whole of [explainer:eq:master], by brute force.
@@ -192,27 +223,27 @@ def test_the_assembled_master_integral_converges_to_the_closed_form(t1, t2):
     every residual falls as ``1/D``, so the discrepancy is the truncation of
     the numerical integral and not of the closed form.
     """
+
     def residual(bandwidth):
         def inner(first):
             return complex_quad(
-                lambda second: (
-                    ut.fermi(second + 0j, MU2, t2) / (first + second - A2)
-                ),
-                -bandwidth, bandwidth,
+                lambda second: ut.fermi(second + 0j, MU2, t2) / (first + second - A2),
+                -bandwidth,
+                bandwidth,
                 (MU2 - 60 * t2, MU2 + 60 * t2, (A2 - first).real),
             )
 
         numeric = complex_quad(
             lambda first: (
-                ut.fermi(first + 0j, MU1, t1) * inner(first)
+                ut.fermi(first + 0j, MU1, t1)
+                * inner(first)
                 / ((first - A1) * (first - A3))
             ),
-            -bandwidth, bandwidth,
+            -bandwidth,
+            bandwidth,
             (MU1 - 60 * t1, MU1 + 60 * t1, A1.real, A3.real),
         )
-        return numeric - ut.master_at_bandwidth(
-            A1, A2, A3, MU1, t1, MU2, t2, bandwidth
-        )
+        return numeric - ut.master_at_bandwidth(A1, A2, A3, MU1, t1, MU2, t2, bandwidth)
 
     residuals = [abs(residual(band)) for band in (400.0, 1600.0, 6400.0)]
     # Four times the band, four times smaller.
@@ -268,6 +299,7 @@ def test_a_ratio_too_costly_to_snap_raises_with_the_trade():
 # different effective temperatures in different diagrams, so the snap has to be
 # a property of the device.
 
+
 def test_every_reservoir_lands_on_one_grid():
     multiples, quantum = ut.commensurate_temperatures([0.28, 0.20, 0.35, 0.20])
     assert multiples.tolist() == [28, 20, 35, 20]
@@ -303,9 +335,7 @@ def test_the_device_snap_makes_every_pair_ratio_rational():
 
 def test_a_device_that_cannot_be_gridded_raises_with_the_trade():
     with pytest.raises(ut.CommensurateError, match="loosen the tolerance"):
-        ut.commensurate_temperatures(
-            [1.0, math.pi], tolerance=1e-15, cost_limit=50
-        )
+        ut.commensurate_temperatures([1.0, math.pi], tolerance=1e-15, cost_limit=50)
 
 
 def test_bad_temperatures_are_refused():

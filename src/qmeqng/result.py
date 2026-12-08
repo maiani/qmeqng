@@ -5,6 +5,7 @@ paths build one -- the diagrammatic kernels, the GKLS closures and the exact
 solver -- and a shared type imported by all of them needs no class passed in as
 an argument to dodge a circular import.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -294,7 +295,7 @@ class Result:
             return None
         n = len(self.counters)
         block = self.energy_covariance_array[
-            row * n:(row + 1) * n, column * n:(column + 1) * n
+            row * n : (row + 1) * n, column * n : (column + 1) * n
         ]
         return {
             (first, second): float(block[a, b])

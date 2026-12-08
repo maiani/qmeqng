@@ -19,6 +19,7 @@ labels become the components of one
 :class:`~qmeqng.system.SuperconductingChannel`, still named and counted as
 ``"<lead>.<spin>"``.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -214,9 +215,7 @@ class Lead:
             For a spinless lead.
         """
         if not self.spinful:
-            raise ValueError(
-                f"lead {self.name!r} is spinless and has no spin current"
-            )
+            raise ValueError(f"lead {self.name!r} is spinless and has no spin current")
         first, second = self.channel_names
         return {first: +0.5, second: -0.5}
 

@@ -9,6 +9,7 @@ rows and an ``ndarray`` is a dense matrix, told apart by type
 by its shape instead once misread a dense three-mode ``hsingle`` as three
 ``[i, j, value]`` rows, with no error.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -27,22 +28,26 @@ def spectrum(system):
 
 def test_a_dense_hsingle_is_the_matrix_and_its_lower_triangle_is_ignored():
     """Three modes, so the array has three columns and could pass for rows."""
-    dense = np.array([
-        [-0.4, 0.3j, 0.0],
-        [123.0, 0.2, -0.2 + 0.1j],
-        [456.0, 789.0, 0.8],
-    ])
+    dense = np.array(
+        [
+            [-0.4, 0.3j, 0.0],
+            [123.0, 0.2, -0.2 + 0.1j],
+            [456.0, 789.0, 0.8],
+        ]
+    )
     from_dict = system_from_qmeq(hsingle=HSINGLE, tleads=TLEADS, **SHARED)
     from_array = system_from_qmeq(hsingle=dense, tleads=TLEADS, **SHARED)
     np.testing.assert_allclose(spectrum(from_array), spectrum(from_dict), atol=1e-13)
 
 
 def test_without_herm_hs_a_dense_hsingle_is_read_whole():
-    matrix = np.array([
-        [-0.4, 0.3j, 0.0],
-        [-0.3j, 0.2, -0.2 + 0.1j],
-        [0.0, -0.2 - 0.1j, 0.8],
-    ])
+    matrix = np.array(
+        [
+            [-0.4, 0.3j, 0.0],
+            [-0.3j, 0.2, -0.2 + 0.1j],
+            [0.0, -0.2 - 0.1j, 0.8],
+        ]
+    )
     whole = system_from_qmeq(hsingle=matrix, tleads=TLEADS, herm_hs=False, **SHARED)
     reference = system_from_qmeq(hsingle=HSINGLE, tleads=TLEADS, **SHARED)
     np.testing.assert_allclose(spectrum(whole), spectrum(reference), atol=1e-13)
@@ -61,10 +66,13 @@ def test_a_list_of_rows_and_a_dense_tleads_agree_with_the_dict():
         )
 
 
-@pytest.mark.parametrize("field, value", [
-    ("hsingle", {(0, 3): 0.1}),
-    ("tleads", {(0, 5): 0.1}),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("hsingle", {(0, 3): 0.1}),
+        ("tleads", {(0, 5): 0.1}),
+    ],
+)
 def test_an_index_outside_the_modes_is_refused_by_name(field, value):
     arguments = dict(hsingle=HSINGLE, tleads=TLEADS, **SHARED)
     arguments[field] = value

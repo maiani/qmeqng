@@ -26,6 +26,7 @@ Orders are fitted in the log--log sense over a coupling range chosen so that
 message because a number just outside the window is a different story from a
 number one whole order out.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -48,9 +49,12 @@ _EXACT: dict[tuple, ng.Result] = {}
 
 def _exact(model, scale, counting) -> ng.Result:
     key = (
-        model.single_particle.tobytes(), model.coupling.tobytes(),
-        model.mu.tobytes(), np.asarray(model.temperature).tobytes(),
-        float(scale), counting,
+        model.single_particle.tobytes(),
+        model.coupling.tobytes(),
+        model.mu.tobytes(),
+        np.asarray(model.temperature).tobytes(),
+        float(scale),
+        counting,
     )
     if key not in _EXACT:
         _EXACT[key] = ng.solve(model.at(scale), "NEGF", counting=counting)
@@ -73,9 +77,7 @@ def fitted_order(errors: np.ndarray, scales: np.ndarray = SCALES) -> float:
 def residuals(model, method, quantity="current", scales=SCALES) -> np.ndarray:
     values = []
     for scale in scales:
-        result = ng.solve(
-            model.at(scale), method, counting=(quantity == "noise")
-        )
+        result = ng.solve(model.at(scale), method, counting=(quantity == "noise"))
         if quantity == "current":
             values.append(abs(result.current["c0"] - exact_current(model, scale)))
         else:
@@ -127,15 +129,11 @@ def test_second_order_gains_an_order_with_a_tunnel_phase():
     assert 2.60 < order < 3.30, f"order {order:.2f} from {second}"
 
 
-@pytest.mark.parametrize(
-    "coherences", ["eliminate", "auto", "keep"]
-)
+@pytest.mark.parametrize("coherences", ["eliminate", "auto", "keep"])
 def test_every_reduction_reaches_third_order(coherences):
     """The three reductions are one block set reduced differently, so they must
     all inherit the order; if one does not, its resolvent is wrong."""
-    errors = residuals(
-        two_levels(phases=False), ng.RTD(order=2, coherences=coherences)
-    )
+    errors = residuals(two_levels(phases=False), ng.RTD(order=2, coherences=coherences))
     order = fitted_order(errors)
     assert 2.70 < order < 3.30, f"{coherences}: order {order:.2f} from {errors}"
 
@@ -193,9 +191,7 @@ def test_johnson_nyquist_holds_at_zero_bias():
     for sign in (+1.0, -1.0):
         biased = two_levels(phases=True, bias=sign * step)
         conductances.append(
-            ng.solve(
-                biased.at(scale), ng.RTD(order=1), counting=False
-            ).current["c0"]
+            ng.solve(biased.at(scale), ng.RTD(order=1), counting=False).current["c0"]
         )
     conductance = (conductances[0] - conductances[1]) / (2.0 * step)
     predicted = 2.0 * model.temperature[0] * conductance
@@ -221,13 +217,14 @@ def test_the_noise_covariance_is_symmetric_and_sums_to_zero():
 
 # -- degeneracy: the case the coherence-indexed blocks exist for -------------
 
+
 @pytest.mark.parametrize("phases", [False, True], ids=["real", "phases"])
 @pytest.mark.parametrize("mode", ["auto", "keep"])
-@pytest.mark.parametrize(
-    "quantity", ["current", "noise"], ids=["current", "noise"]
-)
+@pytest.mark.parametrize("quantity", ["current", "noise"], ids=["current", "noise"])
 def test_second_order_gains_an_order_on_exactly_degenerate_levels(
-    mode, quantity, phases,
+    mode,
+    quantity,
+    phases,
 ):
     """The case a population-only second-order kernel cannot reach.
 

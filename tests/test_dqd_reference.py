@@ -49,6 +49,7 @@ Lindblad shifts; the RTD rows are unaffected.
 The rows stay in the fixture and are asserted to *disagree*, so a regression to
 the old spectra fails here.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -135,9 +136,7 @@ def _family_scales(rows) -> dict[str, float]:
 
 def _solve_row(row, devices):
     system, dot, drain = from_reference_row(row, devices)
-    result = ng.solve(
-        system, METHODS[row["kernel"]], counters=REFERENCE_COUNTERS
-    )
+    result = ng.solve(system, METHODS[row["kernel"]], counters=REFERENCE_COUNTERS)
     return observables_of(result, system, dot, drain)
 
 
@@ -162,8 +161,7 @@ def test_every_first_order_column_still_matches(bundle, kernel):
             worst[name] = max(worst.get(name, 0.0), deviation)
     assert worst, "no rows compared"
     offenders = {
-        name: value for name, value in worst.items()
-        if value > UNCHANGED_TOLERANCE
+        name: value for name, value in worst.items() if value > UNCHANGED_TOLERANCE
     }
     assert not offenders, f"{kernel}: {offenders}"
 
@@ -228,9 +226,12 @@ def test_the_second_order_currents_and_occupations_match(bundle):
                 continue
             worst[name] = max(worst.get(name, 0.0), deviation)
     offenders = {
-        name: value for name, value in worst.items()
-        if value > (
-            SECOND_ORDER_CURRENT_TOLERANCE if name.startswith("I")
+        name: value
+        for name, value in worst.items()
+        if value
+        > (
+            SECOND_ORDER_CURRENT_TOLERANCE
+            if name.startswith("I")
             else SECOND_ORDER_TOLERANCE
         )
     }
@@ -269,7 +270,5 @@ def test_the_fixture_is_never_regenerated_by_the_suite():
     import scripts.import_benchmark_reference as importer
 
     assert hasattr(importer, "main")
-    source = (
-        __import__("pathlib").Path(importer.__file__).read_text()
-    )
+    source = __import__("pathlib").Path(importer.__file__).read_text()
     assert "argv" in source or "argument" in source.lower()

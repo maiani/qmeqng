@@ -57,6 +57,7 @@ valid only on the singular set would carry a wrong tangent there.
 bandwidth logarithm cancel between branch partners, so an exchange integral with
 any branch-even part has a sign error [explainer:app:secondorder].
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -120,7 +121,9 @@ def _divided(order, u, step, small):
     return divided_difference(
         lambda v: ad.phi_derivative(v, order),
         lambda v, k: ad.phi_derivative(v, order + k),
-        u, step, small,
+        u,
+        step,
+        small,
     )
 
 
@@ -129,7 +132,9 @@ def _divided_fermi(u, step, small):
     return divided_difference(
         ad.fermi,
         lambda v, k: ad.fermi_derivative(ad.fermi(v), k),
-        u, step, small,
+        u,
+        step,
+        small,
     )
 
 
@@ -165,12 +170,12 @@ def _direct(branch, x, g, y):
         """``[phi^(n)(start - (x - y)) - phi^(n)(start)] / (x - y)``."""
         return -_divided(order, start, -spread, small_spread)
 
-    phi_outer = _divided(0, y, spread, small_spread)          # [phi]
-    phi_inner = descending(0, g - y)                           # [phi(g - .)]
-    fermi_outer = _divided_fermi(y, spread, small_spread)      # [f]
+    phi_outer = _divided(0, y, spread, small_spread)  # [phi]
+    phi_inner = descending(0, g - y)  # [phi(g - .)]
+    fermi_outer = _divided_fermi(y, spread, small_spread)  # [f]
     shifted = HALF * g - y
     gap_square = g * g
-    kernel = ad.where(                                         # [K]
+    kernel = ad.where(  # [K]
         small_gap,
         descending(1, shifted)
         + gap_square / 24.0 * descending(3, shifted)
@@ -179,9 +184,7 @@ def _direct(branch, x, g, y):
     )
     product = fermi_outer * ad.phi(g - x) + ad.fermi(y) * phi_inner
     return (
-        branch * (
-            product - HALF * phi_outer + _gap_times_bose(g, small_gap) * kernel
-        )
+        branch * (product - HALF * phi_outer + _gap_times_bose(g, small_gap) * kernel)
         + HALF * phi_outer
     )
 
@@ -219,11 +222,12 @@ def _exchange(branch, x, g, y):
         + (
             (pinch_square * pinch_square + gap_square * gap_square) / 1920.0
             + pinch_square * gap_square / 576.0
-        ) * ad.phi_derivative(centre, 6)
+        )
+        * ad.phi_derivative(centre, 6)
     )
-    gap_only = (
-        _divided(0, -x, g, small_gap) + _divided(0, -y, g, small_gap)
-    ) / _safe(pinch, small_pinch)
+    gap_only = (_divided(0, -x, g, small_gap) + _divided(0, -y, g, small_gap)) / _safe(
+        pinch, small_pinch
+    )
     near_resonance = _gap_times_bose(g, small_gap) * ad.where(
         small_pinch, both, gap_only
     )
@@ -307,9 +311,7 @@ def direct_with_shift(
         ``(D, dD/d delta)``, each real and ``(n_rows,)``.
     """
     branch, x, g, y = _prepare(branch, x, g, y)
-    result = _direct(
-        branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y)
-    )
+    result = _direct(branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y))
     return result.value, result.tangent
 
 
@@ -332,7 +334,5 @@ def exchange_with_shift(
         ``(X, dX/d delta)``, each real and ``(n_rows,)``.
     """
     branch, x, g, y = _prepare(branch, x, g, y)
-    result = _exchange(
-        branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y)
-    )
+    result = _exchange(branch, ad.Dual.seed(x), ad.Dual.seed(g), ad.Dual.seed(y))
     return result.value, result.tangent

@@ -10,6 +10,7 @@ kept in a format they can open and diff line by line; a binary format would
 only earn its keep if the data volume made JSON impractical, and the bundles
 here (tens to low hundreds of rows) are nowhere near that.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -122,11 +123,8 @@ def values(bundle: ReferenceBundle, kernel: str, observable: str) -> list[float]
     """One observable's values for one kernel, in row order."""
     if observable not in bundle.observable_names:
         raise ValueError(
-            f"Unknown observable {observable!r}; "
-            f"available: {bundle.observable_names}"
+            f"Unknown observable {observable!r}; available: {bundle.observable_names}"
         )
     return [
-        row["observables"][observable]
-        for row in bundle.rows
-        if row["kernel"] == kernel
+        row["observables"][observable] for row in bundle.rows if row["kernel"] == kernel
     ]

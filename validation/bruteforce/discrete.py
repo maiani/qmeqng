@@ -51,6 +51,7 @@ therefore carries an energy-space weight ``T w_k``, and the wide-band density is
 That factor is fixed once, by a single level with one channel where every other
 structure is absent, and :func:`lead_modes` is the only place it appears.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -139,9 +140,7 @@ def vertex_weight_on(lead: DiscreteLead, temperature: float, laplace: float):
         scaled = np.asarray(scaled)
         occupation = filled if electron_hole > 0 else 1.0 - filled
         total = np.zeros(np.shape(scaled), dtype=complex)
-        for position, share, value in zip(
-            positions, weights, occupation, strict=True
-        ):
+        for position, share, value in zip(positions, weights, occupation, strict=True):
             total = total + share * value / (
                 position - scaled - 1j * branch * electron_hole * regulator
             )
@@ -204,14 +203,16 @@ def lead_modes(
         for position, share, value in zip(
             lead.positions, lead.weights, filled, strict=True
         ):
-            modes.append(LeadMode(
-                channel=channel,
-                energy=float(mu) + channel_temperature * float(position),
-                occupation=float(value),
-                # The one place the change of units appears.
-                coupling=np.sqrt(share * channel_temperature / TWO_PI)
-                * np.asarray(coupling, dtype=complex),
-            ))
+            modes.append(
+                LeadMode(
+                    channel=channel,
+                    energy=float(mu) + channel_temperature * float(position),
+                    occupation=float(value),
+                    # The one place the change of units appears.
+                    coupling=np.sqrt(share * channel_temperature / TWO_PI)
+                    * np.asarray(coupling, dtype=complex),
+                )
+            )
     return modes
 
 
@@ -256,9 +257,7 @@ def in_pair_basis(
         @ self_energy
         @ np.kron(vectors, np.conj(vectors))
     )
-    positions = np.array([
-        int(ket) * dimension + int(bra) for ket, bra in basis.pairs
-    ])
+    positions = np.array([int(ket) * dimension + int(bra) for ket, bra in basis.pairs])
     return rotated[np.ix_(positions, positions)]
 
 
