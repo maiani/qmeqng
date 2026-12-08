@@ -74,6 +74,16 @@ The method guide gives the assumptions behind each approximation.
 
 ## Documentation and examples
 
+The [documentation overview](docs/index.md) links the guides by question.
+To preview the Zensical site from a checkout, run:
+
+```sh
+python -m pip install -e ".[docs]"
+python -m zensical serve
+```
+
+Run `python -m zensical build --clean --strict` to generate the site in `site/`.
+
 - [API guide](docs/api.md) covers model construction, counter definitions,
   result fields and coupling sweeps.
 - [Counting statistics](docs/counting-statistics.md) explains signs, noise

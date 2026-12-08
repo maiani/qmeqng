@@ -1,0 +1,22 @@
+[project]
+site_name = "qmeqng"
+site_description = "Stationary quantum transport and counting statistics for finite fermionic devices."
+site_author = "Andrea Maiani"
+repo_url = "https://github.com/maiani/qmeqng"
+repo_name = "maiani/qmeqng"
+nav = [
+    { "Overview" = "index.md" },
+    { "Choosing a method" = "methods.md" },
+    { "Model and solver API" = "api.md" },
+    { "Counting statistics" = "counting-statistics.md" },
+    { "Contact energy validation" = "contact-validation.md" },
+    { "Derivations and corrections" = "derivations.md" },
+    { "References" = "references.md" },
+]
+extra_javascript = ["https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"]
+
+[project.theme]
+features = ["content.code.copy", "navigation.footer", "navigation.top", "search.highlight"]
+
+[project.markdown_extensions]
+pymdownx.arithmatex.generic = true

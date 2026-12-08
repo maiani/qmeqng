@@ -681,7 +681,9 @@ in this codebase.
 The master-equation kernels in qmeqng are separate implementations of the
 transport equations. The normal-state NEGF reference originated in QmeQ's test
 suite. The QmeQ comparison adapters and their dependency requirements are
-described in the [validation guide](../validation/NOTE.md).
+described in the [validation guide][validation].
+
+[validation]: https://github.com/maiani/qmeqng/blob/main/validation/NOTE.md
 
 One page of QmeQ's is worth knowing about precisely because it is not here.
 Its RTD conventions page derives the bare-resolvent orientation from the free

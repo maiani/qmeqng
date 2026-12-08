@@ -24,7 +24,7 @@ against NEGF at zero interaction. For example, an RTD2 current of order
 `Gamma` with an absolute error of order `Gamma^3` has a relative error of
 order `Gamma^2`. Current and noise are checked separately because they sample
 different parts of the kernel. The models and fits are in the
-[convergence tests](../tests/test_negf_orders.py).
+[convergence tests](https://github.com/maiani/qmeqng/blob/main/tests/test_negf_orders.py).
 
 ## `RTD1` — the golden rule with a Lamb shift
 

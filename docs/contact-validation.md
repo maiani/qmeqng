@@ -5,7 +5,7 @@ The contact counting construction in `src/qmeqng/rtd/contact.py` follows
 `compositeline`, `spikefractions`, `contactmarkov`, `contactmoments`,
 `freecontactnoise` and `contactmemory`. The companion derivation is pinned by
 commit in the
-[0.1.1 release notes](../CHANGELOG.md#011---2026-10-16).
+[0.1.1 release notes](https://github.com/maiani/qmeqng/blob/main/CHANGELOG.md#011---2026-10-16).
 
 `tests/test_energy_noise.py` checks the first moment against the contact
 current, band-edge cancellation, equilibrium fluctuation-dissipation relations

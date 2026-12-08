@@ -75,6 +75,8 @@ hold one counting direction at a time. Cross-correlations between two counters
 are available in `result.noise`. The RTD calculation includes the Laplace
 derivative of the kernel in extracting the cumulants. The quadratic NEGF
 calculation uses the scattering determinant. See the
-[counting tutorial](../examples/07_counting_statistics.ipynb) for a comparison
-with a renewal-process Fano factor and the
+[counting tutorial][tutorial] for a comparison with a renewal-process Fano
+factor and the
 [contact energy checks](contact-validation.md) for the RTD2 energy covariance.
+
+[tutorial]: https://github.com/maiani/qmeqng/blob/main/examples/07_counting_statistics.ipynb

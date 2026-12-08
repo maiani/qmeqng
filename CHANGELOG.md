@@ -14,6 +14,8 @@ NumPy and SciPy are the runtime dependencies.
 
 ### Added
 
+- Added a searchable Zensical site. Install the `docs` extra and run
+  `python -m zensical serve` to read it locally.
 - Added a [counting statistics guide](docs/counting-statistics.md) with runnable
   examples for current signs, noise normalisation, energy and heat covariances,
   and higher cumulants. It also documents which counters Nambu NEGF supports.
