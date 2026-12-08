@@ -53,7 +53,7 @@ NumPy and SciPy are the runtime dependencies.
 - Validate counting-field derivatives through fourth order and normalize the
   counter weights during extraction. Higher orders now raise an explicit error.
 - Match the QmeQ comparison to its coherence approximation and check bandwidth
-  convergence of the second-order noise.
+  convergence of the second-order noise. CI now runs on Python 3.14 and 3.15.
 
 ## [0.1.3] - 2026-10-26
 

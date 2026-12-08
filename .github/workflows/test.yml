@@ -17,7 +17,7 @@ jobs:
       matrix:
         # Every version advertised in pyproject.toml's classifiers, so the
         # declared support range is actually exercised.
-        python-version: ["3.14"]
+        python-version: ["3.14", "3.15"]
 
     steps:
       - uses: actions/checkout@v7
@@ -33,10 +33,8 @@ jobs:
         run: pytest tests -q
 
   negf:
-    # The independent non-interacting reference is exact at U = 0 to all orders
-    # in Gamma, including at unequal lead temperatures, and imports neither
-    # this package nor QmeQ. It is the only certification anchor that does not
-    # come from the code being certified, so it gates every push.
+    # The quadratic NEGF reference checks the master-equation kernels at U = 0,
+    # including at unequal lead temperatures. These tests check its conventions.
     name: Independent NEGF reference
     runs-on: ubuntu-latest
 

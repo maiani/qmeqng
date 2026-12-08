@@ -153,8 +153,12 @@ def fluctuation_dissipation(system, method, step=1e-4):
         plus, minus = at(**{key: value}), at(**{key: -value})
         return (quantity(plus) - quantity(minus)) / (2.0 * value)
 
-    charge = lambda r: r.current[name]
-    heat = lambda r: r.heat_current[name]
+    def charge(result):
+        return result.current[name]
+
+    def heat(result):
+        return result.heat_current[name]
+
     result = ng.solve(system, method, energy=True)
     return [
         (result.noise[(name, name)], 2.0 * temperature * derivative(charge, dmu=step)),
